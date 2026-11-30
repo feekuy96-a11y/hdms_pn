@@ -63,7 +63,7 @@ export function PublicClosureNotices({data}:{data:SystemDataPayload}) {
   const selected=visible.find(row=>row.id===selectedId);
   return <>
     <button ref={trigger} type="button" className="citizen-theme-button" onClick={()=>setOpen(true)} aria-label="ประกาศปิดการจราจร" aria-haspopup="dialog">
-      <Construction aria-hidden="true" className="size-4"/><span className="hidden sm:inline">ปิดการจราจร</span>
+      <Construction aria-hidden="true" className="size-4"/><span>ปิดการจราจร</span>
     </button>
     <dialog ref={panel} onClose={close} aria-labelledby="public-closure-title" data-hdms-popup="panel" data-hdms-detail-panel
       className="m-auto max-h-[min(90dvh,46rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xl backdrop:bg-black/55">

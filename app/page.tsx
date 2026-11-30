@@ -659,7 +659,6 @@ export default function HomePage() {
         {/* Right Actions: Theme and Contact */}
         <div className="flex items-center gap-1.5 shrink-0">
           {!testPreview && fetchedAtLabel && <span className="citizen-traffic-time hidden xl:inline">ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น.</span>}
-          <PublicClosureNotices data={systemData} />
           <button type="button" className="citizen-theme-button citizen-theme-switch" onClick={toggleCitizenTheme}
             aria-label={citizenTheme === "light" ? "เปิดธีมมืด" : "เปิดธีมสว่าง"} aria-pressed={citizenTheme === "dark"}>
             <CitizenThemeSymbol day={citizenTheme === "dark"} />
@@ -917,7 +916,9 @@ export default function HomePage() {
             publicStatusSummary={!showDossier && !viewingDetourModal && !isContactOpen ? (
               <div className={isMobileDrawerOpen ? "hidden lg:block" : undefined}>
                 <CitizenMapStatus systemData={systemData} selected={mapPassability}
-                  onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState} />
+                  onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState}>
+                  <PublicClosureNotices data={systemData} />
+                </CitizenMapStatus>
               </div>
             ) : undefined}
             isSidebarCollapsed={isSidebarCollapsed}

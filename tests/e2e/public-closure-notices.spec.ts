@@ -9,7 +9,7 @@ const active={id:"a09e8612-a66c-46bc-aaf6-a006af98875d",route_label:"ทล. 43 
   published_at:new Date(Date.now()-3600_000).toISOString(),expires_at:new Date(Date.now()+3600_000).toISOString()};
 const hidden=(route_label:string,extra:Record<string,unknown>)=>({...active,route_label,...extra});
 
-test("citizen lists only live public closures and opens their read-only map",async({page,baseURL})=>{
+test("citizen lists only live public closures and opens their read-only map",async({page,baseURL,isMobile})=>{
   const traffic:string[]=[];
   const origin=new URL(baseURL!).origin;
   await page.route("**/*",async route=>{
@@ -33,8 +33,9 @@ test("citizen lists only live public closures and opens their read-only map",asy
     if(/auth\/v1|doh_road_closure_records|storage\/v1/.test(url.pathname)) traffic.push(url.pathname);
     return route.abort();
   });
+  if(isMobile)await page.setViewportSize({width:320,height:568});
   await page.goto(base+"/?closure-view=EV-LOCAL");
-  const trigger=page.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true});
+  const trigger=page.getByRole("complementary",{name:"สรุปสถานการณ์บนแผนที่"}).getByRole("button",{name:"ประกาศปิดการจราจร",exact:true});
   await expect(trigger).toBeVisible();
   expect(traffic).toEqual([]);
   await trigger.click();
