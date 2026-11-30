@@ -1517,7 +1517,7 @@ for (const mode of ["TWO_WAY", "FORWARD_ONLY", "REVERSE_ONLY"] as const) {
       await activate(popup.getByRole("button", { name: `${startsHere ? "เลือกนำทาง" : "ดูทิศทางที่เปิด"} ${directionArrow}`, exact: true }));
       await expect(popup).toHaveCount(0);
       await expect(detail).toBeVisible();
-      const navigation = detail.getByRole("link", { name: "นำทางจากฝั่งนี้" });
+      const navigation = detail.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
       const directionButton = (direction: string) => detail.locator(`[data-public-detour-direction="${direction}"]`);
       if (mode !== "TWO_WAY") {
         const invalid = mode === "FORWARD_ONLY" ? "REVERSE" : "FORWARD";
