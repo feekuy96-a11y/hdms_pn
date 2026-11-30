@@ -75,8 +75,12 @@ test("closure draft remains private to the Admin recording browser",async({ page
   await expect(reread.getByLabel("หลัก กม. B")).toHaveValue("12+000");
   const publicPage=await context.newPage();
   await fixture(publicPage,origin,unexpected);
+  const publicFeed="**/rest/v1/doh_public_road_closure_notices?**";
+  await publicPage.route(publicFeed,route=>route.fulfill({json:[]}));
+  const feedResponse=publicPage.waitForResponse(publicFeed);
   await publicPage.goto(base+"/?closure-view="+encodeURIComponent("EV-"+flood.id));
-  await expect(publicPage.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true})).toBeVisible();
+  expect((await feedResponse).ok()).toBe(true);
+  await expect(publicPage.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true})).toHaveCount(0);
   await expect(publicPage.getByRole("heading",{name:"ข้อมูลปิดการจราจร"})).toHaveCount(0);
   await expect(publicPage.getByText("ข้อสังเกตจากพื้นที่",{exact:true})).toHaveCount(0);
   expect(unexpected).toEqual([]);
