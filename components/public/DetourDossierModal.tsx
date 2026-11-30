@@ -333,7 +333,7 @@ export function DetourDossierModal({
                   <div className="hdms-guide-card rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 shadow-sm">
                     <Clock aria-hidden="true" className="w-4 h-4 text-slate-300 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[0.75rem]/[1.1rem] text-slate-400">เวลาโดยประมาณ</div>
+                      <div className="text-[0.75rem]/[1.1rem] text-slate-400">เวลาเดินทาง</div>
                       <strong className="font-heading font-bold text-xs sm:text-sm text-white block break-words">
                         {timeline.estimatedMinutes !== null ? `${timeline.estimatedMinutes} นาที` : timeline.estimatedDurationText}
                       </strong>
@@ -410,7 +410,7 @@ export function DetourDossierModal({
                         </div>
                         <div className="text-left min-w-0">
                           <div className="font-heading text-xs sm:text-sm font-bold text-white leading-tight break-words">
-                            นำทางจากฝั่งนี้
+                            ดูบน Google Map
                           </div>
                           <div className="text-[0.75rem]/[1.1rem] font-medium text-emerald-100 mt-0.5 break-words">
                             {publicDetourDirectionText(viewingDetourModal, modalDetourDirection).label}

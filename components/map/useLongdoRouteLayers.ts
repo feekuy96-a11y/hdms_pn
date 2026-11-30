@@ -159,7 +159,17 @@ export function useLongdoPopupBridge({
 
       const navBtn = document.getElementById(`detour-nav-btn-${id}`) as HTMLButtonElement | null;
       const guarded = navBtn?.hasAttribute("data-public-detour-choice");
-      if (navBtn && guarded && confirmed) {
+      if (navBtn?.hasAttribute("data-auto-forward-detour") && route) {
+        const navigation = resolveDetourGoogleMapsNavigation(route, dir, systemDataRef.current.floodRoutes || []);
+        navBtn.disabled = !navigation.isValid;
+        if (navigation.isValid) {
+          navBtn.removeAttribute("aria-disabled");
+          navBtn.removeAttribute("title");
+        } else {
+          navBtn.setAttribute("aria-disabled", "true");
+          if (navigation.warning) navBtn.title = navigation.warning;
+        }
+      } else if (navBtn && guarded && confirmed) {
         navBtn.disabled = false;
         navBtn.removeAttribute("aria-disabled");
       }
@@ -357,7 +367,7 @@ export function useLongdoRouteLayers({
       const safeDetourId = String(detour.id).replace(/[^a-zA-Z0-9_-]/g, "_");
       const popupFor = (direction: "FORWARD" | "REVERSE", split: boolean) => {
         const remembered = split ? direction : (window as any).__getDetourCurrentDir?.(safeDetourId, direction) || direction;
-        return buildDetourPopupHtml(detour, isDetourDirectionAllowed(detour.direction_mode, remembered) ? remembered : direction, systemData, publicMode);
+        return buildDetourPopupHtml(detour, isDetourDirectionAllowed(detour.direction_mode, remembered) ? remembered : direction, systemData, publicMode, !split);
       };
       const activateDirection = (direction: "FORWARD" | "REVERSE", split: boolean) => {
         activationRef.current?.({ type: "DETOUR", id: detour.id });

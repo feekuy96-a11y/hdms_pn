@@ -90,13 +90,14 @@ test("detour outline stays readable when background tiles fail and reverse path 
 test("citizen requires a named direction before navigation and omits unsupported step lengths", async ({ page }) => {
   await mockRoutes(page);
   const dialog = await openDetails(page, false);
-  const maps = dialog.getByRole("link", { name: /นำทางจากฝั่งนี้/ });
+  const maps = dialog.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
   const forward = dialog.getByRole("button", { name: "จาก ทล.42 ไป ทล.4061", exact: true });
   const reverse = dialog.getByRole("button", { name: "จาก ทล.4061 ไป ทล.42", exact: true });
   await expect(forward).toHaveAttribute("aria-pressed", "false");
   await expect(maps).toHaveCount(0);
   const instructions = dialog.getByRole("region", { name: "คำแนะนำเส้นทาง", exact: true });
   await expect(instructions).toContainText("ตรงไป");
+  await expect(instructions.getByText("เวลาเดินทาง", { exact: true })).toBeVisible();
   await expect(instructions).not.toContainText(/===|บริเวณ บริเวณ|ระยะทาง 1 ม\./);
   await expect(instructions).toContainText(/ระยะทางรวม\s*\d+[.]\d+ กม\./);
   for (const [button, origin, destination] of [
@@ -112,15 +113,62 @@ test("citizen requires a named direction before navigation and omits unsupported
   }
 });
 
-test("citizen map popup requires a click on a named direction", async ({ page }) => {
+test("citizen generic detour marker and line both start with active A to B navigation", async ({ page, isMobile }) => {
   await mockRoutes(page);
+  await page.addInitScript(() => {
+    const urls: string[] = [];
+    Object.assign(window, { __detourMapsUrls: urls });
+    window.open = (url) => { urls.push(String(url)); return null; };
+  });
   await page.goto(`${base}/`);
-  await page.locator(".doh-detour-symbol").first().press("Enter");
+  const marker = page.locator(".doh-detour-symbol").first();
+  await expect(marker).toBeVisible();
   const popup = page.locator(".doh-detour-popup");
-  const maps = popup.getByRole("button", { name: /นำทางจากฝั่งนี้/ });
-  await expect(maps).toBeDisabled();
-  await popup.getByRole("button", { name: "จาก ทล.4061 ไป ทล.42", exact: true }).click();
-  await expect(maps).toBeEnabled();
-  await expect(maps).toContainText("จาก ทล.4061 ไป ทล.42");
+  const maps = popup.getByRole("button", { name: /^ดูบน Google Map(?: |$)/ });
+  const forwardLabel = "จาก ทล.42 ไป ทล.4061";
+  const reverseLabel = "จาก ทล.4061 ไป ทล.42";
+  const checkNavigation = async (title: string, origin: string, destination: string) => {
+    await expect(popup.getByRole("button", { name: title, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(maps).toBeEnabled();
+    await expect(maps).toContainText(title);
+    await maps.click();
+    const openedUrl = await page.evaluate(() =>
+      (window as Window & { __detourMapsUrls?: string[] }).__detourMapsUrls?.pop()
+    );
+    const url = new URL(openedUrl!);
+    expect(url.searchParams.get("origin")).toBe(origin);
+    expect(url.searchParams.get("destination")).toBe(destination);
+  };
+
+  await marker.press("Enter");
+  const forwardToggle = popup.getByRole("button", { name: forwardLabel, exact: true });
+  const reverseToggle = popup.getByRole("button", { name: reverseLabel, exact: true });
+  await expect(forwardToggle.locator("small")).toHaveText("จาก ทล. 42 ไป ทล. 4061");
+  await expect(forwardToggle).toContainText("A ไป B");
+  await expect(reverseToggle.locator("small")).toHaveText("จาก ทล. 4061 ไป ทล. 42");
+  await expect(reverseToggle).toContainText("B ไป A");
+  await checkNavigation(forwardLabel, "6.86,101.237", "6.86,101.279");
+  await popup.getByRole("button", { name: reverseLabel, exact: true }).click();
+  await checkNavigation(reverseLabel, "6.86,101.279", "6.86,101.237");
+  await page.locator(".leaflet-popup-close-button").click();
+  await expect(popup).toHaveCount(0);
+
+  // Leaflet renders detour polylines on Canvas. Target a point on the real
+  // line away from its marker, using the public map's initial zoom projection.
+  if (!isMobile) {
+    const mapBounds = (await page.locator("[data-hdms-map]").first().boundingBox())!;
+    await page.mouse.move(mapBounds.x + mapBounds.width / 2, mapBounds.y + mapBounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(mapBounds.x + mapBounds.width / 2, mapBounds.y + mapBounds.height / 2 - 170, { steps: 10 });
+    await page.mouse.up();
+  }
+  const midpointMarker = (await marker.boundingBox())!;
+  const [x, y] = [
+    midpointMarker.x + midpointMarker.width / 2 - 25,
+    midpointMarker.y + midpointMarker.height / 2 + 42,
+  ];
+  if (isMobile) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await checkNavigation(forwardLabel, "6.86,101.237", "6.86,101.279");
   await expect(popup).not.toContainText(/===|บริเวณ บริเวณ|ระยะทาง 1 ม\./);
 });

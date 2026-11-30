@@ -1446,7 +1446,7 @@ test("public recommendation requires a direction choice and both endpoints link 
     const list = page.getByRole("region", { name: "รายการทางเลี่ยง" }).filter({ visible: true });
     await list.getByRole("button", { name: /เส้นทางเลี่ยง ปน\.2043/ }).click();
     const detail = page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
-    const maps = (container: typeof detail) => container.getByRole("link", { name: /นำทางจากฝั่งนี้/ });
+    const maps = (container: typeof detail) => container.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
     await expect(maps(detail)).toHaveCount(0);
     await detail.locator(`[data-public-detour-direction="${reverse ? "REVERSE" : "FORWARD"}"]`).click();
     const url = await maps(detail).getAttribute("href");
@@ -1517,7 +1517,7 @@ for (const mode of ["TWO_WAY", "FORWARD_ONLY", "REVERSE_ONLY"] as const) {
       await activate(popup.getByRole("button", { name: `${startsHere ? "เลือกนำทาง" : "ดูทิศทางที่เปิด"} ${directionArrow}`, exact: true }));
       await expect(popup).toHaveCount(0);
       await expect(detail).toBeVisible();
-      const navigation = detail.getByRole("link", { name: "นำทางจากฝั่งนี้" });
+      const navigation = detail.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
       const directionButton = (direction: string) => detail.locator(`[data-public-detour-direction="${direction}"]`);
       if (mode !== "TWO_WAY") {
         const invalid = mode === "FORWARD_ONLY" ? "REVERSE" : "FORWARD";
