@@ -255,7 +255,7 @@ test.describe("Public detour endpoints on mobile", () => {
       });
       data.detourRoutes[0].detour_meta = {
         start_point_photo: photo(false), end_point_photo: photo(true),
-        forward_duration_s: 180, reverse_duration_s: 360, road_condition: "ผิวลาดยาง ระวังทางแคบ",
+        forward_duration_s: 2040, reverse_duration_s: 360, road_condition: "ผิวลาดยาง ระวังทางแคบ",
       };
       await page.route("**/demo-endpoint-landmark.svg", route => route.fulfill({
         contentType: "image/svg+xml",
@@ -315,7 +315,23 @@ test.describe("Public detour endpoints on mobile", () => {
       await expect.poll(() => scrollRegion.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
       await expect(guide.getByText("สภาพเส้นทาง", { exact: true })).toBeInViewport();
       await expect(guide.getByText("ระยะทางรวม", { exact: true })).toBeAttached();
-      await expect(guide.getByText("เวลาประมาณ 3 นาที", { exact: true })).toBeAttached();
+      const estimate = guide.locator("[data-detour-estimate]");
+      await expect(estimate).toHaveText("ประมาณ 34 นาที");
+      const metricsFit = await estimate.evaluate(el => {
+        const card = el.closest(".doh-detour-metric-card")!;
+        const bounds = card.getBoundingClientRect();
+        const other = card.previousElementSibling!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        return {
+          fits: text.left >= bounds.left && text.right <= bounds.right,
+          singleLine: range.getClientRects().length === 1,
+          equalHeight: Math.abs(bounds.height - other.height) <= 1,
+          equalWidth: Math.abs(bounds.width - other.width) <= 1,
+        };
+      });
+      expect(metricsFit).toEqual({ fits: true, singleLine: true, equalHeight: true, equalWidth: true });
       await expect(guide.getByText("ผิวลาดยาง ระวังทางแคบ", { exact: true })).toBeVisible();
       await expect(action).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`endpoint-guide-${portal}.png`), animations: "disabled" });
