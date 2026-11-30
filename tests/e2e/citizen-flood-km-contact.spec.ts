@@ -60,3 +60,54 @@ test("first-time citizen can find a kilometer and return from contact without lo
   await expect(matchingCard).toBeVisible();
   expect(writes).toBe(0);
 });
+
+test("a highway-qualified kilometer highlights only the requested road", async ({ page, isMobile }) => {
+  await page.route("**/functions/v1/hdms-api", (route) => {
+    const action = route.request().postDataJSON()?.action;
+    if (action === "getPublicSystemDataAction" || action === "getSystemDataAction") return route.fulfill({ json: {
+      updatedAt, highwayLayers: [], offices: [], detourRoutes: [], timelineUpdates: [], mitigationProjects: [],
+      floodRoutes: [
+        fixture("KM-EXACT", "0043", "31+200", "31+400"),
+        fixture("KM-SUFFIX", "430", "31+200", "31+400"),
+        fixture("KM-PREFIX", "143", "31+200", "31+400"),
+        fixture("KM-LOCAL", "ปน.43", "31+200", "31+400"),
+        fixture("KM-LOCAL-TRANSFER", "ปน.ถ.43", "31+200", "31+400"),
+        fixture("KM-OTHER-STATION", "ทล.43", "39+000", "40+000"),
+      ],
+    } });
+    return route.fulfill({ json: [] });
+  });
+  await page.goto((process.env.BASE_PATH || "") + "/");
+  if (isMobile) await page.getByRole("navigation", { name: "เมนูประชาชน" })
+    .getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true }).click();
+  const search = page.getByRole("textbox", { name: "ค้นหาหมายเลขทางหลวงหรือพื้นที่" })
+    .or(page.getByRole("searchbox", { name: "ค้นหาหมายเลขทางหลวงหรือพื้นที่" })).filter({ visible: true });
+  const cards = page.locator("article:visible");
+  const map = page.locator("[data-hdms-map][data-public-filter-counts]");
+  const mapLayers = map.locator("[data-public-layer-opacities]");
+
+  for (const [query, matchingIds] of [
+    ["ทล.43 กม.31+300", ["KM-EXACT"]],
+    ["ทล.43กม.31+300", ["KM-EXACT"]],
+    ["ทล.๔๓กม.๓๑+๓๐๐", ["KM-EXACT"]],
+    ["43 31+300", ["KM-EXACT", "KM-LOCAL", "KM-LOCAL-TRANSFER"]],
+    ["ปน.43 กม.31+300", ["KM-LOCAL"]],
+    ["ปน.ถ.43กม.31+300", ["KM-LOCAL-TRANSFER"]],
+    ["31+300", ["KM-EXACT", "KM-SUFFIX", "KM-PREFIX", "KM-LOCAL", "KM-LOCAL-TRANSFER"]],
+    ["43", ["KM-EXACT", "KM-SUFFIX", "KM-PREFIX", "KM-LOCAL", "KM-LOCAL-TRANSFER", "KM-OTHER-STATION"]],
+  ] as const) {
+    await search.fill(query);
+    await expect(cards).toHaveCount(matchingIds.length);
+    await expect(map).toHaveAttribute("data-public-filter-counts", `flood:${matchingIds.length};detour:0`);
+    await expect.poll(() => mapLayers.evaluate((layer) => {
+      const snapshot = JSON.parse(layer.getAttribute("data-public-layer-opacities") || "{}");
+      return Object.entries(snapshot.floods || {})
+        .filter(([, opacity]) => Number(opacity) > 0)
+        .map(([id]) => id)
+        .sort();
+    })).toEqual([...matchingIds].sort());
+    for (const id of matchingIds) {
+      await expect(cards.filter({ hasText: new RegExp(`ช่วงทดสอบ ${id}(?![A-Z-])`) })).toBeVisible();
+    }
+  }
+});

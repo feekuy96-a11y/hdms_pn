@@ -55,16 +55,22 @@ export function hasGisFilterChanged(
 
 const thaiToArabicDigits = (value: string) => value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50));
 
-function floodKmSearch(searchQuery: string): { meters: number; text: string } | null {
+function parseFloodSearchRoad(value: string) {
+  const match = /^(ทล\.?|ปน\.?(?:ถ\.?)?)?\s*(\d+)$/u.exec(thaiToArabicDigits(value.trim()));
+  if (!match) return null;
+  return { prefix: match[1]?.replace(/\./g, ""), number: match[2].replace(/^0+(?=\d)/, "") };
+}
+
+function floodKmSearch(searchQuery: string) {
   const input = thaiToArabicDigits(searchQuery.trim());
-  // An unmarked integer such as 4061 remains a highway search; "กม.31" and "31+300" are unambiguous.
-  const match = /(?:^|\s)(?:(?:ก\.?\s*ม\.?\s*)(\d+(?:\s*\+\s*\d{1,3}|\.\d+)?)|(\d+\s*\+\s*\d{1,3}))(?=$|\s)/u.exec(input);
+  // The explicit marker can follow a road number directly; a bare station needs a boundary.
+  const match = /(?:(?:^|\s|(?<=\d))ก\.?\s*ม\.?\s*(\d+(?:\s*\+\s*\d{1,3}|\.\d+)?)|(?:^|\s)(\d+\s*\+\s*\d{1,3}))(?=$|\s)/u.exec(input);
   if (!match) return null;
   const station = match[1] || match[2];
   const meters = station.includes("+") ? parseKmPostMeters(station) : Math.round(Number(station) * 1000);
   if (meters === null || !Number.isSafeInteger(meters) || meters < 0) return null;
   const text = (input.slice(0, match.index) + " " + input.slice(match.index + match[0].length)).trim().toLocaleLowerCase();
-  return { meters, text };
+  return { meters, text, road: parseFloodSearchRoad(text) };
 }
 
 function floodRangeContains(route: FloodRoute, meters: number): boolean {
@@ -90,11 +96,15 @@ export function filterFloodRoutes(
     .filter((route) => {
       if (!includeInactive && !route.is_active) return false;
 
-      const matchSearch =
-        route.route_no.toLowerCase().includes(normalizedQuery) ||
-        route.section_name.toLowerCase().includes(rawQuery) ||
-        Boolean(route.subdistrict && route.subdistrict.toLowerCase().includes(rawQuery)) ||
-        Boolean(route.district && route.district.toLowerCase().includes(rawQuery));
+      // Legacy unprefixed flood route numbers stand for national highways.
+      const storedRoad = km?.road ? parseFloodSearchRoad(route.route_no) : null;
+      const matchSearch = km?.road
+        ? storedRoad?.number === km.road.number &&
+          (!km.road.prefix || (storedRoad.prefix ?? "ทล") === km.road.prefix)
+        : route.route_no.toLowerCase().includes(normalizedQuery) ||
+          route.section_name.toLowerCase().includes(rawQuery) ||
+          Boolean(route.subdistrict && route.subdistrict.toLowerCase().includes(rawQuery)) ||
+          Boolean(route.district && route.district.toLowerCase().includes(rawQuery));
 
       const cleanNo = route.route_no.replace(/^(?:ทล|ปน)\.?\s*/i, "").trim();
       const matchRoute =
