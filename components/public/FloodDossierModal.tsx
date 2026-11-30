@@ -152,7 +152,7 @@ export function FloodDossierModal({
 
   return (
     <div
-      className="citizen-flood-dossier fixed inset-0 z-[700] flex items-end justify-center bg-slate-950/75 backdrop-blur-xs animate-fade-in sm:items-center sm:p-4"
+      className="citizen-flood-dossier fixed inset-0 z-[700] hdms-detail-popup-layout bg-slate-950/75 backdrop-blur-xs animate-fade-in sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) setShowDossier(false);
       }}
@@ -160,6 +160,7 @@ export function FloodDossierModal({
       <div
         role="dialog"
         data-hdms-popup="panel"
+        data-hdms-detail-panel="public-flood"
         aria-modal="true"
         onKeyDown={(event) => {
           if (event.key !== "Tab") return;
@@ -173,7 +174,7 @@ export function FloodDossierModal({
           }
         }}
         aria-label={`รายละเอียดจุดน้ำท่วม ${selectedFlood.section_name}`}
-        className="citizen-dossier-frame relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-[1.75rem] border-x-0 border-t border-b-0 border-slate-700/80 bg-[#081120] text-slate-100 shadow-2xl sm:max-h-[92dvh] sm:max-w-[57.5rem] sm:rounded-[1.75rem] sm:border-0 sm:ring-1 sm:ring-slate-700/80"
+        className="citizen-dossier-frame relative flex max-h-[94dvh] flex-col overflow-hidden rounded-t-[1.75rem] border-x-0 border-t border-b-0 border-slate-700/80 bg-[#081120] text-slate-100 shadow-2xl sm:max-h-[92dvh] sm:rounded-[1.75rem] sm:border-0 sm:ring-1 sm:ring-slate-700/80"
       >
         {/* Header: dialog label, road and event name */}
         <div className="citizen-incident-header shrink-0 z-20 border-b border-slate-800/90 bg-[#0c182e] px-4 py-3.5 sm:px-6 shadow-md">

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectDetailPopupLayout } from "./hdms-detail-popup-layout";
 
 const base = process.env.BASE_PATH || "";
 
@@ -432,6 +433,7 @@ test("map flood pin opens summary popup without stacking, per-route detour direc
   await popup.getByRole("button", { name: "ดูรายละเอียด" }).click();
   await expect(popup).toHaveCount(0);
   const dialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
+  await expectDetailPopupLayout(dialog, "public-flood");
   await expect(dialog).toBeVisible();
   await expect(dialog).not.toContainText("อีกฝั่งจราจร");
   const floodFacts = dialog.getByRole("group", { name: "ระดับน้ำและส่วนถนนที่ได้รับผลกระทบ" });

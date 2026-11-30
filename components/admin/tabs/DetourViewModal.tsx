@@ -73,18 +73,19 @@ export function DetourViewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/75 backdrop-blur-sm p-2 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[1000] hdms-detail-popup-layout bg-black/75 backdrop-blur-sm p-2 sm:p-4"
       onClick={onClose}
     >
       <div
         ref={dialog.dialogRef}
         role="dialog"
         data-hdms-popup="panel"
+        data-hdms-detail-panel="admin-detour"
         aria-modal="true"
         aria-label="รายละเอียดเส้นทางเลี่ยง"
         tabIndex={-1}
         onKeyDown={dialog.onKeyDown}
-        className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl space-y-4"
+        className="max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl space-y-4"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectDetailPopupLayout } from "./hdms-detail-popup-layout";
 
 const base = process.env.BASE_PATH || "";
 
@@ -145,6 +146,7 @@ test("incident and detour details open and close with keyboard on desktop and mo
   await detailButton.focus();
   await page.keyboard.press("Enter");
   const incident = page.getByRole("dialog", { name: "รายละเอียดเหตุการณ์" });
+  await expectDetailPopupLayout(incident, "admin-incident", false);
   await expect(incident).toBeVisible();
   await incident.getByRole("button", { name: "ลบ", exact: true }).focus();
   await page.keyboard.press("Tab");
@@ -164,6 +166,7 @@ test("incident and detour details open and close with keyboard on desktop and mo
     await detourItem.click();
   }
   const detour = page.getByRole("dialog", { name: "รายละเอียดเส้นทางเลี่ยง" });
+  await expectDetailPopupLayout(detour, "admin-detour");
   await expect(detour).toBeVisible();
   await detour.getByRole("button", { name: "ลบทางเลี่ยง" }).focus();
   await page.keyboard.press("Tab");

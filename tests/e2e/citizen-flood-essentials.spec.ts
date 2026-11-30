@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectDetailPopupLayout } from "./hdms-detail-popup-layout";
 
 const base = process.env.BASE_PATH || "";
 const checkedAt = "2026-11-25T07:20:00.000Z";
@@ -31,6 +32,7 @@ test("mobile flood essentials remain above scroll with compact loaded photo or n
     await nav.getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true }).click();
     await page.locator(".citizen-card").filter({ hasText: section }).getByRole("button", { name: "ดูรายละเอียด", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
+    await expectDetailPopupLayout(dialog, "public-flood");
     const body = dialog.locator(".citizen-incident-grid");
     const capture = body.locator(".citizen-incident-photo");
     const area = dialog.locator(".citizen-incident-area");
@@ -116,6 +118,7 @@ test("long Thai detour dossier title reflows at enlarged text while real close s
     const detail = page.getByRole("region", { name: "รายการทางเลี่ยง", exact: true }).getByRole("button", { name: new RegExp(longRoad) });
     await detail.click();
     const dialog = page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
+    await expectDetailPopupLayout(dialog, "public-detour");
     const title = dialog.getByRole("heading", { name: longRoad, exact: true });
     const close = dialog.getByRole("button", { name: "ปิดหน้าต่างคำแนะนำทางเลี่ยง", exact: true });
     await expect(title).toBeVisible();

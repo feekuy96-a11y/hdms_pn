@@ -95,7 +95,7 @@ export function DetourDossierModal({
 }: DetourDossierModalProps) {
   return (
     <div
-      className="citizen-detour-dossier fixed inset-0 z-[700] flex items-end justify-center bg-slate-950/80 backdrop-blur-xs animate-fade-in sm:items-center sm:p-4"
+      className="citizen-detour-dossier fixed inset-0 z-[700] hdms-detail-popup-layout bg-slate-950/80 backdrop-blur-xs animate-fade-in sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) closeDetourDetails();
       }}
@@ -104,9 +104,10 @@ export function DetourDossierModal({
         ref={detourDialogRef}
         role="dialog"
         data-hdms-popup="panel"
+        data-hdms-detail-panel="public-detour"
         aria-modal="true"
         aria-label={`คำแนะนำเส้นทางเลี่ยง ${viewingDetourModal.route_name}`}
-        className="citizen-dossier-frame relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[1.75rem] border-x-0 border-t border-b-0 border-sky-950 bg-[#081120] text-slate-100 shadow-2xl sm:max-h-[88dvh] sm:max-w-[30.625rem] sm:rounded-[1.75rem] sm:border-0 sm:ring-1 sm:ring-sky-950"
+        className="citizen-dossier-frame relative flex max-h-[92dvh] flex-col overflow-hidden rounded-t-[1.75rem] border-x-0 border-t border-b-0 border-sky-950 bg-[#081120] text-slate-100 shadow-2xl sm:max-h-[88dvh] sm:rounded-[1.75rem] sm:border-0 sm:ring-1 sm:ring-sky-950"
       >
         {/* 1. Top Header Bar (Fixed outside scroll container) */}
         <div className="shrink-0 z-20 border-b border-slate-800/80 bg-[#0c182e] px-4 pb-3 pt-2.5 shadow-md">
