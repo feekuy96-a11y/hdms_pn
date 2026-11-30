@@ -930,8 +930,8 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
     const revealTimer = setTimeout(() => {
       cancelReveal();
       if (!popupElement.isConnected) return;
-      const frame = popupElement.getBoundingClientRect();
-      const bounds = map.getContainer().getBoundingClientRect();
+      if (publicMobileEndpoint) map.stop();
+      const bounds = mapContainer.getBoundingClientRect();
       const inset = 12;
       const left = Math.max(0, bounds.left) + inset;
       const right = Math.min(document.documentElement.clientWidth, bounds.right) - inset;
@@ -948,8 +948,20 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
         ? statusRow.bottom
         : visibleTop;
       const top = Math.max(mobileStatusBottom, overlapsMapTop ? header.bottom : visibleTop) + inset;
-      const bottom = Math.min(document.documentElement.clientHeight, bounds.bottom) - inset;
+      let bottom = Math.min(document.documentElement.clientHeight, bounds.bottom) - inset;
+      if (publicMobileEndpoint) {
+        const portal = mapContainer.closest(".citizen-ui");
+        for (const control of portal?.querySelectorAll<HTMLElement>(".citizen-map-focus, .citizen-nav") ?? []) {
+          const box = control.getBoundingClientRect();
+          if (box.height && box.width && box.top > bounds.top + bounds.height / 2 &&
+              box.top < bottom && box.left < right && box.right > left) bottom = box.top - inset;
+        }
+        // Size the scrollable body to the gap above the focus controls, so
+        // both the popup footer and the separate exit/return controls stay usable.
+        popupElement.style.setProperty("--hdms-endpoint-visible-height", `${Math.max(118, bottom - top - 18)}px`);
+      }
       if (right <= left || bottom <= top) return;
+      const frame = popupElement.getBoundingClientRect();
       // If a popup cannot all fit, keep the heading and close control in view.
       const offset = (start: number, end: number, min: number, max: number) => {
         if (end - start > max - min) return start - min;

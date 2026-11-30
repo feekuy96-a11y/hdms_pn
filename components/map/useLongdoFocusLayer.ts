@@ -294,7 +294,7 @@ export function useLongdoFocusLayer({
           paddingTopLeft: [leftPadding, topPadding],
           paddingBottomRight: [rightPadding, bottomPadding],
           maxZoom: 15,
-          animate: !requestedEndpoint.marker,
+          animate: !requestedEndpoint.marker && !isMobileViewport,
         });
         window.setTimeout(() => {
           isProgrammaticMoveRef.current = false;
@@ -309,7 +309,7 @@ export function useLongdoFocusLayer({
           offsetY !== 0 && typeof map.project === "function" && typeof map.unproject === "function"
             ? map.unproject(map.project(targetLatLng, targetZoom).add([0, offsetY]), targetZoom)
             : targetLatLng;
-        map.setView(targetCenter, targetZoom, { animate: !requestedEndpoint.marker });
+        map.setView(targetCenter, targetZoom, { animate: !requestedEndpoint.marker && !isMobileViewport });
         window.setTimeout(() => {
           isProgrammaticMoveRef.current = false;
         }, 400);

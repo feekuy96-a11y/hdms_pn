@@ -552,10 +552,3 @@
   box-shadow: var(--hdms-shadow);
 }
 .citizen-ui .citizen-focus-timeline-head { border-color: var(--border-subtle); }
-
-/* Endpoint cards temporarily take priority over overlapping mobile controls. */
-@media (max-width: 639px) {
-  .citizen-ui:has(.leaflet-popup [data-detour-endpoint]) :is(.citizen-nav, .citizen-map-focus) {
-    visibility: hidden;
-  }
-}
