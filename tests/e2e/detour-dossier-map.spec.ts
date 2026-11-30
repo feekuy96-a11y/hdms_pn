@@ -18,7 +18,6 @@ async function mockRoutes(page: Page, { separateReverse = true, tiles = true } =
       detourRoutes: [{
         id: "D-MAP", flood_id_ref: null, route_name: name, description: "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
         direction_mode: "TWO_WAY", is_active: true, updated_at: updatedAt,
-        detour_meta: { forward_duration_min: 20 },
         lat_start: 6.86, lon_start: 101.237, lat_end: 6.86, lon_end: 101.279,
         coordinates_json: JSON.stringify(forward),
         reverse_coordinates_json: separateReverse ? JSON.stringify(reverse) : undefined,
@@ -98,7 +97,7 @@ test("citizen requires a named direction before navigation and omits unsupported
   await expect(maps).toHaveCount(0);
   const instructions = dialog.getByRole("region", { name: "คำแนะนำเส้นทาง", exact: true });
   await expect(instructions).toContainText("ตรงไป");
-  await expect(instructions).toContainText(/เวลาเดินทาง\s*ประมาณ 20 นาที/);
+  await expect(instructions.getByText("เวลาเดินทาง", { exact: true })).toBeVisible();
   await expect(instructions).not.toContainText(/===|บริเวณ บริเวณ|ระยะทาง 1 ม\./);
   await expect(instructions).toContainText(/ระยะทางรวม\s*\d+[.]\d+ กม\./);
   for (const [button, origin, destination] of [

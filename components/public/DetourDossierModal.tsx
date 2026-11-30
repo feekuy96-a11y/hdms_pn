@@ -319,7 +319,7 @@ export function DetourDossierModal({
                   </div>
                 )}
 
-                {/* 5. Metrics Bar: ระยะทางรวม & เวลาเดินทาง */}
+                {/* 5. Metrics Bar: ระยะทางรวม & เวลาโดยประมาณ */}
                 <div className="grid grid-cols-2 gap-2.5 mt-3">
                   <div className="hdms-guide-card rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 shadow-sm">
                     <Route aria-hidden="true" className="w-4 h-4 text-slate-300 shrink-0" />
@@ -335,7 +335,7 @@ export function DetourDossierModal({
                     <div className="min-w-0">
                       <div className="text-[0.75rem]/[1.1rem] text-slate-400">เวลาเดินทาง</div>
                       <strong className="font-heading font-bold text-xs sm:text-sm text-white block break-words">
-                        {timeline.estimatedMinutes !== null ? `ประมาณ ${timeline.estimatedMinutes} นาที` : timeline.estimatedDurationText}
+                        {timeline.estimatedMinutes !== null ? `${timeline.estimatedMinutes} นาที` : timeline.estimatedDurationText}
                       </strong>
                     </div>
                   </div>
