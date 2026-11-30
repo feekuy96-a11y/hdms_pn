@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 
 const base = process.env.BASE_PATH || "";
 
@@ -206,29 +207,28 @@ test("admin links multiple detours to one event using two-way defaults, KM range
   await expect(dialog.getByText("เวอร์ชันข้อมูล v0")).toBeVisible();
 
   // Verify KM range is visible in flood event selector
-  const eventSelect = dialog.getByRole("combobox", { name: "เลือกเหตุการณ์น้ำท่วม", exact: true });
+  const eventSelect = selectValue(dialog, { name: "เลือกเหตุการณ์น้ำท่วม", exact: true });
   await expect(eventSelect.locator("option", { hasText: "กม.10+000 - 11+000" })).toHaveCount(1);
-  await expect(dialog.getByRole("combobox", { name: "ทิศทางเหตุการณ์ที่จะเพิ่ม", exact: true })).toHaveValue("BOTH");
+  await expect(selectValue(dialog, { name: "ทิศทางเหตุการณ์ที่จะเพิ่ม", exact: true })).toHaveValue("BOTH");
 
   await dialog.getByRole("button", { name: "เพิ่มทางเลี่ยง ทางเลี่ยงสาย 418" }).click();
   await dialog.getByRole("button", { name: "เพิ่มทางเลี่ยง ทางเลี่ยงสาย 4092" }).click();
 
   // Verify defaults come from flood & detour records: BOTH/TWO_WAY and status=ACTIVE
-  await expect(dialog.getByRole("combobox", { name: "ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("BOTH");
-  await expect(dialog.getByRole("combobox", { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("TWO_WAY");
-  await expect(dialog.getByRole("combobox", { name: "สถานะของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("ACTIVE");
-  await expect(dialog.getByRole("combobox", { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092", exact: true })).toHaveValue("FORWARD");
+  await expect(selectValue(dialog, { name: "ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("BOTH");
+  await expect(selectValue(dialog, { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("TWO_WAY");
+  await expect(selectValue(dialog, { name: "สถานะของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("ACTIVE");
+  await expect(selectValue(dialog, { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092", exact: true })).toHaveValue("FORWARD");
 
   // Two-way detour direction is disabled on FORWARD_ONLY detour
-  const twoWayOptOnForwardOnly = dialog
-    .getByRole("combobox", { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092", exact: true })
+  const twoWayOptOnForwardOnly = selectValue(dialog, { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092", exact: true })
     .locator('option[value="TWO_WAY"]');
   await expect(twoWayOptOnForwardOnly).toBeDisabled();
 
-  await dialog.getByRole("combobox", { name: "ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 4092", exact: true }).selectOption("A_TO_B");
+  await selectValue(dialog, { name: "ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 4092", exact: true }).selectOption("A_TO_B");
   await dialog.getByRole("button", { name: "เลื่อนลำดับ ทางเลี่ยงสาย 4092 ขึ้น" }).click();
   // Test toggling status to INACTIVE on one link, then keeping the other ACTIVE
-  await dialog.getByRole("combobox", { name: "สถานะของ ทางเลี่ยงสาย 4092", exact: true }).selectOption("INACTIVE");
+  await selectValue(dialog, { name: "สถานะของ ทางเลี่ยงสาย 4092", exact: true }).selectOption("INACTIVE");
 
   const saveIdxBefore = callLog.length;
   await dialog.getByRole("button", { name: "บันทึกความสัมพันธ์" }).click();
@@ -366,10 +366,10 @@ test("admin links one detour to multiple events with KM ranges and recovers from
   await ev2Check.check();
 
   // Verify event & detour directions pulled from saved data
-  await expect(dialog.getByRole("combobox", { name: /ทิศทางเหตุการณ์สำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("BOTH");
-  await expect(dialog.getByRole("combobox", { name: /ทิศทางทางเลี่ยงสำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("TWO_WAY");
-  await expect(dialog.getByRole("combobox", { name: /ทิศทางเหตุการณ์สำหรับ ทล\.43 ตอนหนองจิก/ })).toHaveValue("B_TO_A");
-  await expect(dialog.getByRole("combobox", { name: /สถานะสำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("ACTIVE");
+  await expect(selectValue(dialog, { name: /ทิศทางเหตุการณ์สำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("BOTH");
+  await expect(selectValue(dialog, { name: /ทิศทางทางเลี่ยงสำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("TWO_WAY");
+  await expect(selectValue(dialog, { name: /ทิศทางเหตุการณ์สำหรับ ทล\.43 ตอนหนองจิก/ })).toHaveValue("B_TO_A");
+  await expect(selectValue(dialog, { name: /สถานะสำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("ACTIVE");
 
   const beforeSaveIdx = callLog.length;
   await dialog.getByRole("button", { name: "บันทึกความสัมพันธ์" }).click();
@@ -872,9 +872,9 @@ test("incident subdivision filter combines verified office, road and traffic sta
   await page.route("**/functions/v1/hdms-api*", (route) => route.fulfill({ json: { ...systemData, offices, floodRoutes } }));
   await page.goto(`${base}/admin/`);
   await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
-  const area = page.getByRole("combobox", { name: "กรองตามหมวดทางหลวง" });
-  const road = page.getByRole("combobox", { name: "กรองตามสายทางหลวง" });
-  const traffic = page.getByRole("combobox", { name: "กรองตามสถานะจราจร" });
+  const area = selectValue(page, { name: "กรองตามหมวดทางหลวง" });
+  const road = selectValue(page, { name: "กรองตามสายทางหลวง" });
+  const traffic = selectValue(page, { name: "กรองตามสถานะจราจร" });
   const rows = page.locator(".doh-incident-header");
   await expect(area).toHaveValue("ALL");
   await expect(rows).toHaveCount(3);

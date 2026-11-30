@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 
 const base = process.env.BASE_PATH || "";
 
@@ -141,8 +142,12 @@ test("citizen route sheet filters floods and detours and returns from details wi
   await expect(list.getByRole("heading", { name: "เหตุการณ์น้ำท่วม" })).toBeVisible();
   // Flood chips only represent active highway flood routes; local-road detours
   // must not leak into this tab.
-  expect((await list.getByLabel("สายทาง", { exact: true }).locator("option").allTextContents()).join(" ")).not.toContain("ปน.");
-  await list.getByLabel("สายทาง", { exact: true }).selectOption("42");
+  expect((await selectValue(list, { name: "สายทาง", exact: true }).locator("option").allTextContents()).join(" ")).not.toContain("ปน.");
+  const highway = list.getByRole("combobox", { name: "สายทาง", exact: true });
+  await highway.tap();
+  await highway.fill("ทล.๔๒");
+  await list.getByRole("listbox", { name: "ตัวเลือก: สายทาง" }).getByRole("option", { name: /42/ }).tap();
+  await expect(selectValue(list, { name: "สายทาง", exact: true })).toHaveValue("42");
   await list.getByRole("button", { name: /ทางเลี่ยง \(1\)/ }).click();
   const detour = list.getByRole("button", { name: /ชื่อเส้นทางยาวที่ต้องขึ้นบรรทัดใหม่/ });
   await expect(detour).toBeVisible();
@@ -158,7 +163,7 @@ test("citizen route sheet filters floods and detours and returns from details wi
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
   await expect(list).toBeVisible();
-  await expect(list.getByLabel("สายทาง", { exact: true })).toHaveValue("42");
+  await expect(selectValue(list, { name: "สายทาง", exact: true })).toHaveValue("42");
   await list.getByRole("button", { name: "ปิดรายการสายทาง" }).click();
   await expect(list).toHaveCount(0);
 
@@ -171,11 +176,11 @@ test("citizen route sheet filters floods and detours and returns from details wi
   await expect(list.getByText("ทดสอบจุดน้ำท่วม ทล.42")).toBeVisible();
   await expect(list.getByText("สายทางที่ผ่านได้ปกติสำหรับทดสอบตัวกรอง")).toHaveCount(0);
   await list.getByRole("button", { name: "แสดงทุกสถานะ" }).click();
-  await list.getByLabel("สายทาง", { exact: true }).selectOption("ALL");
+  await selectValue(list, { name: "สายทาง", exact: true }).selectOption("ALL");
   await expect(list.getByText("สายทางที่ผ่านได้ปกติสำหรับทดสอบตัวกรอง")).toBeVisible();
 
   await list.getByRole("button", { name: /ทางเลี่ยง \(2\)/ }).click();
-  const routeSelect = list.getByLabel("สายทาง", { exact: true });
+  const routeSelect = selectValue(list, { name: "สายทาง", exact: true });
   expect((await routeSelect.locator("option").allTextContents()).join(" ")).toContain("ปน.ถ.006");
   await routeSelect.selectOption("ปน.ถ.006");
   await expect(list.getByRole("button", { name: /ปน\.ถ\.006 ทดสอบชิปอิสระ/ })).toBeVisible();

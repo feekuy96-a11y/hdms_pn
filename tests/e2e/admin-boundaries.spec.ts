@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 import { readFileSync } from "node:fs";
 import type { SystemDataPayload } from "../../db/default-data";
 import { parseBoundaryIndex, parseBoundarySelection } from "../../lib/admin-boundaries";
@@ -66,9 +67,9 @@ for (const address of ["/", "/admin/"]) {
     expect(requests).toEqual([]);
     if (isMobile) await toggle.tap();
     else await toggle.check();
-    const province = page.getByRole("combobox", { name: "จังหวัด", exact: true });
-    const district = page.getByRole("combobox", { name: "อำเภอ/เขต", exact: true });
-    const subdistrict = page.getByRole("combobox", { name: "ตำบล/แขวง", exact: true });
+    const province = selectValue(page, { name: "จังหวัด", exact: true });
+    const district = selectValue(page, { name: "อำเภอ/เขต", exact: true });
+    const subdistrict = selectValue(page, { name: "ตำบล/แขวง", exact: true });
     await expect(province).toHaveValue("94");
     await expect(province.locator("option")).toHaveCount(77);
     await expect(district.locator("option")).toHaveCount(13);
@@ -81,14 +82,19 @@ for (const address of ["/", "/admin/"]) {
     await expect(subdistrict.locator("option[value='940101']")).toHaveText(/สะบารัง/);
     await subdistrict.selectOption("940101");
     await expect(page.locator(outline)).toHaveCount(1);
-    await page.getByRole("button", { name: "ค้นหาตัวเลือก: จังหวัด", exact: true }).click();
-    const provinceSearch = page.getByRole("searchbox", { name: "ค้นหาตัวเลือก: จังหวัด", exact: true });
-    await provinceSearch.fill("ยะลา");
+    const provinceField = page.getByRole("combobox", { name: "จังหวัด", exact: true });
+    if (isMobile) await provinceField.tap();
+    else await provinceField.click();
+    await provinceField.fill("ยะลา");
     await expect(province).toHaveValue("94");
-    await expect(province.getByRole("option", { name: "ยะลา", exact: true })).toHaveCount(1);
-    await expect(province.locator('option:not([hidden])')).toHaveCount(1);
-    await province.selectOption("95");
-    await expect(provinceSearch).toHaveCount(0);
+    const options = page.getByRole("listbox", { name: "ตัวเลือก: จังหวัด" });
+    await expect(options.getByRole("option")).toHaveCount(1);
+    const yala = options.getByRole("option", { name: "ยะลา", exact: true });
+    if (isMobile) await yala.tap();
+    else await yala.click();
+    await expect(province).toHaveValue("95");
+    await expect(provinceField).toHaveValue("ยะลา");
+    await expect(options).toHaveCount(0);
     await expect(district).toHaveValue("");
     await expect(subdistrict).toBeDisabled();
     await expect(district.locator("option")).toHaveCount(9);
@@ -177,8 +183,8 @@ test("boundary requests recover independently and stale province response never 
   await expect(page.locator("[data-hdms-map]")).toBeVisible();
   await page.getByRole("button", { name: "ลองใหม่", exact: true }).click();
   await expect(page.locator(outline)).toHaveCount(1);
-  const province = page.getByRole("combobox", { name: "จังหวัด", exact: true });
-  const district = page.getByRole("combobox", { name: "อำเภอ/เขต", exact: true });
+  const province = selectValue(page, { name: "จังหวัด", exact: true });
+  const district = selectValue(page, { name: "อำเภอ/เขต", exact: true });
   await province.selectOption("95");
   await started;
   try {

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 
 const base = process.env.BASE_PATH || "";
 
@@ -65,7 +66,7 @@ test("freeform editor supports add, delete, split, join and multi-step undo redo
   await expect(page.getByText("ส่วนที่ 2 2 จุด", { exact: false })).toBeVisible();
   await undo.click();
 
-  const joinSelect = page.getByRole("combobox", { name: "เลือกสายทางที่จะเชื่อม", exact: true });
+  const joinSelect = selectValue(page, { name: "เลือกสายทางที่จะเชื่อม", exact: true });
   const joinOption = joinSelect.locator("option").filter({ hasText: "ทล.43 · ตอนทดสอบเชื่อม" });
   await expect(joinOption).toHaveCount(1);
   const joinValue = await joinOption.getAttribute("value");

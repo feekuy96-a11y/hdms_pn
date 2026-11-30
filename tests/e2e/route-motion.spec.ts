@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { selectBackingFor } from "./helpers/select-value";
 import { DEFAULT_MAP_STYLES, type MapLineStyleItem } from "../../lib/constants";
 
 const base = process.env.BASE_PATH || "";
@@ -51,7 +52,7 @@ test("legacy flood arrows visibly pulse in the preview and explain reduced motio
   Object.assign(mock.styles().flood, { animation: "arrows", animationSpeed: 100, pattern: "dash", animationEnabled: true });
   await page.goto(`${base}/admin/`);
   await page.getByRole("complementary").getByRole("button", { name: /สไตล์เส้นทาง/ }).click();
-  await expect(page.locator("#line-style-animation-select")).toHaveValue("arrows");
+  await expect(selectBackingFor(page.locator("#line-style-animation-select"))).toHaveValue("arrows");
   const ribbon = page.locator(".doh-route-motion-preview .doh-motion-ribbon-core");
   await expect(ribbon).toBeVisible();
   await expect(page.getByText(/สว่าง–จางเป็นจังหวะอยู่กับที่/)).toBeVisible();
@@ -73,7 +74,7 @@ test("incident motion options save per layer and render on the public map after 
   const enabled = page.getByRole("checkbox", { name: "เปิดแอนิเมชันชั้นนี้" });
   const save = page.getByRole("button", { name: "บันทึกสไตล์เส้น", exact: true });
   await expect(enabled).toBeChecked();
-  await expect(page.locator("#line-style-animation-select")).toHaveValue("wave");
+  await expect(selectBackingFor(page.locator("#line-style-animation-select"))).toHaveValue("wave");
   const preview = page.locator(".doh-route-motion-preview");
   const mapPath = (className: string) => page.locator(`.leaflet-container:not(.doh-route-motion-preview) path.${className}`).first();
   const floodRibbon = mapPath("doh-motion-ribbon-core");
@@ -85,13 +86,13 @@ test("incident motion options save per layer and render on the public map after 
   const initialIntensity = await floodRibbon.getAttribute("opacity");
   await expect.poll(() => floodRibbon.getAttribute("opacity")).not.toBe(initialIntensity);
   await expect(floodRibbon).toHaveAttribute("d", stationaryFlood ?? "");
-  await page.locator("#line-style-animation-select").selectOption("spotlight");
+  await selectBackingFor(page.locator("#line-style-animation-select")).selectOption("spotlight");
   await expect(preview.locator(".doh-motion-spotlight-core")).toBeVisible();
   await enabled.uncheck();
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
   await expect(enabled).toBeChecked();
-  await expect(page.locator("#line-style-animation-select")).toHaveValue("flow");
-  await page.locator("#line-style-animation-select").selectOption("chevrons");
+  await expect(selectBackingFor(page.locator("#line-style-animation-select"))).toHaveValue("flow");
+  await selectBackingFor(page.locator("#line-style-animation-select")).selectOption("chevrons");
   await expect(preview.locator(".doh-motion-chevrons-core")).toBeVisible();
   await save.click();
   await expect.poll(saved.saves).toBe(1);
@@ -103,7 +104,7 @@ test("incident motion options save per layer and render on the public map after 
   await expect.poll(() => motionA.getAttribute("d")).not.toBe(beforeA);
   await page.getByRole("complementary").getByRole("button", { name: /สไตล์เส้นทาง/ }).click();
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
-  await page.locator("#line-style-animation-select").selectOption("flow");
+  await selectBackingFor(page.locator("#line-style-animation-select")).selectOption("flow");
   const speed = page.getByRole("slider", { name: "ความเร็วการเคลื่อนไหว" });
   await expect(speed).toHaveValue("60");
   await speed.focus();
@@ -196,7 +197,7 @@ test("style C saves real endpoint rings and preserves them when motion is stoppe
     await page.goto(`${base}/admin/`);
     const openStyles = () => page.getByRole("complementary").getByRole("button", { name: /สไตล์เส้นทาง/ }).click();
     await openStyles();
-    const effect = page.locator("#line-style-animation-select");
+    const effect = selectBackingFor(page.locator("#line-style-animation-select"));
     await effect.selectOption("extent");
     const previewEndpoint = page.locator(".doh-route-motion-preview .doh-motion-extent-endpoint");
     await expect(previewEndpoint).toHaveAttribute("d", /^M[^M]+M[^M]+$/);

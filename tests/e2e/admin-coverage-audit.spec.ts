@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { selectBackingFor, selectValue } from "./helpers/select-value";
 import { expect, test, type Page } from "@playwright/test";
 
 const base = process.env.BASE_PATH || "";
@@ -50,7 +51,7 @@ test("audit: actual filtered CSV and deleted incident restoration", async ({ pag
   await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("combobox", { name: "รูปแบบส่งออกเหตุการณ์" }).selectOption("csv"),
+    selectValue(page, { name: "รูปแบบส่งออกเหตุการณ์" }).selectOption("csv"),
   ]);
   expect(download.suggestedFilename()).toMatch(/incidents.*\.csv$/);
   expect(await readFile((await download.path())!, "utf8")).toContain('AUDIT-FLOOD,42,"ช่วงทดสอบ",10+000,11+000');
@@ -90,7 +91,7 @@ test("audit: system metadata and office saves persist and removal remains confir
   await page.getByRole("button", { name: "เพิ่มสำนักงาน" }).click();
   await page.locator("#office-name-input").fill("หมวดทางหลวงเพิ่มใหม่");
   await page.locator("#office-address-input").fill("ปัตตานี สายทดสอบ");
-  await page.locator("#office-type-select").selectOption("SUBDIVISION");
+  await selectBackingFor(page.locator("#office-type-select")).selectOption("SUBDIVISION");
   await page.locator("#office-coord-input").fill("6.871, 101.253");
   await page.getByRole("button", { name: "บันทึกหมุดสำนักงาน" }).click();
   await expect(page.getByRole("dialog", { name: "บันทึกสำนักงานสำเร็จ" })).toBeVisible();

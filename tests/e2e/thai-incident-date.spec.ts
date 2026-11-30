@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 import { parseIncidentWallTime, serializeIncidentWallTime } from "../../components/admin/ThaiIncidentDateTimePicker";
 
 const base = process.env.BASE_PATH || "";
@@ -26,8 +27,8 @@ test("new flood form displays Thai Buddhist dates and keeps canceled calendar ed
   await expect(form).toContainText("27 พ.ย. 2569");
   await form.click();
   const picker = page.getByRole("dialog", { name: "เลือกวันและเวลาเริ่มเกิดเหตุ" });
-  const month = picker.getByRole("combobox", { name: "เดือน", exact: true });
-  const year = picker.getByRole("combobox", { name: "ปี พ.ศ.", exact: true });
+  const month = selectValue(picker, { name: "เดือน", exact: true });
+  const year = selectValue(picker, { name: "ปี พ.ศ.", exact: true });
   await expect(month.locator("option:checked")).toHaveText("พฤศจิกายน");
   await expect(year.locator("option:checked")).toHaveText("2569");
   await expect(picker.getByRole("button", { name: "27 พ.ย. 2569", exact: true })).toBeFocused();
@@ -42,8 +43,8 @@ test("new flood form displays Thai Buddhist dates and keeps canceled calendar ed
   await picker.getByRole("button", { name: "เดือนถัดไป", exact: true }).click();
   await expect(year.locator("option:checked")).toHaveText("2570");
   await picker.getByRole("button", { name: "1 ม.ค. 2570", exact: true }).click();
-  await picker.getByRole("combobox", { name: "ชั่วโมง", exact: true }).selectOption("8");
-  await picker.getByRole("combobox", { name: "นาที", exact: true }).selectOption("5");
+  await selectValue(picker, { name: "ชั่วโมง", exact: true }).selectOption("8");
+  await selectValue(picker, { name: "นาที", exact: true }).selectOption("5");
   await picker.getByRole("button", { name: "ใช้วันและเวลานี้", exact: true }).click();
   await expect(form).toBeFocused();
   await expect(form).toContainText("1 ม.ค. 2570 · 08:05 น.");

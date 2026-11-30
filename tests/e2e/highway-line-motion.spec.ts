@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { selectBackingFor } from "./helpers/select-value";
 import { DEFAULT_MAP_STYLES, type MapLineStyleItem } from "../../lib/constants";
 
 const base = process.env.BASE_PATH || "";
@@ -76,9 +77,9 @@ test("highway motion uses the preview renderer and survives style save/reload in
   await page.goto(base + "/admin/");
   await openStyles(page);
   await tab(page);
-  await expect(page.locator(effect)).toHaveValue("none");
+  await expect(selectBackingFor(page.locator(effect))).toHaveValue("none");
   await expect(page.locator(preview + " " + main)).toHaveCount(0);
-  await page.locator(effect).selectOption("pulse");
+  await selectBackingFor(page.locator(effect)).selectOption("pulse");
   const pulsePreview = page.locator(preview + " " + main + ".doh-motion-pulse-halo");
   await expect(pulsePreview).toBeVisible();
   const alpha = await pulsePreview.getAttribute("opacity");
@@ -93,7 +94,7 @@ test("highway motion uses the preview renderer and survives style save/reload in
   await expect(pulsePreview).toBeVisible();
 
   await tab(page, true);
-  await page.locator(effect).selectOption("chaser");
+  await selectBackingFor(page.locator(effect)).selectOption("chaser");
   const chaserPreview = preview + " " + secondary + ".doh-motion-highlight-core";
   await expect(page.locator(chaserPreview)).toBeVisible();
   await changeSpeed(page, "50");
