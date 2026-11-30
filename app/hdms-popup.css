@@ -1,5 +1,25 @@
 /* Shell adapter for React dialogs, native dialogs, and Leaflet-owned DOM.
    No filters on tiles or map wrappers; each surface keeps its own focus and scrolling. */
+/* Detail dialogs opt in; do not apply viewport layout to Leaflet popups or photo lightboxes. */
+.hdms-detail-popup-layout {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: end center;
+}
+.hdms-detail-popup-layout[data-hdms-detail-mobile="center"] { place-items: center; }
+.hdms-detail-popup-layout > [data-hdms-detail-panel] {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  inline-size: min(100%, var(--hdms-detail-max-inline, 100%));
+}
+[data-hdms-detail-panel="admin-incident"] { --hdms-detail-max-inline: 32rem; }
+[data-hdms-detail-panel="admin-detour"] { --hdms-detail-max-inline: 36rem; }
+@media (min-width: 40rem) {
+  .hdms-detail-popup-layout { place-items: center; }
+  [data-hdms-detail-panel="public-flood"] { --hdms-detail-max-inline: 57.5rem; }
+  [data-hdms-detail-panel="public-detour"] { --hdms-detail-max-inline: 30.625rem; }
+}
+
 :is([data-citizen-theme], [data-admin-theme]) [data-hdms-popup=panel], [data-hdms-popup=panel][role=dialog], [data-hdms-popup=print] {
   background: var(--bg-card);
   color: var(--text-primary);

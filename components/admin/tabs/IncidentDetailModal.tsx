@@ -43,18 +43,20 @@ export function IncidentDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-[9990] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm"
+      data-hdms-detail-mobile="center"
+      className="fixed inset-0 z-[9990] hdms-detail-popup-layout bg-slate-950/80 p-3 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
         ref={dialog.dialogRef}
         role="dialog"
         data-hdms-popup="panel"
+        data-hdms-detail-panel="admin-incident"
         aria-modal="true"
         aria-label="รายละเอียดเหตุการณ์"
         tabIndex={-1}
         onKeyDown={dialog.onKeyDown}
-        className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+        className="rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
