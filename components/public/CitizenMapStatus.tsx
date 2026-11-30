@@ -65,6 +65,7 @@ export function CitizenMapStatus({ systemData, selected, onFilter, onDetours, re
       )}
       {expanded && showCounts && (
         <div id="citizen-map-status-filters" className="citizen-map-status-filters" aria-label="กรองตามการผ่านทาง">
+          <p className="citizen-map-status-note">นับจุดบนแผนที่ รายงานจุดเดียวกันอาจมีหลายรายการ</p>
           {pending > 0 && <p className="citizen-map-status-note">มี {pending} จุดรอตรวจสอบสถานะ</p>}
           {readState === "ready" && count === 0 && <p className="citizen-map-status-note">ยังไม่พบจุดที่รายงาน</p>}
           {statuses.filter((key) => (totals.get(key)?.size ?? 0) > 0 || selected === key).map(key => {

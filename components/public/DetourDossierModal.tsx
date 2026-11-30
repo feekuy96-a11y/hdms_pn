@@ -25,7 +25,8 @@ import {
   X,
 } from "lucide-react";
 import type { DetourRoute, SystemDataPayload } from "@/db/default-data";
-import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
+import { PublicDetourDirectionChoice } from "./PublicDetourDirectionChoice";
+import { cleanPublicDetourAdvice, publicDetourDirectionText } from "@/lib/public-detour-guidance";
 import { splitDetourAdviceByDirection } from "@/lib/gis-utils";
 import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
 import {
@@ -34,7 +35,6 @@ import {
   detourDistanceMeters,
   detourDurationSeconds,
   getDetourTimelinePresentation,
-  isDetourDirectionAllowed,
   isRecordedDetourDirection,
   type DetourTimelineStep,
 } from "@/lib/detour-presentation";
@@ -93,6 +93,9 @@ export function DetourDossierModal({
   closeDetourDetails,
   onFocusMapLocation,
 }: DetourDossierModalProps) {
+  const [confirmedDirection, setConfirmedDirection] = React.useState<{ id: string; direction: "FORWARD" | "REVERSE" }>();
+  const hasChosenDirection = confirmedDirection?.id === viewingDetourModal.id && confirmedDirection.direction === modalDetourDirection;
+  const requiresDirectionChoice = viewingDetourModal.direction_mode === "TWO_WAY" && !hasChosenDirection;
   return (
     <div
       className="citizen-detour-dossier fixed inset-0 z-[700] hdms-detail-popup-layout bg-slate-950/80 backdrop-blur-xs animate-fade-in sm:p-4"
@@ -194,26 +197,15 @@ export function DetourDossierModal({
             <label className="text-sm font-semibold text-slate-200 block mb-2">
               เลือกทิศทางการเดินทาง
             </label>
-            <DirectionSwitch
-              fullWidth
-              ariaLabel="เลือกทิศทางการเดินทาง"
-              value={modalDetourDirection}
-              onChange={setModalDetourDirection}
-              options={[
-                {
-                  value: "FORWARD",
-                  label: "ขาไป (A → B)",
-                  ariaLabel: "ขาไป A → B",
-                  disabled: !isDetourDirectionAllowed(viewingDetourModal.direction_mode, "FORWARD"),
-                },
-                {
-                  value: "REVERSE",
-                  label: "ขากลับ (B → A)",
-                  ariaLabel: "ขากลับ B → A",
-                  disabled: !isDetourDirectionAllowed(viewingDetourModal.direction_mode, "REVERSE"),
-                },
-              ]}
+            <PublicDetourDirectionChoice
+              detour={viewingDetourModal}
+              value={requiresDirectionChoice ? undefined : modalDetourDirection}
+              onChange={(direction) => {
+                setConfirmedDirection({ id: viewingDetourModal.id, direction });
+                setModalDetourDirection(direction);
+              }}
             />
+            {requiresDirectionChoice && <p className="mt-2 text-xs text-slate-300">เลือกฝั่งที่คุณจะเริ่มเดินทางก่อนเปิดการนำทาง</p>}
             {!isRecordedDetourDirection(viewingDetourModal.direction_mode) && (
               <p className="text-xs text-amber-300 mt-1.5 flex items-center gap-1.5" role="status">
                 <span>⚠️</span>ยังไม่ได้ยืนยันทิศทางเดินรถ กรุณาตรวจสอบกับเจ้าหน้าที่ก่อนเดินทาง
@@ -250,7 +242,7 @@ export function DetourDossierModal({
               modalDetourDirection === "REVERSE" ? baseStartHint : baseEndHint;
 
             const timeline = getDetourTimelinePresentation(
-              adviceText,
+              cleanPublicDetourAdvice(adviceText),
               meters,
               fallbackPolyKm,
               effectiveStartHint,
@@ -297,7 +289,7 @@ export function DetourDossierModal({
                                 {st.title}
                               </span>
                             </div>
-                            {st.badge && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
+                            {st.badge && st.iconType === "start" && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
                               {st.badge}
                             </span>}
                           </div>
@@ -388,7 +380,9 @@ export function DetourDossierModal({
             return (
               <div className="space-y-2 border-t border-slate-800/90 pt-3 pb-[env(safe-area-inset-bottom)]">
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] items-stretch gap-2.5">
-                  {nav.isValid && nav.url ? (
+                  {requiresDirectionChoice ? (
+                    <p className="self-center text-center text-xs text-slate-300">เลือกทิศทางการเดินทางด้านบนก่อนนำทาง</p>
+                  ) : nav.isValid && nav.url ? (
                     <a
                       href={nav.url} data-hdms-primary
                       target="_blank"
@@ -405,10 +399,10 @@ export function DetourDossierModal({
                         </div>
                         <div className="text-left min-w-0">
                           <div className="font-heading text-xs sm:text-sm font-bold text-white leading-tight break-words">
-                            ดูบน Google Maps
+                            นำทางจากฝั่งนี้
                           </div>
                           <div className="text-[0.75rem]/[1.1rem] font-medium text-emerald-100 mt-0.5 break-words">
-                            {modalDetourDirection === "FORWARD" ? "(ขาไป A ➔ B)" : "(ขากลับ B ➔ A)"}
+                            {publicDetourDirectionText(viewingDetourModal, modalDetourDirection).label}
                           </div>
                         </div>
                       </div>

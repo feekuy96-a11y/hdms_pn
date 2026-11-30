@@ -1,7 +1,6 @@
 "use client";
 
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
-import publicDisplayCopy from "@/config/public-display-copy.json";
 
 import React, { useEffect, useRef } from "react";
 import { useMotionPresence } from "@/components/ui/use-motion-presence";
@@ -12,11 +11,14 @@ import { SituationSummary } from "@/components/public/SituationSummary";
 import { PUBLIC_READ_MESSAGES, type PublicReadState } from "./public-read-state";
 import glass from "./CitizenMobileGlass.module.css";
 import { PublicListFilterSummary } from "./PublicListFilterSummary";
-import { FloodCard } from "@/components/public/FloodCard";
+import { FloodReportGroups } from "@/components/public/FloodReportGroups";
+import { PUBLIC_ROAD_SEARCH_PLACEHOLDER, PublicListEmptyState } from "./PublicListEmptyState";
 
 export interface MobileCitizenDrawerProps {
+  mapSearchTriggerRef: React.RefObject<HTMLButtonElement | null>;
+  mobileSearchRequested: React.RefObject<boolean>;
   openContacts: (event: React.MouseEvent<HTMLButtonElement>) => void;
-  openFloodContacts: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  openFloodContacts: (flood: FloodRoute, event: React.MouseEvent<HTMLButtonElement>) => void;
   isMobileDrawerOpen: boolean;
   setIsMobileDrawerOpen: (open: boolean) => void;
   showDossier: boolean;
@@ -34,6 +36,7 @@ export interface MobileCitizenDrawerProps {
   filteredFloods: FloodRoute[];
   filteredDetours: DetourRoute[];
   totalFloodCount: number;
+  totalDetourCount: number;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
   selectedRouteFilter: string;
@@ -52,6 +55,8 @@ export interface MobileCitizenDrawerProps {
 }
 
 export function MobileCitizenDrawer({
+  mapSearchTriggerRef,
+  mobileSearchRequested,
   openContacts,
   openFloodContacts,
   isMobileDrawerOpen,
@@ -71,6 +76,7 @@ export function MobileCitizenDrawer({
   filteredFloods,
   filteredDetours,
   totalFloodCount,
+  totalDetourCount,
   searchQuery,
   setSearchQuery,
   selectedRouteFilter,
@@ -88,6 +94,7 @@ export function MobileCitizenDrawer({
   refetch,
 }: MobileCitizenDrawerProps) {
   const drawerRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const floodNavRef = useRef<HTMLButtonElement>(null);
   const detourNavRef = useRef<HTMLButtonElement>(null);
   const restoreFrame = useRef<number | null>(null);
@@ -98,7 +105,7 @@ export function MobileCitizenDrawer({
   useEffect(() => () => {
     if (restoreFrame.current !== null) window.cancelAnimationFrame(restoreFrame.current);
   }, []);
-  const navSource = useRef<"FLOOD" | "DETOUR" | null>(null);
+  const navSource = useRef<"FLOOD" | "DETOUR" | "SEARCH" | null>(null);
   const openSection = (section: "FLOOD" | "DETOUR") => {
     cancelRestore();
     navSource.current = section;
@@ -112,16 +119,22 @@ export function MobileCitizenDrawer({
     if (!drawerOpen) return;
     const frame = window.requestAnimationFrame(() => {
       const dialog = drawerRef.current;
-      if (dialog && !dialog.contains(document.activeElement)) {
+      if (mobileSearchRequested.current && searchRef.current) {
+        mobileSearchRequested.current = false;
+        navSource.current = "SEARCH";
+        searchRef.current.focus();
+      } else if (dialog && !dialog.contains(document.activeElement)) {
         dialog.querySelector<HTMLButtonElement>("[data-hdms-popup-close]")?.focus({ preventScroll: true });
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [drawerOpen]);
+  }, [drawerOpen, mobileSearchRequested]);
 
   const closeDrawer = () => {
     cancelRestore();
-    const buttonRef = (navSource.current ?? sidebarTab) === "FLOOD" ? floodNavRef : detourNavRef;
+    const fromSearch = navSource.current === "SEARCH" || mobileSearchRequested.current;
+    const buttonRef = fromSearch ? mapSearchTriggerRef : (navSource.current ?? sidebarTab) === "FLOOD" ? floodNavRef : detourNavRef;
+    mobileSearchRequested.current = false;
     navSource.current = null;
     setIsMobileDrawerOpen(false);
     const previousDialog = drawerRef.current;
@@ -215,6 +228,20 @@ export function MobileCitizenDrawer({
                 </div>
               </div>
               <div role="group" aria-label="ตัวกรองรายการหน้าประชาชน">
+                {mobileDrawerStage !== "peek" && (
+                  <div className="relative mt-2">
+                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      ref={searchRef}
+                      value={searchQuery}
+                      onChange={(event) => setSearchQuery(event.target.value)}
+                      placeholder={PUBLIC_ROAD_SEARCH_PLACEHOLDER}
+                      aria-label="ค้นหาหมายเลขทางหลวงหรือพื้นที่"
+                      className="min-h-11 w-full rounded-xl border border-surface bg-slate-900 pl-10 pr-3 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+                    />
+                  </div>
+                )}
                 {hasCounts && mobileDrawerStage !== "peek" && (
                   <section className="mt-2 space-y-1.5" aria-labelledby="citizen-mobile-passability">
                     <h3 id="citizen-mobile-passability" className="text-xs font-semibold text-slate-300">สถานะการผ่านทางจากรายงานน้ำท่วม</h3>
@@ -252,17 +279,6 @@ export function MobileCitizenDrawer({
                 </div>
                 {mobileDrawerStage !== "peek" && (
                   <div className="mt-3 space-y-2">
-                    <div className="relative">
-                      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="search"
-                        value={searchQuery}
-                        onChange={(event) => setSearchQuery(event.target.value)}
-                        placeholder="ค้นหาสายทาง, กม. หรือพื้นที่..."
-                        aria-label="ค้นหาหมายเลขทางหลวงหรือพื้นที่"
-                        className="min-h-11 w-full rounded-xl border border-surface bg-slate-900 pl-10 pr-3 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
-                      />
-                    </div>
                     <div className="flex items-center gap-2">
                       <label htmlFor="citizen-highway-filter" className="shrink-0 text-xs font-semibold text-slate-300">สายทาง</label>
                       <SearchableSelect searchLabel="สายทาง" rootClassName="flex-1"
@@ -274,7 +290,7 @@ export function MobileCitizenDrawer({
                         {routeChips.map((chip) => <option key={chip.id} value={chip.id}>{chip.label}</option>)}
                       </SearchableSelect>
                     </div>
-                    <PublicListFilterSummary count={hasCounts ? (sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) : null}
+                    <PublicListFilterSummary tab={sidebarTab} count={hasCounts ? (sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) : null}
                       hasFilters={Boolean(searchQuery) || selectedRouteFilter !== "ALL" || selectedStatusFilter !== "ALL" || Boolean(mapStatusFilterLabel)}
                       onClear={() => { setSearchQuery(""); setSelectedRouteFilter("ALL"); setSelectedStatusFilter("ALL"); }} />
                   </div>
@@ -285,30 +301,26 @@ export function MobileCitizenDrawer({
               <div className="space-y-2.5 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {readState !== "ready" && <p className="text-xs text-slate-300" role="status">{PUBLIC_READ_MESSAGES[readState]}</p>}
                 {fetchedAtLabel && <p className="text-xs text-slate-300">
-                  ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น.
-                  {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุด {latestReportLabel} น.</>}
+                  ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)
+                  {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุดจากทุกจุด {latestReportLabel} น.</>}
                 </p>}
                 {sidebarTab === "FLOOD" && (
                   <section aria-label="รายการน้ำท่วม" className="space-y-2">
-                    {filteredFloods.map((flood) => (
-                      <FloodCard
-                        key={flood.id}
-                        flood={flood}
-                        selected={flood.id === selectedFloodId}
-                        detourCount={detourCountByFloodId.get(flood.id) ?? 0}
-                        onSelect={(item) => handleSelectFlood(item, false)}
-                        onOpenDetours={handleOpenFloodDetourSection}
-                        onContact={openFloodContacts}
-                      />
-                    ))}
+                    <FloodReportGroups
+                      floods={filteredFloods}
+                      selectedFloodId={selectedFloodId}
+                      detourCountByFloodId={detourCountByFloodId}
+                      onSelect={(item) => handleSelectFlood(item, false)}
+                      onOpenDetours={handleOpenFloodDetourSection}
+                      onContact={openFloodContacts}
+                    />
                   </section>
                 )}
                 {sidebarTab === "DETOUR" && hasCounts && detourList}
                 {readState === "ready" && ((sidebarTab === "FLOOD" && filteredFloods.length === 0) || (sidebarTab === "DETOUR" && filteredDetours.length === 0)) && (
-                  <div className="rounded-xl border border-slate-700 p-4 text-sm text-slate-300">
-                    <p>{sidebarTab === "DETOUR" ? "ไม่พบเส้นทางเลี่ยงที่ตรงกับคำค้นหา" : totalFloodCount === 0 ? publicDisplayCopy.emptyFloodReports : "ไม่พบจุดที่ตรงกับตัวกรอง"}</p>
-                    {sidebarTab === "FLOOD" && totalFloodCount === 0 && <p className="mt-1 text-xs">ข้อมูลนี้ไม่ยืนยันว่าทุกเส้นทางปลอดภัย</p>}
-                  </div>
+                  <PublicListEmptyState tab={sidebarTab} hasFloodReports={totalFloodCount > 0}
+                    hasDetours={totalDetourCount > 0} hasSearch={Boolean(searchQuery.trim())}
+                    onClearSearch={() => { setSearchQuery(""); searchRef.current?.focus(); }} />
                 )}
                 {(readState === "stale" || readState === "unavailable") && <button type="button" onClick={() => void refetch()} className="min-h-11 w-full rounded-lg border border-amber-500/50 p-2 text-sm text-amber-300">โหลดข้อมูลล่าสุดไม่สำเร็จ · ลองใหม่</button>}
               </div>

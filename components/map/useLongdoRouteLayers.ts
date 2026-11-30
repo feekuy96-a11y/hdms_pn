@@ -144,7 +144,7 @@ export function useLongdoPopupBridge({
       }
     };
 
-    (window as any).__toggleDetourPopupDir = (id: string, dir: "FORWARD" | "REVERSE") => {
+    (window as any).__toggleDetourPopupDir = (id: string, dir: "FORWARD" | "REVERSE", confirmed = false) => {
       const routes = systemDataRef.current.detourRoutes || [];
       const route = routes.find((d) => String(d.id || "").replace(/[^a-zA-Z0-9_-]/g, "_") === id);
       if (!isDetourDirectionAllowed(route?.direction_mode, dir)) return;
@@ -157,6 +157,14 @@ export function useLongdoPopupBridge({
       const navSub = document.getElementById(`detour-nav-subtext-${id}`);
       if (!fwdBtn || !revBtn || !fwdDesc || !revDesc) return;
 
+      const navBtn = document.getElementById(`detour-nav-btn-${id}`) as HTMLButtonElement | null;
+      const guarded = navBtn?.hasAttribute("data-public-detour-choice");
+      if (navBtn && guarded && confirmed) {
+        navBtn.disabled = false;
+        navBtn.removeAttribute("aria-disabled");
+      }
+      const canUpdateSub = !guarded || Boolean(navBtn && !navBtn.disabled);
+
       if (dir === "FORWARD") {
         fwdBtn.setAttribute("aria-pressed", "true");
         revBtn.setAttribute("aria-pressed", "false");
@@ -164,7 +172,7 @@ export function useLongdoPopupBridge({
         fwdDesc.classList.add("block");
         revDesc.classList.remove("block");
         revDesc.classList.add("hidden");
-        if (navSub) navSub.textContent = "(ขาไป A ➔ B)";
+        if (navSub && canUpdateSub) navSub.textContent = navBtn?.dataset.fwd || "(ขาไป A ➔ B)";
       } else {
         revBtn.setAttribute("aria-pressed", "true");
         fwdBtn.setAttribute("aria-pressed", "false");
@@ -172,7 +180,7 @@ export function useLongdoPopupBridge({
         revDesc.classList.add("block");
         fwdDesc.classList.remove("block");
         fwdDesc.classList.add("hidden");
-        if (navSub) navSub.textContent = "(ขากลับ B ➔ A)";
+        if (navSub && canUpdateSub) navSub.textContent = navBtn?.dataset.rev || "(ขากลับ B ➔ A)";
       }
     };
 
@@ -349,7 +357,7 @@ export function useLongdoRouteLayers({
       const safeDetourId = String(detour.id).replace(/[^a-zA-Z0-9_-]/g, "_");
       const popupFor = (direction: "FORWARD" | "REVERSE", split: boolean) => {
         const remembered = split ? direction : (window as any).__getDetourCurrentDir?.(safeDetourId, direction) || direction;
-        return buildDetourPopupHtml(detour, isDetourDirectionAllowed(detour.direction_mode, remembered) ? remembered : direction, systemData);
+        return buildDetourPopupHtml(detour, isDetourDirectionAllowed(detour.direction_mode, remembered) ? remembered : direction, systemData, publicMode);
       };
       const activateDirection = (direction: "FORWARD" | "REVERSE", split: boolean) => {
         activationRef.current?.({ type: "DETOUR", id: detour.id });

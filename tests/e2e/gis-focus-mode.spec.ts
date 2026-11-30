@@ -620,7 +620,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     await expect(floodDialog).toBeVisible();
 
     await floodDialog.getByRole("button", { name: /ทางเลี่ยงที่ 1/ }).click();
-    await floodDialog.getByRole("button", { name: "ขากลับ (B → A)" }).click();
+    await floodDialog.locator('[data-public-detour-direction="REVERSE"]').click();
     await floodDialog.locator("#dossier-detour-section").getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).first().click();
 
     await expect(floodDialog).toHaveCount(0);
@@ -960,8 +960,8 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
 
     const detourPopup = page.locator(".doh-detour-leaflet-popup").filter({ hasText: "เส้นทางเลี่ยง" });
     await expect(detourPopup).toBeVisible();
-    await detourPopup.getByRole("button", { name: "ขากลับ B → A" }).click();
-    await expect(detourPopup.getByRole("button", { name: "ขากลับ B → A" })).toHaveAttribute("aria-pressed", "true");
+    await detourPopup.locator('button[id^="detour-btn-rev-"]').click();
+    await expect(detourPopup.locator('button[id^="detour-btn-rev-"]')).toHaveAttribute("aria-pressed", "true");
     await detourPopup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).click();
 
     await expect(focusBar).toBeVisible();
@@ -1181,7 +1181,7 @@ test.describe("Admin Shared GIS Focus Mode", () => {
 
     const detourPopup = page.locator(".doh-detour-leaflet-popup").filter({ hasText: "เส้นทางเลี่ยง" });
     await expect(detourPopup).toBeVisible();
-    await detourPopup.getByRole("button", { name: "ขากลับ B → A" }).click();
+    await detourPopup.locator('button[id^="detour-btn-rev-"]').click();
     await detourPopup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).click();
 
     await expect(adminExitBar).toBeVisible();
@@ -1223,7 +1223,7 @@ test("public focus endpoint markers inspect A and B without changing travel dire
   await detourSymbol.focus();
   await detourSymbol.press("Enter");
   const overview = page.locator(".doh-detour-popup");
-  await overview.getByRole("button", { name: "ขากลับ B → A" }).click();
+  await overview.locator('button[id^="detour-btn-rev-"]').click();
   await overview.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).click();
   const focusBar = page.getByTestId("gis-focus-mode-bar");
   await expect(focusBar).toContainText("ขากลับ (B → A)");
@@ -1385,7 +1385,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   }
   await expect(pointB).toHaveAccessibleName("จุด B (จุดสิ้นสุดขาไป (A → B))");
   await symbol.press("Enter");
-  await page.locator(".doh-detour-popup").getByRole("button", { name: "ขากลับ B → A" }).click();
+  await page.locator(".doh-detour-popup").locator('button[id^="detour-btn-rev-"]').click();
   await page.locator(".leaflet-popup-close-button").click();
   await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขากลับ (B → A))");
   await zoomIn.click();
@@ -1423,7 +1423,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   expect(await page.locator(".leaflet-map-pane").first().evaluate(el => getComputedStyle(el).transform)).toBe(mapBeforeScroll);
   await expect.poll(() => popup.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   const actions = popup.locator(".citizen-endpoint-actions");
-  await expect(actions.locator(":scope > :first-child")).toHaveText("ดูบน Google Maps");
+  await expect(actions.locator(":scope > :first-child")).toHaveText("เลือกทิศทางเพื่อนำทาง");
   const locate = actions.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" });
   await expect(locate).toBeInViewport();
   await expect(page.locator(".leaflet-popup")).toHaveCount(1);
@@ -1432,7 +1432,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   await expect(popup).toHaveCount(0);
 });
 
-test("public recommendation and both endpoint cards use the identical Maps URL for the selected direction", async ({ page, isMobile }) => {
+test("public recommendation requires a direction choice and both endpoints link to that choice", async ({ page, isMobile }) => {
   const data = createMockPayload();
   await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: data }));
   await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
@@ -1445,8 +1445,9 @@ test("public recommendation and both endpoint cards use the identical Maps URL f
     const list = page.getByRole("region", { name: "รายการทางเลี่ยง" }).filter({ visible: true });
     await list.getByRole("button", { name: /เส้นทางเลี่ยง ปน\.2043/ }).click();
     const detail = page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
-    if (reverse) await detail.getByRole("button", { name: "ขากลับ B → A", exact: true }).click();
-    const maps = (container: typeof detail) => container.getByRole("link", { name: /ดูบน Google Maps/ });
+    const maps = (container: typeof detail) => container.getByRole("link", { name: /นำทางจากฝั่งนี้/ });
+    await expect(maps(detail)).toHaveCount(0);
+    await detail.locator(`[data-public-detour-direction="${reverse ? "REVERSE" : "FORWARD"}"]`).click();
     const url = await maps(detail).getAttribute("href");
     expect(url).toBeTruthy();
     const parsed = new URL(url!);
@@ -1457,10 +1458,12 @@ test("public recommendation and both endpoint cards use the identical Maps URL f
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-start").press("Enter");
     const popup = page.locator("[data-detour-endpoint]");
-    await expect(maps(popup)).toHaveAttribute("href", url!);
+    await expect(maps(popup)).toHaveCount(0);
+    await expect(popup.getByRole("button", { name: "เลือกทิศทางเพื่อนำทาง" })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-end").press("Enter");
-    await expect(maps(popup)).toHaveAttribute("href", url!);
+    await expect(maps(popup)).toHaveCount(0);
+    await expect(popup.getByRole("button", { name: "เลือกทิศทางเพื่อนำทาง" })).toBeVisible();
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
   }
 });
@@ -1502,7 +1505,7 @@ test("grouped detours keep linked alternatives separate and split only the recor
   const reverseMarker = page.getByRole("button", { name: "ขากลับ B → A: เส้นทางเลี่ยง ปน.2043", exact: true });
   await reverseMarker.press("Enter");
   const popup = page.locator(".doh-detour-popup");
-  await expect(popup.getByRole("button", { name: "ขากลับ B → A" })).toHaveAttribute("aria-pressed", "true");
+  await expect(popup.locator('button[id^="detour-btn-rev-"]')).toHaveAttribute("aria-pressed", "true");
   await expect(popup.getByText("เลนขากลับ")).toBeVisible();
   await popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).click();
   await expect(page.getByTestId("gis-focus-mode-bar")).toContainText("ขากลับ (B → A)");
@@ -1514,7 +1517,7 @@ test("grouped detours keep linked alternatives separate and split only the recor
   await expect(symbols).toHaveCount(3);
   await layerButton.click();
   await page.getByRole("button", { name: "ทางเลี่ยง: ทางเลี่ยงอีกสายที่ผูกเหตุเดียวกัน", exact: true }).press("Enter");
-  await expect(popup.getByRole("button", { name: "ขากลับ B → A" })).toBeDisabled();
+  await expect(popup.locator('button[id^="detour-btn-rev-"]')).toBeDisabled();
 });
 
 test("public detour focus returns keyboard to the opener or a usable map control", async ({ page, isMobile }) => {
@@ -1606,7 +1609,7 @@ for (const endpoint of ["start", "end"]) {
     await page.goto(base + "/");
     await page.locator(".doh-detour-symbol").first().press("Enter");
     const overview = page.locator(".doh-detour-popup");
-    await overview.getByRole("button", { name: "ขากลับ B → A", exact: true }).click();
+    await overview.locator('button[id^="detour-btn-rev-"]').click();
     await overview.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true }).click();
     await expect(page.getByTestId("gis-focus-mode-bar")).toBeVisible();
     const marker = page.locator(`.hdms-focus-endpoint.doh-detour-photo-${endpoint}`);

@@ -157,8 +157,8 @@ test("citizen route sheet filters floods and detours and returns from details wi
   await expect(list).toHaveCount(0);
   await expect(detail.getByRole("button", { name: "ปิดหน้าต่างคำแนะนำทางเลี่ยง" })).toBeFocused();
   await expect(detail.getByRole("heading", { name: /ชื่อเส้นทางยาวที่ต้องขึ้นบรรทัดใหม่/ })).toBeVisible();
-  await expect(detail.getByRole("button", { name: /ขาไป.*A.*B/ })).toBeEnabled();
-  await expect(detail.getByRole("button", { name: /ขากลับ.*B.*A/ })).toBeDisabled();
+  await expect(detail.locator('[data-public-detour-direction="FORWARD"]')).toBeEnabled();
+  await expect(detail.locator('[data-public-detour-direction="REVERSE"]')).toBeDisabled();
   await expect(detail.getByText("เริ่มจากทางแยก ทล.42")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
@@ -366,9 +366,9 @@ test("citizen map popups fit 360x640 mobile viewport without overflow or changin
       ? { okWidth: box.width <= 344, okHeight: box.height <= 370, okLeft: box.x >= 0, okRight: box.x + box.width <= 360 }
       : null;
   }).toEqual({ okWidth: true, okHeight: true, okLeft: true, okRight: true });
-  await expect(detourPopup.getByRole("button", { name: "ขาไป A → B" })).toBeVisible();
-  await expect(detourPopup.getByRole("button", { name: "ขากลับ B → A" })).toBeVisible();
-  await expect(detourPopup.getByRole("button", { name: /ดูบน Google Maps/ })).toBeVisible();
+  await expect(detourPopup.locator('button[id^="detour-btn-fwd-"]')).toBeVisible();
+  await expect(detourPopup.locator('button[id^="detour-btn-rev-"]')).toBeVisible();
+  await expect(detourPopup.getByRole("button", { name: /นำทางจากฝั่งนี้/ })).toBeVisible();
   await expect(detourPopup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   // Close button must not be obscured by top overlays or Leaflet zoom controls

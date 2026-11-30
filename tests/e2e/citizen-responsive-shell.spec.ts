@@ -38,7 +38,8 @@ test("citizen shell keeps one map and the selected flood across phone, tablet an
   await expect(flood).toBeVisible();
   await expect(drawer).toHaveCount(0);
   await flood.getByRole("button", { name: /ทางเลี่ยงหนองจิก ทดสอบ/ }).click();
-  await expect(flood.getByRole("link", { name: "ดูบน Google Maps" })).toBeVisible();
+  const navigate = flood.getByRole("link", { name: "นำทางจากฝั่งนี้", exact: true });
+  await expect(navigate).toBeVisible();
 
   const zoom = () => page.locator("[data-public-layer-opacities]").evaluate((el) =>
     JSON.parse(el.getAttribute("data-public-layer-opacities") || "{}").zoom as number
@@ -68,7 +69,7 @@ test("citizen shell keeps one map and the selected flood across phone, tablet an
   await drawer.getByRole("button", { name: /ทางเลี่ยงหนองจิก ทดสอบ/ }).click();
   const detour = page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
   await expect(detour).toBeVisible();
-  await expect(detour.getByRole("button", { name: /ขากลับ/ })).toBeDisabled();
+  await expect(detour.locator('[data-public-detour-direction="REVERSE"]')).toBeDisabled();
   await expect(drawer).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(drawer).toBeVisible();

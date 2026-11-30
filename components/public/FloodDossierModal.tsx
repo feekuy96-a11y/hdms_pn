@@ -118,7 +118,7 @@ export function FloodDossierModal({
   const shareRef = getFloodShareRef(selectedFlood, systemData);
   const recordedUpdate = selectedFlood.updated_at ? new Date(selectedFlood.updated_at) : null;
   const updateTime = recordedUpdate && Number.isFinite(recordedUpdate.getTime()) ? recordedUpdate : null;
-  const displayUpdate = updateTime?.toLocaleString("th-TH") ?? "ไม่ระบุ";
+  const displayUpdate = updateTime?.toLocaleString("th-TH", { timeZone: "Asia/Bangkok" }) ?? "ไม่ระบุ";
   const [reportClock, setReportClock] = React.useState(() => Date.now());
   React.useEffect(() => {
     const timer = window.setInterval(() => setReportClock(Date.now()), 60_000);
@@ -289,7 +289,7 @@ export function FloodDossierModal({
               {dossierArea && <p className="citizen-incident-area"><MapPin size={15} aria-hidden="true" />{dossierArea}</p>}
               <p className="citizen-incident-update">
                 <Clock aria-hidden="true" size={14} />
-                <span>อัปเดตล่าสุด {updateTime ? <time dateTime={updateTime.toISOString()}>{displayUpdate}</time> : displayUpdate}</span>
+                <span>อัปเดตล่าสุดของจุดนี้ {updateTime ? <time dateTime={updateTime.toISOString()}>{displayUpdate}</time> : displayUpdate}</span>
                 <span className="citizen-freshness" data-freshness={freshness}>{freshnessLabel}</span>
               </p>
               {shareRef && <PublicShareAction key={selectedFlood.id} shareRef={shareRef} />}

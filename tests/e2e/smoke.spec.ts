@@ -39,14 +39,14 @@ test("public search exposes a recoverable empty state", async ({ page }) => {
   await expect(incident).toBeVisible();
   const filters = page.getByRole("group", { name: "ตัวกรองรายการหน้าประชาชน" });
   const clear = filters.getByRole("button", { name: "ล้างตัวกรองทั้งหมด", exact: true });
-  await expect(filters.getByRole("status")).toHaveText("พบ 1 รายการ");
+  await expect(filters.getByRole("status")).toHaveText("พบ 1 รายงานน้ำท่วม");
   await search.fill("ไม่มีข้อมูลนี้");
-  await expect(filters.getByRole("status")).toHaveText("พบ 0 รายการ");
+  await expect(filters.getByRole("status")).toHaveText("พบ 0 รายงานน้ำท่วม");
   await expect(clear).toHaveCount(1);
   await expect(incident).toHaveCount(0);
   await expect(page.getByText(/ไม่พบจุดที่ตรงกับตัวกรอง/).filter({ visible: true })).toBeVisible();
   await clear.click();
-  await expect(filters.getByRole("status")).toHaveText("พบ 1 รายการ");
+  await expect(filters.getByRole("status")).toHaveText("พบ 1 รายงานน้ำท่วม");
   await expect(clear).toHaveCount(0);
   await expect(search).toHaveValue("");
   await expect(incident).toBeVisible();

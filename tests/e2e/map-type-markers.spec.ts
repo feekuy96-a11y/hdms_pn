@@ -221,6 +221,6 @@ for (const admin of [false, true]) {
     await inMap.press("Enter");
     const popup = map.locator(".doh-detour-leaflet-popup");
     await expect(popup).toContainText("ทางเลี่ยงทดสอบคู่");
-    await expect(popup.getByRole("button", { name: "ขากลับ B → A", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(popup.locator('button[id^="detour-btn-rev-"]')).toHaveAttribute("aria-pressed", "true");
   });
 }

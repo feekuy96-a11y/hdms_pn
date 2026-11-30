@@ -52,6 +52,16 @@ export interface CitizenOffice {
   directions: string | null;
 }
 
+export function findCitizenReportOffice(directory: readonly CitizenOffice[], reportOfficeName?: string | null): CitizenOffice | null {
+  const name = normalizeOfficeName(reportOfficeName);
+  if (!name) return null;
+  const matches = directory.filter((office) => office.availability === "available" && office.tel && (
+    normalizeOfficeName(office.name) === name ||
+    (office.type === "HEADQUARTERS" && name === normalizeOfficeName("แขวงทางหลวงปัตตานี (สำนักงานใหญ่)"))
+  ));
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export function resolveCitizenOfficeDirectory(offices: readonly DohOfficeLocation[] | undefined): CitizenOffice[] {
   const active = Array.isArray(offices) ? offices.filter((record) => record?.is_active === true) : [];
   return publicRoster.map((office) => {
