@@ -75,11 +75,12 @@ for (const audience of ["admin", "citizen"]) {
     await marker.dispatchEvent("click");
     const popup = map.locator(".doh-flood-popup-card");
     await expect(popup).toBeVisible();
-    const photo = popup.getByText("ยังไม่มีภาพถ่ายเหตุการณ์", { exact: true });
+    const photo = popup.getByText("โหลดแผนที่ตำแหน่งไม่สำเร็จ", { exact: true });
     const button = popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" });
     const lanes = popup.locator("strong").filter({ hasText: /ทุกช่องจราจร/ }).first();
     const water = popup.locator(".doh-flood-popup-water");
-    const ratios = [await contrast(photo, photo.locator("../..")), await contrast(button, button),
+    await expect(photo).toBeVisible();
+    const ratios = [await contrast(photo, photo), await contrast(button, button),
       await contrast(lanes, lanes.locator("..")), await contrast(water, water.locator("../.."))];
     for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
     console.log(audience, ratios.map((ratio) => ratio.toFixed(2)).join(", "));

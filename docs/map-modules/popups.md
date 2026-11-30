@@ -8,3 +8,6 @@
 ```sh
 npm run test:e2e:local -- --reuse-build tests/e2e/admin-popup-readable-text.spec.ts tests/e2e/admin-boundaries.spec.ts tests/e2e/gis-focus-mode.spec.ts --grep 'popup|Popup|outline'
 ```
+
+- [DetourRouteMiniMap](../../components/map/DetourRouteMiniMap.tsx): แผนที่ย่อในหน้ารายละเอียดทางเลี่ยงฝั่งประชาชนและแอดมิน ใช้แนวตามทิศทางเดียวกับ GIS focus โดยไม่เปลี่ยนข้อมูลหรือลิงก์นำทาง และแสดงเฉพาะรูปแนวเส้นเมื่อไม่มีแผนที่พื้นหลัง
+- แผนที่ย่อใช้ตัววาด [position-mini-map](../../components/map/position-mini-map.ts) ร่วมกัน; ป๊อปอัพหมุดน้ำท่วมใช้รูปเหตุการณ์ก่อน เมื่อไม่มีหรือโหลดรูปไม่ได้จึงวาดตำแหน่งจากข้อมูลที่บันทึก ไม่ดึงแผนที่ย่อหากรูปแสดงได้

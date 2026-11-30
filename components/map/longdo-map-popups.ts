@@ -29,6 +29,7 @@ import {
 } from "@/lib/flood-event-schema";
 import { getLinkedEventsForDetour } from "@/lib/event-detour-links";
 import { getTrafficPresentation } from "@/lib/traffic-presentation";
+import { isMiniMapPoint, mountPositionMiniMap } from "./position-mini-map";
 
 export const escapeHtml = (value: unknown) =>
   String(value ?? "").replace(/[&<>"']/g, (character) => ({
@@ -248,10 +249,86 @@ function resolveMapPopupOptions(L: any, kind: MapPopupKind, publicMode: boolean)
 
 export function bindSharedMapPopup(
   L: any, map: any, layer: any, kind: Exclude<MapPopupKind, "highway">,
-  publicMode: boolean, render: () => string
+  publicMode: boolean, render: () => string | HTMLElement
 ) {
   layer.bindPopup(render, resolveMapPopupOptions(L, kind, publicMode));
   if (kind !== "office" && kind !== "highway-shield") bindMapPopupInitialReveal(map, layer);
+}
+
+/** Mounts the thumbnail only after opening a flood popup without a usable picture. */
+export function bindFloodMapPopup(
+  L: typeof import("leaflet"), map: import("leaflet").Map, layer: import("leaflet").Layer,
+  flood: FloodRoute, detourCount: number, publicMode: boolean,
+) {
+  let content: HTMLElement | undefined;
+  bindSharedMapPopup(L, map, layer, "flood", publicMode, () => {
+    // Leaflet can update the same open popup after marker activation. Preserve
+    // the node so a refreshed layout does not replace its mounted mini-map.
+    if (!content) {
+      const template = document.createElement("template");
+      template.innerHTML = buildFloodPopupHtml(flood, detourCount, publicMode).trim();
+      content = template.content.firstElementChild as HTMLElement;
+    }
+    return content;
+  });
+  let dispose: (() => void) | undefined;
+  layer.on("popupopen", (event: import("leaflet").PopupEvent) => {
+    dispose?.();
+    const root = event.popup.getElement();
+    const preview = root?.querySelector<HTMLElement>("[data-flood-position-preview]");
+    const canvas = preview?.querySelector<HTMLElement>("[data-flood-position-map]");
+    const status = preview?.querySelector<HTMLElement>("[data-flood-position-status]");
+    if (!preview || !canvas || !status) return;
+    const photo = root?.querySelector<HTMLButtonElement>("[data-flood-photo]");
+    const image = photo?.querySelector("img");
+    let stopMap: (() => void) | undefined;
+    let started = false;
+    const showPosition = () => {
+      if (started) return;
+      started = true;
+      if (photo) {
+        photo.classList.add("doh-flood-photo-retry");
+        if (image) image.hidden = true;
+        const retry = photo.querySelector<HTMLElement>("[data-photo-error]");
+        if (retry) retry.hidden = false;
+        photo.setAttribute("aria-label", "ลองเปิดภาพสถานการณ์อีกครั้ง");
+      }
+      preview.hidden = false;
+      const line = parseRouteCoordinates(flood.coordinates_json).filter(isMiniMapPoint);
+      const storedStart = [flood.lon_start, flood.lat_start];
+      const point = line.length > 0 ? line[Math.floor(line.length / 2)] : storedStart;
+      if (!isMiniMapPoint(point)) {
+        status.textContent = "ไม่มีพิกัดเหตุการณ์สำหรับแสดงแผนที่";
+        return;
+      }
+      try {
+        stopMap = mountPositionMiniMap(L, canvas, {
+          line,
+          pins: [{ point, label: "●", color: "#b91c1c" }],
+          lineColor: "#ef4444",
+          onTilesReady: () => {
+            canvas.parentElement?.classList.remove("invisible");
+            status.hidden = true;
+            preview.dataset.floodPositionPreview = "map";
+          },
+          onTilesUnavailable: () => { status.textContent = "โหลดแผนที่ตำแหน่งไม่สำเร็จ"; },
+        });
+      } catch {
+        status.textContent = "โหลดแผนที่ตำแหน่งไม่สำเร็จ";
+      }
+    };
+    image?.addEventListener("error", showPosition, { once: true });
+    dispose = () => {
+      image?.removeEventListener("error", showPosition);
+      stopMap?.();
+      dispose = undefined;
+    };
+    if (!image || (image.complete && image.naturalWidth === 0)) showPosition();
+  });
+  layer.on("popupclose remove", () => {
+    dispose?.();
+    content = undefined;
+  });
 }
 
 export function openSharedHighwayPopup(L: any, map: any, latLng: unknown, publicMode: boolean, props: unknown, featureIsMain: boolean, color: string) {
@@ -959,14 +1036,15 @@ export function buildFloodPopupHtml(flood: FloodRoute, detourCount = 0, publicMo
       <!-- ส่วนที่ 2: ภาพเหตุการณ์ (ทันทีใต้ Header, aspect 16:7) -->
       <div class="relative overflow-hidden rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] aspect-[16/7] w-full shrink-0">
         ${safePhoto
-          ? `<button type="button" data-public-photo aria-haspopup="dialog" aria-label="ขยายภาพสถานการณ์เต็มจอ" class="block h-full w-full cursor-zoom-in">
+          ? `<button type="button" data-flood-photo data-public-photo aria-haspopup="dialog" aria-label="ขยายภาพสถานการณ์เต็มจอ" class="block h-full w-full cursor-zoom-in">
               <img src="${safePhoto}" alt="ภาพสถานการณ์น้ำท่วม ${escapeHtml(flood.section_name)}" class="h-full w-full object-cover">
-              <span data-photo-error hidden>โหลดภาพตัวอย่างไม่สำเร็จ · แตะเพื่อลองเปิดภาพ</span>
+              <span data-photo-error hidden>ลองเปิดภาพอีกครั้ง</span>
             </button>`
-          : `<div class="flex h-full w-full flex-col items-center justify-center text-slate-400 p-2">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="mb-1 opacity-60" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
-              <span class="text-[11px] font-medium text-slate-400">ยังไม่มีภาพถ่ายเหตุการณ์</span>
-            </div>`}
+          : ""}
+        <div data-flood-position-preview="pending" role="group" aria-label="ตำแหน่งเหตุการณ์บนแผนที่" class="absolute inset-0 isolate" ${safePhoto ? "hidden" : ""}>
+          <div class="absolute inset-0 invisible"><div class="h-full w-full" data-flood-position-map></div></div>
+          <div data-flood-position-status class="absolute inset-0 grid place-items-center bg-[var(--bg-input)] p-2 text-center text-[11px] text-slate-400">กำลังโหลดแผนที่ตำแหน่ง…</div>
+        </div>
       </div>
 
       <!-- ส่วนที่ 3: สถานะจราจร (ทันทีใต้ภาพในแถบสีตามสถานะจริง) -->

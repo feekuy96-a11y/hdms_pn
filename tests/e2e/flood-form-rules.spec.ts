@@ -521,7 +521,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       await page.goto(`${base}/`);
       await page.locator(".doh-map-capsule-pin").first().press("Enter");
       const popup = page.locator(".doh-flood-leaflet-popup");
-      await expect(popup).toContainText("น้ำท่วมบริเวณทุกช่องจราจร, ไหล่ทางของทางขนานซ้ายทาง");
+      await expect(popup).toContainText("น้ำท่วมทุกช่องจราจร, ไหล่ทางของทางขนานซ้ายทาง");
       publishedRows = [persisted(revPayload)];
       await page.reload();
       await page.locator(".doh-map-capsule-pin").first().press("Enter");

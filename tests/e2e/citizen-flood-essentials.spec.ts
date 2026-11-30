@@ -324,7 +324,10 @@ for (const initialResult of ["slow success", "retry while waiting", "failure and
       await close.click();
       await expect(viewer).toHaveCount(0);
       await expect(popup).toBeVisible();
-      await expect(trigger).toBeFocused();
+      const returnTrigger = initialResult === "failure and retry"
+        ? popup.getByRole("button", { name: "ลองเปิดภาพสถานการณ์อีกครั้ง" })
+        : trigger;
+      await expect(returnTrigger).toBeFocused();
     } finally {
       release();
     }

@@ -449,3 +449,23 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* Keep the existing photo retry reachable without covering the location preview. */
+.doh-flood-popup-card [data-flood-position-preview][hidden],
+.doh-flood-popup-card [data-flood-position-status][hidden] { display: none; }
+.doh-flood-photo-retry[data-flood-photo] {
+  position: absolute;
+  inset-block-start: .375rem;
+  inset-inline-end: .375rem;
+  z-index: 2;
+  width: auto;
+  height: auto;
+  min-height: 2.75rem;
+  padding: .35rem .55rem;
+  border-radius: .5rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: .75rem;
+}
+.doh-flood-photo-retry img[hidden] { display: none; }
