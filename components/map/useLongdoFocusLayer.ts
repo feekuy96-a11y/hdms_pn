@@ -18,7 +18,7 @@ import {
   buildMapDetourEndpointPopup,
   dashArrayFor,
   escapeHtml,
-  getPublicDetourEndpointLabel,
+  getPublicMapDetourEndpointLabel,
   labelPublicDetourEndpointMarker,
   parseRouteCoordinates,
   raisePathLayers,
@@ -154,7 +154,7 @@ export function useLongdoFocusLayer({
           buildMapDetourEndpointPopup(detour, point, photo, direction, systemData.floodRoutes || [], { lat, lon }, publicMode)
         );
         if (publicMode) {
-          labelPublicDetourEndpointMarker(marker, getPublicDetourEndpointLabel(detour, point, direction));
+          labelPublicDetourEndpointMarker(marker, getPublicMapDetourEndpointLabel(detour, point));
           bindPublicEndpointInspector(L, map, marker, markers, point, () => {
             const focusOnMap = onFocusDetourOnMapRef.current;
             if (focusOnMap && (!isPrimary || gisFocus.targetType !== "DETOUR")) focusOnMap(detour.id, direction);

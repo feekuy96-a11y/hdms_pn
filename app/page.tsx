@@ -180,10 +180,10 @@ export default function HomePage() {
     ? undefined : (route: FloodRoute) => recordedPassability(route) === mapPassability, [mapPassability]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<"FLOOD" | "DETOUR">("FLOOD");
-  const [viewingDetourModal, setViewingDetourModal] = useState<DetourRoute | null>(null);
+  const [detourModal, setDetourModal] = useState<{ route: DetourRoute; endpointDirection?: GisFocusDirection } | null>(null);
+  const viewingDetourModal = detourModal?.route ?? null;
   const [modalDetourDirection, setModalDetourDirection] = useState<"FORWARD" | "REVERSE">("FORWARD");
-  const [contactContext, setContactContext] = useState<{ reportOfficeName: string | null } | null>(null);
-  const isContactOpen = contactContext !== null;
+  const [isContactOpen, setIsContactOpen] = useState(false);
   const contactOpener = useRef<HTMLButtonElement | null>(null);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [mobileDrawerStage, setMobileDrawerStage] = useState<"peek" | "list" | "full">("list");
@@ -208,10 +208,10 @@ export default function HomePage() {
   const handleBeforeEnterFocus = useCallback(() => {
     setFocusCoordinates(null);
     setShowDossier(false);
-    setViewingDetourModal(null);
+    setDetourModal(null);
     setReturnToDetourList(false);
     setIsMobileDrawerOpen(false);
-  }, [setFocusCoordinates, setIsMobileDrawerOpen, setReturnToDetourList, setShowDossier, setViewingDetourModal]);
+  }, [setFocusCoordinates, setIsMobileDrawerOpen, setReturnToDetourList, setShowDossier, setDetourModal]);
 
   const handleAfterExitFocus = useCallback(() => {
     if (detourFocusReturn.current) detourFocusReturn.current.requested = true;
@@ -325,17 +325,16 @@ export default function HomePage() {
   const showCounts = readState === "ready" || (readState === "stale" && (systemData.floodRoutes.length > 0 || systemData.detourRoutes.length > 0));
   const hotlinePhone = systemData.systemSettings?.phone || "1586";
 
-  const openContacts = (event: React.MouseEvent<HTMLButtonElement>, flood?: FloodRoute) => {
+  const openContacts = (event: React.MouseEvent<HTMLButtonElement>) => {
     contactOpener.current = event.currentTarget;
     setShowDossier(false);
-    setViewingDetourModal(null);
-    if (!flood) setIsMobileDrawerOpen(false);
-    setContactContext({ reportOfficeName: flood ? parseFloodDirectionMeta(flood.direction_meta, flood).subdivisionName : null });
+    setDetourModal(null);
+    setIsMobileDrawerOpen(false);
+    setIsContactOpen(true);
   };
-  const openFloodContacts = (flood: FloodRoute, event: React.MouseEvent<HTMLButtonElement>) => openContacts(event, flood);
 
   const closeContacts = () => {
-    setContactContext(null);
+    setIsContactOpen(false);
     requestAnimationFrame(() => {
       const opener = contactOpener.current;
       if (opener?.isConnected && opener.getClientRects().length) opener.focus();
@@ -354,7 +353,7 @@ export default function HomePage() {
         setIsMobileDrawerOpen(false);
         setModalDetourDirection(found.direction_mode === "REVERSE_ONLY" ? "REVERSE" : "FORWARD");
         setShowDossier(false);
-        setViewingDetourModal(found);
+        setDetourModal({ route: found });
       }
     };
     window.addEventListener("doh:open-detour-modal", handleOpenDetourModal);
@@ -436,7 +435,7 @@ export default function HomePage() {
       setEventAdviceDirection("FORWARD");
     }
     setActivePhotoIdx(0);
-    setViewingDetourModal(null);
+    setDetourModal(null);
     setShowDossier(true);
     // The dossier hides the drawer while open; preserve the originating list.
     if (!fromMobileList) setIsMobileDrawerOpen(false);
@@ -444,7 +443,7 @@ export default function HomePage() {
       setFocusCoordinates([flood.lon_start, flood.lat_start]);
     }
     loadFloodPhotosOnDemand(flood);
-  }, [gisFocus.status, loadFloodPhotosOnDemand, setActivePhotoIdx, setEventAdviceDirection, setFocusCoordinates, setIsMobileDrawerOpen, setSelectedFloodId, setShowDossier, setViewingDetourModal]);
+  }, [gisFocus.status, loadFloodPhotosOnDemand, setActivePhotoIdx, setEventAdviceDirection, setFocusCoordinates, setIsMobileDrawerOpen, setSelectedFloodId, setShowDossier, setDetourModal]);
 
   useEffect(() => {
     if (publicShareHandled.current) return;
@@ -463,7 +462,7 @@ export default function HomePage() {
       return;
     }
     publicShareDossier.current = { id: flood.id, shown: false };
-    setContactContext(null);
+    setIsContactOpen(false);
     handleSelectFlood(flood);
   }, [handleSelectFlood, readState, showToast, systemData]);
 
@@ -491,7 +490,7 @@ export default function HomePage() {
   };
 
   const closeDetourDetails = () => {
-    setViewingDetourModal(null);
+    setDetourModal(null);
     if (returnToDetourList) {
       setIsMobileDrawerOpen(true);
       setSidebarTab("DETOUR");
@@ -570,7 +569,7 @@ export default function HomePage() {
             onClick={() => {
               setReturnToDetourList(isMobileDrawerOpen);
               setIsMobileDrawerOpen(false);
-              setViewingDetourModal(route);
+              setDetourModal({ route });
               const linkedMeta = primaryLinked ? parseFloodDirectionMeta(primaryLinked.direction_meta, primaryLinked) : null;
               const linkedDir = linkedEvents[0]?.links[0]?.detourDirection;
               setModalDetourDirection(
@@ -798,7 +797,6 @@ export default function HomePage() {
                   detourCountByFloodId={detourCountByFloodId}
                   onSelect={(item) => handleSelectFlood(item, false)}
                   onOpenDetours={handleOpenFloodDetourSection}
-                  onContact={openFloodContacts}
                 />
               </>
             )}
@@ -898,10 +896,11 @@ export default function HomePage() {
                 handleOpenFloodDetourSection(flood);
               }
             }}
-            onSelectDetour={(detour) => {
+            onSelectDetour={(detour, endpointDirection) => {
               setShowDossier(false);
-              setViewingDetourModal(detour);
-              setModalDetourDirection(defaultDetourDirection(detour.direction_mode) || "FORWARD");
+              setDetourModal({ route: detour, endpointDirection });
+              setModalDetourDirection(endpointDirection && isDetourDirectionAllowed(detour.direction_mode, endpointDirection)
+                ? endpointDirection : defaultDetourDirection(detour.direction_mode) || "FORWARD");
               setIsMobileDrawerOpen(false);
             }}
             focusCoordinates={focusCoordinates}
@@ -943,7 +942,6 @@ export default function HomePage() {
             mapSearchTriggerRef={mapSearchTriggerRef}
             mobileSearchRequested={mobileSearchRequested}
             openContacts={openContacts}
-            openFloodContacts={openFloodContacts}
             isMobileDrawerOpen={isMobileDrawerOpen}
             setIsMobileDrawerOpen={setIsMobileDrawerOpen}
             showDossier={showDossier}
@@ -1022,6 +1020,7 @@ export default function HomePage() {
               savedDisplayLabel={savedDisplayLabel}
               systemData={systemData}
               modalDetourDirection={modalDetourDirection}
+              endpointDirection={detourModal?.endpointDirection}
               setModalDetourDirection={setModalDetourDirection}
               detourDialogRef={detourDialogRef}
               detourCloseRef={detourCloseRef}
@@ -1037,7 +1036,7 @@ export default function HomePage() {
 
       {publicPhoto && <CitizenPhotoViewer photo={publicPhoto} onClose={() => setPublicPhoto(null)} />}
       <CitizenInstallPrompt blocked={Boolean(testPreview || showDossier || isMobileDrawerOpen || isContactOpen || viewingDetourModal || gisFocus.status !== "idle")} />
-      {isContactOpen && <CitizenOfficeDirectory offices={systemData.offices} hotlinePhone={hotlinePhone} reportOfficeName={contactContext?.reportOfficeName} onClose={closeContacts} />}
+      {isContactOpen && <CitizenOfficeDirectory offices={systemData.offices} hotlinePhone={hotlinePhone} onClose={closeContacts} />}
 
       {/* Toast Notification (z-[640]: above map/floating-bar z-[400..600], below drawer z-[650] and modals z-[700..800]) */}
       {toastMessage && (

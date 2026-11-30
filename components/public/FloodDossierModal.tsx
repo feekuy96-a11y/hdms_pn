@@ -15,6 +15,7 @@ import {
   Maximize2,
   Milestone,
   X,
+  Route,
 } from "lucide-react";
 import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import type { extractDirectionalAdvice } from "@/lib/gis-utils";
@@ -23,6 +24,7 @@ import {
   resolveRecordedFloodImpact,
   type parseFloodDirectionMeta,
 } from "@/lib/flood-event-schema";
+import { publicFloodAffectedDistance } from "@/lib/public-route-distance";
 import { getTrafficPresentation, resolveReportFreshness, type TrafficPresentation } from "@/lib/traffic-presentation";
 import {
   formatFloodAreaLine,
@@ -115,6 +117,7 @@ export function FloodDossierModal({
 }: FloodDossierModalProps) {
   const routeLabel = /^(?:ทล|ปน)\.?\s*/i.test(selectedFlood.route_no) ? selectedFlood.route_no : `ทล.${selectedFlood.route_no}`;
   const dossierArea = formatFloodAreaLine(selectedFlood);
+  const affectedDistance = publicFloodAffectedDistance(selectedFlood);
   const shareRef = getFloodShareRef(selectedFlood, systemData);
   const recordedUpdate = selectedFlood.updated_at ? new Date(selectedFlood.updated_at) : null;
   const updateTime = recordedUpdate && Number.isFinite(recordedUpdate.getTime()) ? recordedUpdate : null;
@@ -128,7 +131,7 @@ export function FloodDossierModal({
   const freshnessLabel = {
     fresh: "อัปเดตใน 2 ชม. ล่าสุด",
     aging: "อัปเดต 2–6 ชม. ที่แล้ว",
-    stale: "เกิน 6 ชม. · โปรดตรวจสอบซ้ำ",
+    stale: null,
     unknown: "ยังไม่ยืนยันเวลาอัปเดต",
   }[freshness];
   const waterKnown = selectedFloodMeta.waterLevelKnown;
@@ -285,12 +288,18 @@ export function FloodDossierModal({
             </div>
 
             <div role="group" aria-label="ช่วงถนน พื้นที่ และเวลาอัปเดต" className="citizen-incident-details">
-              <p className="citizen-incident-km">{formatKmText(selectedFlood.km_start)} ถึง {formatKmText(selectedFlood.km_end)}</p>
+              <div>
+                <p className="citizen-incident-km">{formatKmText(selectedFlood.km_start)} ถึง {formatKmText(selectedFlood.km_end)}</p>
+                {affectedDistance && <p className="citizen-flood-measured-length mt-1 flex items-center gap-1.5 tabular-nums">
+                  <Route size={14} aria-hidden="true" className="shrink-0" />
+                  <span>ระยะช่วงน้ำท่วม <strong>{affectedDistance}</strong></span>
+                </p>}
+              </div>
               {dossierArea && <p className="citizen-incident-area"><MapPin size={15} aria-hidden="true" />{dossierArea}</p>}
               <p className="citizen-incident-update">
                 <Clock aria-hidden="true" size={14} />
                 <span>อัปเดตล่าสุดของจุดนี้ {updateTime ? <time dateTime={updateTime.toISOString()}>{displayUpdate}</time> : displayUpdate}</span>
-                <span className="citizen-freshness" data-freshness={freshness}>{freshnessLabel}</span>
+                {freshnessLabel && <span className="citizen-freshness" data-freshness={freshness}>{freshnessLabel}</span>}
               </p>
               {shareRef && <PublicShareAction key={selectedFlood.id} shareRef={shareRef} />}
             </div>

@@ -18,7 +18,6 @@ export interface MobileCitizenDrawerProps {
   mapSearchTriggerRef: React.RefObject<HTMLButtonElement | null>;
   mobileSearchRequested: React.RefObject<boolean>;
   openContacts: (event: React.MouseEvent<HTMLButtonElement>) => void;
-  openFloodContacts: (flood: FloodRoute, event: React.MouseEvent<HTMLButtonElement>) => void;
   isMobileDrawerOpen: boolean;
   setIsMobileDrawerOpen: (open: boolean) => void;
   showDossier: boolean;
@@ -58,7 +57,6 @@ export function MobileCitizenDrawer({
   mapSearchTriggerRef,
   mobileSearchRequested,
   openContacts,
-  openFloodContacts,
   isMobileDrawerOpen,
   setIsMobileDrawerOpen,
   showDossier,
@@ -312,7 +310,6 @@ export function MobileCitizenDrawer({
                       detourCountByFloodId={detourCountByFloodId}
                       onSelect={(item) => handleSelectFlood(item, false)}
                       onOpenDetours={handleOpenFloodDetourSection}
-                      onContact={openFloodContacts}
                     />
                   </section>
                 )}

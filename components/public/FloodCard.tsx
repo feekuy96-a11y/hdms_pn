@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ChevronRight, Clock, Waves, MapPin, Phone } from "lucide-react";
+import { ChevronRight, Clock, Waves, MapPin, Info } from "lucide-react";
 import type { FloodRoute } from "@/db/default-data";
 import { parseFloodDirectionMeta, resolveEffectiveRoadSide } from "@/lib/flood-event-schema";
 import {
@@ -25,7 +25,6 @@ export function FloodCard({
   detourCount,
   onSelect,
   onOpenDetours,
-  onContact,
   insidePairedGroup = false,
 }: {
   flood: FloodRoute;
@@ -34,7 +33,6 @@ export function FloodCard({
   detourCount: number;
   onSelect: (flood: FloodRoute) => void;
   onOpenDetours: (flood: FloodRoute) => void;
-  onContact: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const meta = parseFloodDirectionMeta(flood.direction_meta, flood);
   const status = getTrafficPresentation(flood.traffic_status as TrafficStatus, flood.water_level_cm, meta.trafficStatusDetail);
@@ -49,7 +47,6 @@ export function FloodCard({
   const reportTimestamp = flood.updated_at || meta.updatedAt;
   const freshness = resolveReportFreshness(reportTimestamp);
   const relativeUpdated = formatRelativeUpdateTime(reportTimestamp).replace(/^อัปเดต/u, "รายงานอัปเดต");
-  const needsVerification = freshness === "stale" || freshness === "unknown";
   const reportTimeLabel = freshness === "unknown" ? "ยังไม่ทราบเวลารายงาน" : relativeUpdated;
 
   const detailActionButton = (
@@ -84,11 +81,6 @@ export function FloodCard({
           </span>
           <span className="citizen-flood-row-time"><Clock size={13} aria-hidden="true" />{reportTimeLabel}</span>
         </span>
-        {needsVerification && (
-          <span className="citizen-freshness mt-1 inline-block text-xs font-semibold" data-freshness={freshness}>
-            {freshness === "stale" ? "รายงานเกิน 6 ชม. ควรตรวจสอบก่อนเดินทาง" : "ยังไม่ยืนยันความล่าสุด ควรตรวจสอบก่อนเดินทาง"}
-          </span>
-        )}
         {insidePairedGroup && sideLabel && (
           <span className="mt-1.5 block break-words text-xs font-semibold leading-snug text-slate-200">
             {sideLabel}{directionText && ` · ${directionText}`}
@@ -142,23 +134,14 @@ export function FloodCard({
             </button>
             {detailActionButton}
           </div>
-          {needsVerification && (
-            <button type="button" onClick={onContact}
-              className="mt-1.5 inline-flex min-h-11 items-center gap-1 rounded-lg border border-surface px-2.5 text-xs font-semibold text-sky-300 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 cursor-pointer">
-              <Phone aria-hidden="true" className="size-3.5 shrink-0" /> ติดต่อสอบถามสถานะ
-            </button>
-          )}
         </div>
       ) : (
-        <div className="mt-2 space-y-1 border-t border-surface pt-1.5">
-          <p className="text-xs text-slate-400">ยังไม่มีข้อมูลเส้นทางเลี่ยงสำหรับจุดนี้</p>
-          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
-            <button type="button" onClick={onContact}
-              className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xl border border-surface bg-slate-900/90 px-2 py-1.5 text-xs font-semibold text-sky-300 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 cursor-pointer">
-              <Phone aria-hidden="true" className="size-3.5 shrink-0" /> ติดต่อ
-            </button>
-            {detailActionButton}
-          </div>
+        <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-surface pt-2 sm:gap-2">
+          <button type="button" disabled className="citizen-no-detour inline-flex min-h-11 min-w-0 cursor-not-allowed items-center justify-center gap-1 rounded-xl border px-2 py-1.5 text-center text-xs font-bold leading-snug">
+            <Info aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>ไม่มีทางเลี่ยง</span>
+          </button>
+          {detailActionButton}
         </div>
       )}
     </article>

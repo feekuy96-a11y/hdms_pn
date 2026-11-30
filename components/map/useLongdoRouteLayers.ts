@@ -5,7 +5,7 @@ import type { Marker } from "leaflet";
 import { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
 import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
-import { defaultDetourDirection, isDetourDirectionAllowed } from "@/lib/detour-presentation";
+import { defaultDetourDirection, isDetourDirectionAllowed, type DetourDirection } from "@/lib/detour-presentation";
 import { getLinkedDetoursForFlood } from "@/lib/event-detour-links";
 import { groupFloodRoutesIntoEvents, parseFloodDirectionMeta, resolveFloodWaterReading } from "@/lib/flood-event-schema";
 import { getTrafficPresentation, TRAFFIC_ACCENT } from "@/lib/traffic-presentation";
@@ -21,7 +21,7 @@ import {
   hasSeparateDetourLines,
   bindFloodMapPopup,
   dashArrayFor,
-  getPublicDetourEndpointLabel,
+  getPublicMapDetourEndpointLabel,
   isFloodLineVisibleOnCurrentMap,
   labelPublicDetourEndpointMarker,
   parseRouteCoordinates,
@@ -56,7 +56,7 @@ export interface UseLongdoPopupBridgeParams {
   systemDataRef: React.MutableRefObject<SystemDataPayload>;
   onSelectFloodRef: React.MutableRefObject<((id: string) => void) | undefined>;
   onOpenFloodDetoursRef: React.MutableRefObject<((id: string) => void) | undefined>;
-  onSelectDetourRef: React.MutableRefObject<((detour: DetourRoute) => void) | undefined>;
+  onSelectDetourRef: React.MutableRefObject<((detour: DetourRoute, endpointDirection?: DetourDirection) => void) | undefined>;
   setPreviewPointPhoto: React.Dispatch<React.SetStateAction<{ url: string; title: string } | null>>;
 }
 
@@ -118,11 +118,11 @@ export function useLongdoPopupBridge({
       }
     };
 
-    (window as any).__openDetourModal = (id: string) => {
+    (window as any).__openDetourModal = (id: string, endpointDirection?: DetourDirection) => {
       const routes = systemDataRef.current.detourRoutes || [];
       const detour = routes.find((d) => d.id === id);
       if (detour) {
-        onSelectDetourRef.current?.(detour);
+        onSelectDetourRef.current?.(detour, endpointDirection);
       }
     };
 
@@ -514,7 +514,7 @@ export function useLongdoRouteLayers({
         );
         markers.set(point, marker);
         const refreshLabel = publicMode
-          ? () => labelPublicDetourEndpointMarker(marker, getPublicDetourEndpointLabel(detour, point, directionForEndpoint()))
+          ? () => labelPublicDetourEndpointMarker(marker, getPublicMapDetourEndpointLabel(detour, point))
           : undefined;
         if (publicMode) bindPublicEndpointInspector(L, map, marker, markers, point,
           () => overviewFocusRef.current(detour.id, directionForEndpoint()), false);

@@ -66,7 +66,7 @@ interface LongdoGisMapProps {
   selectedFloodId: string;
   onSelectFlood: (id: string) => void;
   onOpenFloodDetours?: (id: string) => void;
-  onSelectDetour?: (detour: DetourRoute) => void;
+  onSelectDetour?: (detour: DetourRoute, endpointDirection?: GisFocusDirection) => void;
   adminPickMode?: string | null;
   onCoordinatePicked?: (lat: number, lon: number, mode: string) => void;
   savedEditReference?: SavedRouteEditReference | null;

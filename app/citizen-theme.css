@@ -79,6 +79,13 @@
 .citizen-ui :is([class~="text-sky-200"],[class~="text-sky-300"],[class~="text-sky-400"]) { color: var(--cit-action); }
 .citizen-ui :is(.citizen-detail-link,.citizen-label-link) { color: var(--cit-action); }
 .citizen-ui :is(.citizen-emergency,.citizen-status-chip,[class~="bg-red-600"],[class*="bg-rose-950"],[class*="bg-red-950"]) [class~="text-white"] { color: #fff; }
+.citizen-ui[data-citizen-theme=light] .citizen-status-chip.text-orange-200 { color: #8c340c; }
+.citizen-ui .citizen-no-detour {
+  border-color: var(--cit-water);
+  background: var(--cit-deep);
+  color: var(--cit-water);
+  opacity: 1;
+}
 .citizen-ui[data-citizen-theme=light] :is([class~="text-amber-200"],[class~="text-amber-300"],[class~="text-amber-400"]) { color: #704619; }
 .citizen-ui[data-citizen-theme=light] :is([class~="text-emerald-200"],[class~="text-emerald-300"],[class~="text-emerald-400"]) { color: #195f43; }
 .citizen-ui[data-citizen-theme=light] :is([class~="text-red-300"],[class~="text-red-400"],[class~="text-rose-300"],[class~="text-rose-400"]) { color: #962b35; }
@@ -361,6 +368,7 @@
 .citizen-ui .citizen-incident-km { color:var(--text-location);font-size:.81rem;font-weight:700; }
 .citizen-ui .citizen-incident-update { display:flex;align-items:center;gap:.35rem;color:var(--cit-sub); }
 .citizen-ui .citizen-incident-update svg { flex:none; }
+.citizen-ui .citizen-flood-measured-length { color: var(--cit-sub); font-size: .75rem; font-weight: 600; }
 .citizen-ui .citizen-incident-update { flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .citizen-ui .citizen-incident-km { font-variant-numeric: tabular-nums; }
 .citizen-ui .citizen-freshness {
@@ -544,3 +552,10 @@
   box-shadow: var(--hdms-shadow);
 }
 .citizen-ui .citizen-focus-timeline-head { border-color: var(--border-subtle); }
+
+/* Endpoint cards temporarily take priority over overlapping mobile controls. */
+@media (max-width: 639px) {
+  .citizen-ui:has(.leaflet-popup [data-detour-endpoint]) :is(.citizen-nav, .citizen-map-focus) {
+    visibility: hidden;
+  }
+}

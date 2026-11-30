@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import type { DetourRoute, SystemDataPayload } from "@/db/default-data";
 import { PublicDetourDirectionChoice } from "./PublicDetourDirectionChoice";
+import { formatPublicRouteDistance } from "@/lib/public-route-distance";
 import { cleanPublicDetourAdvice, publicDetourDirectionText } from "@/lib/public-detour-guidance";
 import { splitDetourAdviceByDirection } from "@/lib/gis-utils";
 import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
@@ -35,6 +36,7 @@ import {
   detourDistanceMeters,
   detourDurationSeconds,
   getDetourTimelinePresentation,
+  isDetourDirectionAllowed,
   isRecordedDetourDirection,
   type DetourTimelineStep,
 } from "@/lib/detour-presentation";
@@ -75,6 +77,7 @@ export interface DetourDossierModalProps {
   savedDisplayLabel?: string | null;
   systemData: SystemDataPayload;
   modalDetourDirection: "FORWARD" | "REVERSE";
+  endpointDirection?: "FORWARD" | "REVERSE";
   setModalDetourDirection: (dir: "FORWARD" | "REVERSE") => void;
   detourDialogRef: React.RefObject<HTMLDivElement | null>;
   detourCloseRef: React.RefObject<HTMLButtonElement | null>;
@@ -87,6 +90,7 @@ export function DetourDossierModal({
   savedDisplayLabel,
   systemData,
   modalDetourDirection,
+  endpointDirection,
   setModalDetourDirection,
   detourDialogRef,
   detourCloseRef,
@@ -95,7 +99,12 @@ export function DetourDossierModal({
 }: DetourDossierModalProps) {
   const [confirmedDirection, setConfirmedDirection] = React.useState<{ id: string; direction: "FORWARD" | "REVERSE" }>();
   const hasChosenDirection = confirmedDirection?.id === viewingDetourModal.id && confirmedDirection.direction === modalDetourDirection;
-  const requiresDirectionChoice = viewingDetourModal.direction_mode === "TWO_WAY" && !hasChosenDirection;
+  const startsAtUnavailableEnd = Boolean(endpointDirection && isRecordedDetourDirection(viewingDetourModal.direction_mode) &&
+    !isDetourDirectionAllowed(viewingDetourModal.direction_mode, endpointDirection));
+  const chosenByEndpoint = endpointDirection === modalDetourDirection &&
+    isDetourDirectionAllowed(viewingDetourModal.direction_mode, modalDetourDirection);
+  const requiresDirectionChoice = !hasChosenDirection && !chosenByEndpoint &&
+    (viewingDetourModal.direction_mode === "TWO_WAY" || startsAtUnavailableEnd);
   return (
     <div
       className="citizen-detour-dossier fixed inset-0 z-[700] hdms-detail-popup-layout bg-slate-950/80 backdrop-blur-xs animate-fade-in sm:p-4"
@@ -205,7 +214,9 @@ export function DetourDossierModal({
                 setModalDetourDirection(direction);
               }}
             />
-            {requiresDirectionChoice && <p className="mt-2 text-xs text-slate-300">เลือกฝั่งที่คุณจะเริ่มเดินทางก่อนเปิดการนำทาง</p>}
+            {requiresDirectionChoice && <p className="mt-2 text-xs text-slate-300">
+              {startsAtUnavailableEnd ? "จุดนี้ไม่ใช่ฝั่งเริ่มเดินทางของทางเลี่ยงทางเดียว เลือกทิศทางที่เปิดให้ใช้ก่อนนำทาง" : "เลือกฝั่งที่คุณจะเริ่มเดินทางก่อนเปิดการนำทาง"}
+            </p>}
             {!isRecordedDetourDirection(viewingDetourModal.direction_mode) && (
               <p className="text-xs text-amber-300 mt-1.5 flex items-center gap-1.5" role="status">
                 <span>⚠️</span>ยังไม่ได้ยืนยันทิศทางเดินรถ กรุณาตรวจสอบกับเจ้าหน้าที่ก่อนเดินทาง
@@ -289,7 +300,7 @@ export function DetourDossierModal({
                                 {st.title}
                               </span>
                             </div>
-                            {st.badge && st.iconType === "start" && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
+                            {st.badge && st.badge !== "0 กม." && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
                               {st.badge}
                             </span>}
                           </div>
@@ -315,7 +326,7 @@ export function DetourDossierModal({
                     <div className="min-w-0">
                       <div className="text-[0.75rem]/[1.1rem] text-slate-400">ระยะทางรวม</div>
                       <strong className="font-heading font-bold text-sm text-white block">
-                        {timeline.totalDistanceKm > 0 ? `${timeline.totalDistanceFormatted} กม.` : "ไม่ระบุ"}
+                        {formatPublicRouteDistance(timeline.totalDistanceKm * 1000) ?? "ไม่ระบุ"}
                       </strong>
                     </div>
                   </div>
