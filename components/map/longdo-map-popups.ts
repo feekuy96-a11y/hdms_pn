@@ -1,3 +1,4 @@
+import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
 import { formatPublicRouteDistance, publicFloodAffectedDistance } from "@/lib/public-route-distance";
 import { cleanPublicDetourAdvice, publicDetourDirectionText } from "@/lib/public-detour-guidance";
 import {
@@ -497,17 +498,33 @@ export function buildDetourPopupHtml(
   defaultDir: DetourDirection = "FORWARD",
   systemData?: SystemDataPayload,
   publicMode = false,
+  autoForward = false,
 ): string {
   const dirMode = detour.direction_mode || "TWO_WAY";
   const { forwardText, reverseText } = splitDetourAdviceByDirection(detour.description || "", dirMode);
   const safeId = String(detour.id || "").replace(/[^a-zA-Z0-9_-]/g, "_");
   const recorded = isRecordedDetourDirection(publicMode ? detour.direction_mode : dirMode);
   const needsPublicChoice = publicMode && detour.direction_mode === "TWO_WAY";
+  const startsForward = publicMode && autoForward && isDetourDirectionAllowed(detour.direction_mode, "FORWARD");
+  const initialNavigation = startsForward
+    ? resolveDetourGoogleMapsNavigation(detour, "FORWARD", systemData?.floodRoutes)
+    : undefined;
   const forwardLabel = publicMode ? publicDetourDirectionText(detour, "FORWARD").label : "ขาไป A → B";
   const reverseLabel = publicMode ? publicDetourDirectionText(detour, "REVERSE").label : "ขากลับ B → A";
   const fwdAllowed = isDetourDirectionAllowed(dirMode, "FORWARD");
   const revAllowed = isDetourDirectionAllowed(dirMode, "REVERSE");
-  const isRev = revAllowed && (!fwdAllowed || defaultDir === "REVERSE");
+  const isRev = !startsForward && revAllowed && (!fwdAllowed || defaultDir === "REVERSE");
+
+  const navigationData = needsPublicChoice || initialNavigation
+    ? `${initialNavigation ? "data-auto-forward-detour" : "data-public-detour-choice"} data-fwd="${escapeHtml(forwardLabel)}" data-rev="${escapeHtml(reverseLabel)}"`
+    : "";
+  const navigationDisabled = initialNavigation
+    ? initialNavigation.isValid ? "" : `disabled aria-disabled="true" title="${escapeHtml(initialNavigation.warning || "เส้นทางยังไม่พร้อมสำหรับการนำทาง")}"`
+    : needsPublicChoice ? 'disabled aria-disabled="true"'
+    : recorded ? "" : 'disabled aria-disabled="true" title="รอเจ้าหน้าที่ตรวจสอบทิศทางเดินรถ"';
+  const navigationDirection = initialNavigation
+    ? `document.getElementById('detour-btn-rev-${safeId}')?.getAttribute('aria-pressed') === 'true' ? 'REVERSE' : 'FORWARD'`
+    : `window.__getDetourCurrentDir ? window.__getDetourCurrentDir('${safeId}') : '${defaultDir}'`;
 
   const linkedEvents = systemData ? getLinkedEventsForDetour(detour, systemData) : [];
   const linked = linkedEvents[0]?.primaryFlood ?? null;
@@ -599,7 +616,7 @@ export function buildDetourPopupHtml(
             onclick="window.__toggleDetourPopupDir && window.__toggleDetourPopupDir('${safeId}', 'FORWARD', true)"
             class="${directionBtnClass}"
           >
-            <span>${publicMode ? `${escapeHtml(forwardLabel)}<br><small>A → B</small>` : "ขาไป (A → B)"}</span>
+            <span>${publicMode ? `A ไป B<br><small>${escapeHtml(forwardLabel.replace(/(ทล\.|ปน\.)(?=[0-9])/g, "$1 "))}</small>` : "ขาไป (A → B)"}</span>
           </button>
           <button
             type="button"
@@ -610,7 +627,7 @@ export function buildDetourPopupHtml(
             onclick="window.__toggleDetourPopupDir && window.__toggleDetourPopupDir('${safeId}', 'REVERSE', true)"
             class="${directionBtnClass}"
           >
-            <span>${publicMode ? `${escapeHtml(reverseLabel)}<br><small>B → A</small>` : "ขากลับ (B → A)"}</span>
+            <span>${publicMode ? `B ไป A<br><small>${escapeHtml(reverseLabel.replace(/(ทล\.|ปน\.)(?=[0-9])/g, "$1 "))}</small>` : "ขากลับ (B → A)"}</span>
           </button>
         </div>
         ${recorded ? "" : `<p class="doh-detour-unconfirmed hdms-guide-warning mt-1.5 text-xs rounded-lg border px-2.5 py-1.5" role="status">⚠️ ยังไม่ได้ยืนยันทิศทางเดินรถ กรุณาตรวจสอบกับเจ้าหน้าที่ก่อนเดินทาง</p>`}
@@ -635,8 +652,9 @@ export function buildDetourPopupHtml(
         <button
           type="button"
           id="detour-nav-btn-${safeId}"
-          ${needsPublicChoice ? `data-public-detour-choice data-fwd="${escapeHtml(forwardLabel)}" data-rev="${escapeHtml(reverseLabel)}" disabled aria-disabled="true"` : recorded ? "" : "disabled aria-disabled=\"true\" title=\"รอเจ้าหน้าที่ตรวจสอบทิศทางเดินรถ\""}
-          onclick="window.__openDetourGoogleMaps && window.__openDetourGoogleMaps('${safeId}', window.__getDetourCurrentDir ? window.__getDetourCurrentDir('${safeId}') : '${defaultDir}')"
+          ${navigationData}
+          ${navigationDisabled}
+          onclick="window.__openDetourGoogleMaps && window.__openDetourGoogleMaps('${safeId}', ${navigationDirection})"
           class="doh-detour-nav-btn w-full min-h-[2.75rem] py-2 px-3 bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950 rounded-xl flex items-center justify-between gap-2 shadow-md transition touch-manipulation cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <div class="flex items-center gap-2 min-w-0">
@@ -646,7 +664,7 @@ export function buildDetourPopupHtml(
             <div class="text-left min-w-0">
               <div class="doh-detour-nav-label font-black text-xs leading-tight">${publicMode ? "ดูบน Google Map" : "ดูบน Google Maps"}</div>
               <div id="detour-nav-subtext-${safeId}" class="doh-detour-nav-sub text-[11px] font-bold leading-tight mt-0.5">
-                ${needsPublicChoice ? "เลือกฝั่งที่คุณจะเริ่มเดินทาง" : publicMode ? escapeHtml(isRev ? reverseLabel : forwardLabel) : isRev ? "(ขากลับ B ➔ A)" : "(ขาไป A ➔ B)"}
+                ${needsPublicChoice && !initialNavigation ? "เลือกฝั่งที่คุณจะเริ่มเดินทาง" : publicMode ? escapeHtml(isRev ? reverseLabel : forwardLabel) : isRev ? "(ขากลับ B ➔ A)" : "(ขาไป A ➔ B)"}
               </div>
             </div>
           </div>
