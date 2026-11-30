@@ -148,7 +148,9 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
   await expect(partialCard).toBeVisible();
   await expect(partialCard).toContainText("อ.หนองจิก");
   await expect(partialCard).not.toContainText("ปัตตานี");
-  await expect(partialCard).toContainText("ยังไม่มีข้อมูลเส้นทางเลี่ยงสำหรับจุดนี้");
+  await expect(partialCard.getByRole("button", { name: "ไม่มีทางเลี่ยง", exact: true })).toBeDisabled();
+
+  await expect(firstCard.getByRole("button", { name: "ติดต่อสอบถามสถานะ", exact: true })).toHaveCount(0);
 
   // Click clickable detour count on first card -> opens dossier scrolled to detour section
   await firstCard.getByRole("button", { name: "เส้นทางเลี่ยง 2 สาย" }).click();
@@ -469,7 +471,7 @@ test("map flood pin opens summary popup without stacking, per-route detour direc
   await r1Panel.getByRole("button", { name: "จาก แยกบ้านดี ไป แยกเมาะมาวี", exact: true }).click();
   await expect(r1Panel.getByText(/จุดเริ่มต้น: แยกบ้านดี/)).toBeVisible();
   await expect(r1Panel.getByText("ภาพปากทางเข้าแยกบ้านดี ฝั่งจุด B (ขากลับ)")).toBeVisible();
-  await expect(r1Panel.getByText("1.6 กม.")).toBeVisible();
+  await expect(r1Panel.getByText(/1\.\d{2} กม\./)).toBeVisible();
   await expect(r1Panel.getByText("เวลาประมาณ 16 นาที")).toBeVisible();
   await assertMapFillsFrame();
   if ((page.viewportSize()?.width ?? 1280) >= 900) {

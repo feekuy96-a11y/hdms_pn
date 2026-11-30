@@ -239,6 +239,9 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
   }
 }
 
+/* A rare viewport fallback moves the card but must not point its tip at another pin. */
+.hdms-popup-map[data-hdms-endpoint-viewport-shift] .leaflet-popup-tip-container { display: none; }
+
 /* Shared A/B map popup: the photo is the landmark; readouts never rely on color. */
 .hdms-popup-map { --hdms-endpoint-start-pin: theme('colors.red.700'); }
 .hdms-popup-map:has(.hdms-endpoint-card) .leaflet-popup-close-button,
@@ -252,7 +255,7 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
   display: flex;
   flex-direction: column;
   inline-size: min(calc(100vw - 2.5rem), clamp(15rem, 14rem + 11vw, 19.5rem));
-  max-block-size: min(53dvh, 29rem);
+  max-block-size: min(53dvh, 29rem, var(--hdms-endpoint-visible-height, 100dvh));
   overflow: hidden;
   color: var(--text-primary);
   background: var(--bg-card);

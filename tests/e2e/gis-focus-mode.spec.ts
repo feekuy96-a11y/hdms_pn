@@ -351,7 +351,8 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     await expect(freshness.locator("svg")).toHaveCount(0);
     await page.clock.fastForward(3 * 60 * 60_000);
     await expect(freshness).toHaveAttribute("data-freshness", "stale");
-    await expect(freshness).toContainText("โปรดตรวจสอบซ้ำ");
+    await expect(freshness).toContainText(/อัปเดต.*ชม\.ที่แล้ว/);
+    await expect(freshness).not.toContainText("โปรดตรวจสอบซ้ำ");
   });
 
   test("unconfirmed links do not count as eligible detour choices", async ({ page }) => {
@@ -1234,11 +1235,11 @@ test("public focus endpoint markers inspect A and B without changing travel dire
   const popup = page.locator("[data-detour-endpoint]");
   const leafletPopup = page.locator(".leaflet-popup");
   await expect(popup.getByRole("heading", { name: "จุด A" })).toBeVisible();
-  await expect(pointA).toHaveAccessibleName("จุด A (จุดสิ้นสุดขากลับ (B → A))");
+  await expect(pointA).toHaveAccessibleName("จุด A (จุดเริ่มต้นขา A ไป B)");
   await expect(popup.locator(".citizen-endpoint-caption")).toHaveText("ทะเบียนภาพจุด A");
   const guide = popup.locator("[data-endpoint-guide]");
-  await expect(guide).toContainText("สะพานขากลับ");
-  await expect(guide).not.toContainText("สะพานกลางทาง");
+  await expect(guide).toContainText("สะพานกลางทาง");
+  await expect(guide).not.toContainText("สะพานขากลับ");
   await expect(guide.getByRole("listitem")).toHaveCount(3);
   await expect(popup.locator("[data-endpoint-locality]")).toContainText("ต.ตัวอย่าง ก");
   const endpointPhoto = popup.getByRole("button", { name: "เปิดภาพขนาดเต็ม จุด A" });
@@ -1255,7 +1256,7 @@ test("public focus endpoint markers inspect A and B without changing travel dire
   await expect(popup).toHaveCount(0);
   await expect(pointA).toBeFocused();
 
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขากลับ (B → A))");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
   await pointB.press("Enter");
   await expect(leafletPopup).toHaveCount(1);
   await expect(popup.getByRole("heading", { name: "จุด B" })).toBeVisible();
@@ -1383,13 +1384,13 @@ test("public overview A and B use the same anchored inspector, retaining the cho
     await zoomIn.click();
     await expect.poll(zoomLevel).toBeGreaterThan(previous);
   }
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดสิ้นสุดขาไป (A → B))");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
   await symbol.press("Enter");
   await page.locator(".doh-detour-popup").locator('button[id^="detour-btn-rev-"]').click();
   await page.locator(".leaflet-popup-close-button").click();
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขากลับ (B → A))");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
   await zoomIn.click();
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขากลับ (B → A))");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
   await pointB.press("Enter");
   const popup = page.locator("[data-detour-endpoint]");
   await expect(popup.getByRole("heading", { name: "จุด B" })).toBeVisible();
@@ -1403,7 +1404,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
 
-  await expect(pointA).toHaveAccessibleName("จุด A (จุดสิ้นสุดขากลับ (B → A))");
+  await expect(pointA).toHaveAccessibleName("จุด A (จุดเริ่มต้นขา A ไป B)");
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
@@ -1412,8 +1413,8 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   await expect(popup.getByRole("heading", { name: "จุด A" })).toBeVisible();
   await expect(popup).toContainText("ข้อมูลปลาย A ในแผนที่รวม");
   const advice = popup.locator("[data-endpoint-guide]");
-  await expect(advice).toContainText("ผ่านแยกกลับ");
-  await expect(advice).not.toContainText("ผ่านแยกไป");
+  await expect(advice).toContainText("ผ่านแยกไป");
+  await expect(advice).not.toContainText("ผ่านแยกกลับ");
   const body = popup.locator("[data-endpoint-scroll]");
   await page.waitForTimeout(650);
   const mapBeforeScroll = await page.locator(".leaflet-map-pane").first().evaluate(el => getComputedStyle(el).transform);
@@ -1423,7 +1424,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   expect(await page.locator(".leaflet-map-pane").first().evaluate(el => getComputedStyle(el).transform)).toBe(mapBeforeScroll);
   await expect.poll(() => popup.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   const actions = popup.locator(".citizen-endpoint-actions");
-  await expect(actions.locator(":scope > :first-child")).toHaveText("เลือกทิศทางเพื่อนำทาง");
+  await expect(actions.locator(":scope > :first-child")).toHaveText("เลือกนำทาง A → B");
   const locate = actions.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" });
   await expect(locate).toBeInViewport();
   await expect(page.locator(".leaflet-popup")).toHaveCount(1);
@@ -1459,14 +1460,89 @@ test("public recommendation requires a direction choice and both endpoints link 
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-start").press("Enter");
     const popup = page.locator("[data-detour-endpoint]");
     await expect(maps(popup)).toHaveCount(0);
-    await expect(popup.getByRole("button", { name: "เลือกทิศทางเพื่อนำทาง" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: /^เลือกนำทาง/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-end").press("Enter");
     await expect(maps(popup)).toHaveCount(0);
-    await expect(popup.getByRole("button", { name: "เลือกทิศทางเพื่อนำทาง" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: /^เลือกนำทาง/ })).toBeVisible();
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
   }
 });
+
+for (const mode of ["TWO_WAY", "FORWARD_ONLY", "REVERSE_ONLY"] as const) {
+  test(`public endpoint pointer actions survive the Leaflet refresh (${mode})`, async ({ page, isMobile }) => {
+    test.setTimeout(45_000);
+    const payload = createMockPayload();
+    payload.detourRoutes[0].direction_mode = mode;
+    await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
+    await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+    await page.goto(base + "/");
+    const nav = isMobile
+      ? page.getByRole("navigation", { name: "เมนูประชาชน" }).getByRole("button", { name: "ทางเลี่ยง", exact: true })
+      : page.getByRole("complementary", { name: "สรุปสถานการณ์บนแผนที่" }).getByRole("button", { name: /ทางเลี่ยง \d+ เส้นทาง/ });
+    await nav.click();
+    await page.getByRole("region", { name: "รายการทางเลี่ยง" }).filter({ visible: true })
+      .getByRole("button", { name: /เส้นทางเลี่ยง ปน\.2043/ }).click();
+    const detail = page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
+    const focusButton = detail.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true });
+    let expectedDirection = mode === "REVERSE_ONLY" ? "REVERSE" : "FORWARD";
+    const activate = (control: typeof focusButton) => isMobile ? control.tap() : control.click();
+    await activate(focusButton);
+    const bar = page.getByTestId("gis-focus-mode-bar");
+    const confirmFocus = () => expect(bar).toContainText(expectedDirection === "REVERSE" ? "ขากลับ (B → A)" : "ขาไป (A → B)");
+    await confirmFocus();
+    const endOrder = [["start", "จุด A", "FORWARD"], ["end", "จุด B", "REVERSE"]] as const;
+    for (const [position, label, preferred] of mode === "TWO_WAY" ? [...endOrder].reverse() : endOrder) {
+      const marker = page.locator(`.hdms-focus-endpoint.doh-detour-photo-${position}`);
+      const openMarker = async () => {
+        for (let i = 0; isMobile && i < 4; i++) {
+          await expect(marker).toBeVisible();
+          const hittable = await marker.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          });
+          if (hittable) break;
+          await page.getByRole("button", { name: "Zoom out", exact: true }).tap();
+        }
+        await activate(marker);
+      };
+      await openMarker();
+      const popup = page.locator("[data-detour-endpoint]");
+      const startsHere = mode === "TWO_WAY" || mode === `${preferred}_ONLY`;
+      const legalDirection = mode === "TWO_WAY" ? preferred : mode === "FORWARD_ONLY" ? "FORWARD" : "REVERSE";
+      const directionLabel = legalDirection === "FORWARD" ? "A ไป B" : "B ไป A";
+      const directionArrow = legalDirection === "FORWARD" ? "A → B" : "B → A";
+      await expect(popup.getByRole("heading", { name: label })).toBeVisible();
+      await expect(popup.locator(".citizen-endpoint-trip-direction")).toHaveText(`${startsHere ? "จุดเริ่มต้น" : "จุดสิ้นสุด"}ขา ${directionLabel}`);
+      await activate(popup.getByRole("button", { name: `${startsHere ? "เลือกนำทาง" : "ดูทิศทางที่เปิด"} ${directionArrow}`, exact: true }));
+      await expect(popup).toHaveCount(0);
+      await expect(detail).toBeVisible();
+      const navigation = detail.getByRole("link", { name: "นำทางจากฝั่งนี้" });
+      const directionButton = (direction: string) => detail.locator(`[data-public-detour-direction="${direction}"]`);
+      if (mode !== "TWO_WAY") {
+        const invalid = mode === "FORWARD_ONLY" ? "REVERSE" : "FORWARD";
+        await expect(directionButton(invalid)).toBeDisabled();
+        if (preferred === invalid) {
+          await expect(detail.getByText(/จุดนี้ไม่ใช่ฝั่งเริ่มเดินทาง/)).toBeVisible();
+          await expect(navigation).toHaveCount(0);
+          await activate(directionButton(invalid === "FORWARD" ? "REVERSE" : "FORWARD"));
+        }
+      } else {
+        expectedDirection = preferred;
+      }
+      await expect(directionButton(expectedDirection)).toHaveAttribute("aria-pressed", "true");
+      const href = await navigation.getAttribute("href");
+      expect(href).toBeTruthy();
+      expect(new URL(href!).searchParams.get("origin")).toBe(expectedDirection === "REVERSE" ? "6.81,101.17" : "6.78,101.13");
+      await activate(focusButton);
+      await confirmFocus();
+      await openMarker();
+      await activate(popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true }));
+      await expect(popup).toHaveCount(0);
+      await confirmFocus();
+    }
+  });
+}
 
 test("grouped detours keep linked alternatives separate and split only the recorded directional pair", async ({ page }) => {
   const payload = createMockPayload();

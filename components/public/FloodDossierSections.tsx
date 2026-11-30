@@ -16,6 +16,7 @@ import {
 import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { AdviceText } from "@/components/AdviceText";
 import { PublicDetourDirectionChoice } from "./PublicDetourDirectionChoice";
+import { formatPublicRouteDistance } from "@/lib/public-route-distance";
 import { cleanPublicDetourAdvice } from "@/lib/public-detour-guidance";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
 import { extractDirectionalAdvice, splitDetourAdviceByDirection } from "@/lib/gis-utils";
@@ -182,7 +183,7 @@ export function FloodDossierDetourSection({
                         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[0.75rem]/[1.1rem] text-slate-300">
                           <span className="inline-flex items-center gap-1 font-medium text-amber-200">
                             <Route aria-hidden="true" className="h-3 w-3 shrink-0" />
-                            {timeline.totalDistanceKm > 0 ? `${timeline.totalDistanceFormatted} กม.` : "ไม่ระบุระยะทาง"}
+                            {formatPublicRouteDistance(timeline.totalDistanceKm * 1000) ?? "ไม่ระบุระยะทาง"}
                           </span>
                           <span aria-hidden="true" className="text-slate-600">|</span>
                           <span className="inline-flex items-center gap-1 text-slate-200">
@@ -227,7 +228,7 @@ export function FloodDossierDetourSection({
                         <div className="min-w-0">
                           <div className="text-[0.75rem]/[1.1rem] text-slate-400">ระยะทางรวม</div>
                           <div className="font-heading text-sm font-bold text-white">
-                            {timeline.totalDistanceKm > 0 ? `${timeline.totalDistanceFormatted} กม.` : "ไม่ระบุ"}
+                            {formatPublicRouteDistance(timeline.totalDistanceKm * 1000) ?? "ไม่ระบุ"}
                           </div>
                         </div>
                       </div>

@@ -8,7 +8,7 @@ const fixture = (id: string, routeNo: string, start: string, end: string, isActi
   water_level_cm: 20, is_active: isActive, updated_at: updatedAt, district: "มายอ",
 });
 
-test("first-time citizen can find a kilometer and return from contact without losing results", async ({ page, isMobile }) => {
+test("first-time citizen can find a kilometer and see clear no-detour guidance", async ({ page, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 650 });
   let writes = 0;
   await page.route("**/functions/v1/hdms-api", (route) => {
@@ -48,15 +48,10 @@ test("first-time citizen can find a kilometer and return from contact without lo
   await search.fill("มายอ");
   await expect(cards).toHaveCount(3);
   await search.fill("4061 กม.31+300");
-  await expect(matchingCard).toContainText("ยังไม่มีข้อมูลเส้นทางเลี่ยงสำหรับจุดนี้");
-  const contact = matchingCard.getByRole("button", { name: "ติดต่อ", exact: true });
-  await contact.click();
-  const directory = page.getByRole("dialog", { name: "ติดต่อหน่วยงาน" });
-  await expect(directory.getByRole("link", { name: "โทรสายด่วน 1586" })).toHaveAttribute("href", "tel:1586");
-  await page.keyboard.press("Escape");
-  await expect(directory).toHaveCount(0);
+  await expect(matchingCard.getByRole("button", { name: "ไม่มีทางเลี่ยง", exact: true })).toBeDisabled();
+  await expect(matchingCard.getByRole("button", { name: /ติดต่อ/ })).toHaveCount(0);
+  await expect(matchingCard.getByRole("button", { name: "ดูรายละเอียด", exact: true })).toBeVisible();
   await expect(search).toHaveValue("4061 กม.31+300");
-  await expect(contact).toBeFocused();
   await expect(matchingCard).toBeVisible();
   expect(writes).toBe(0);
 });

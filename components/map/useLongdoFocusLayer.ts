@@ -18,7 +18,7 @@ import {
   buildMapDetourEndpointPopup,
   dashArrayFor,
   escapeHtml,
-  getPublicDetourEndpointLabel,
+  getPublicMapDetourEndpointLabel,
   labelPublicDetourEndpointMarker,
   parseRouteCoordinates,
   raisePathLayers,
@@ -154,7 +154,7 @@ export function useLongdoFocusLayer({
           buildMapDetourEndpointPopup(detour, point, photo, direction, systemData.floodRoutes || [], { lat, lon }, publicMode)
         );
         if (publicMode) {
-          labelPublicDetourEndpointMarker(marker, getPublicDetourEndpointLabel(detour, point, direction));
+          labelPublicDetourEndpointMarker(marker, getPublicMapDetourEndpointLabel(detour, point));
           bindPublicEndpointInspector(L, map, marker, markers, point, () => {
             const focusOnMap = onFocusDetourOnMapRef.current;
             if (focusOnMap && (!isPrimary || gisFocus.targetType !== "DETOUR")) focusOnMap(detour.id, direction);
@@ -294,7 +294,7 @@ export function useLongdoFocusLayer({
           paddingTopLeft: [leftPadding, topPadding],
           paddingBottomRight: [rightPadding, bottomPadding],
           maxZoom: 15,
-          animate: !requestedEndpoint.marker,
+          animate: !requestedEndpoint.marker && !isMobileViewport,
         });
         window.setTimeout(() => {
           isProgrammaticMoveRef.current = false;
@@ -309,7 +309,7 @@ export function useLongdoFocusLayer({
           offsetY !== 0 && typeof map.project === "function" && typeof map.unproject === "function"
             ? map.unproject(map.project(targetLatLng, targetZoom).add([0, offsetY]), targetZoom)
             : targetLatLng;
-        map.setView(targetCenter, targetZoom, { animate: !requestedEndpoint.marker });
+        map.setView(targetCenter, targetZoom, { animate: !requestedEndpoint.marker && !isMobileViewport });
         window.setTimeout(() => {
           isProgrammaticMoveRef.current = false;
         }, 400);

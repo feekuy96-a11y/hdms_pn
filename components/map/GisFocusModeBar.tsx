@@ -151,7 +151,6 @@ export function GisFocusModeBar({
   });
   const floodUpdate = floodData?.primaryFlood?.updated_at;
   const freshness = resolveReportFreshness(floodUpdate, reportClock);
-  const freshnessNote = freshness === "stale" ? " · โปรดตรวจสอบซ้ำ" : "";
   const title = targetMissing
     ? "ไม่พบข้อมูลรายการที่เลือก"
     : isDetour
@@ -234,7 +233,7 @@ export function GisFocusModeBar({
             <p className="m-0 text-[0.6875rem] tabular-nums">
               <span className="citizen-freshness inline-flex flex-wrap items-center gap-1" data-freshness={freshness}>
                 {freshness === "fresh" && <Circle aria-hidden="true" className="size-1.5 fill-current" />}
-                {freshness === "unknown" ? "ยังไม่ยืนยันเวลาอัปเดต" : `${formatRelativeUpdateTime(floodUpdate)}${freshnessNote}`}
+                {freshness === "unknown" ? "ยังไม่ยืนยันเวลาอัปเดต" : `${formatRelativeUpdateTime(floodUpdate)}`}
               </span>
             </p>
           )}

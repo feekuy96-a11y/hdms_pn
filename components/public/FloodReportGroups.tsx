@@ -1,6 +1,5 @@
 "use client";
 
-import type { MouseEvent } from "react";
 import { FloodCard } from "@/components/public/FloodCard";
 import { formatKmText } from "@/components/public/public-route-helpers";
 import type { FloodRoute } from "@/db/default-data";
@@ -62,14 +61,12 @@ export function FloodReportGroups({
   detourCountByFloodId,
   onSelect,
   onOpenDetours,
-  onContact,
 }: {
   floods: readonly FloodRoute[];
   selectedFloodId: string | null;
   detourCountByFloodId: ReadonlyMap<string, number>;
   onSelect: (flood: FloodRoute) => void;
   onOpenDetours: (flood: FloodRoute) => void;
-  onContact: (flood: FloodRoute, event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const renderReport = (flood: FloodRoute, insidePairedGroup = false) => (
     <FloodCard
@@ -79,7 +76,6 @@ export function FloodReportGroups({
       detourCount={detourCountByFloodId.get(flood.id) ?? 0}
       onSelect={onSelect}
       onOpenDetours={onOpenDetours}
-      onContact={(event) => onContact(flood, event)}
       insidePairedGroup={insidePairedGroup}
     />
   );

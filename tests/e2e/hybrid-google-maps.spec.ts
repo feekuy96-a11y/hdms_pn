@@ -74,7 +74,12 @@ test.describe("Public detour endpoints on mobile", () => {
   });
 
   test("detour overview text, symbols and direction controls contrast in both themes", async ({ page }) => {
-    await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
+    const withDistances = structuredClone(payload);
+    withDistances.detourRoutes[0].description = [
+      "ขาไป:", "1. จุดเริ่มต้น: แยก A", "2. เลี้ยวซ้ายผ่านสะพาน (ระยะทาง 350 ม.)", "3. จุดสิ้นสุด: แยก B",
+      "ขากลับ:", "1. จุดเริ่มต้น: แยก B", "2. เลี้ยวขวาผ่านสะพาน (ระยะทาง 1.25 กม.)", "3. จุดสิ้นสุด: แยก A",
+    ].join("\n");
+    await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: withDistances }));
     await page.goto(`${process.env.BASE_PATH || ""}/`);
 
     const popup = page.locator(".doh-detour-popup");
@@ -122,11 +127,13 @@ test.describe("Public detour endpoints on mobile", () => {
         await direction.click();
         await expect(direction).toHaveAttribute("aria-pressed", "true");
 
+        const distanceBadge = popup.locator(".hdms-guide-badge:visible").first();
+        await expect(distanceBadge).toHaveText(direction === forward ? "350.00 ม." : "1.25 กม.");
         const text = [
           popup.getByRole("heading", { name: "เส้นทางเลี่ยง", exact: true }),
           popup.locator(".hdms-guide-title:visible").first(),
           popup.locator(".hdms-guide-copy:visible").first(),
-          popup.locator(".hdms-guide-badge:visible").first(),
+          distanceBadge,
           popup.locator("[id^=detour-nav-subtext]"),
           forward,
           reverse,
@@ -168,7 +175,12 @@ test.describe("Public detour endpoints on mobile", () => {
   test("endpoint guide does not borrow missing return instructions or invent a second step", () => {
     const route = { ...payload.detourRoutes[0], description: "1. เลี้ยวซ้ายผ่านโรงเรียน" };
     const pin = { lat: route.lat_start, lon: route.lon_start };
-    const render = (direction: "FORWARD" | "REVERSE") => buildMapDetourEndpointPopup(route, "START", null, direction, [], pin, true);
+    // Public instructions follow the physical marker: open B to test missing B → A advice.
+    const render = (direction: "FORWARD" | "REVERSE") => {
+      const point = direction === "FORWARD" ? "START" : "END";
+      const marker = point === "START" ? pin : { lat: route.lat_end, lon: route.lon_end };
+      return buildMapDetourEndpointPopup(route, point, null, direction, [], marker, true);
+    };
     expect(render("FORWARD")).toContain('data-guidance-maneuver="turn_left"');
     expect(render("FORWARD")).toContain(">เลี้ยวซ้าย</span>");
     expect(render("FORWARD")).toContain(">ผ่านโรงเรียน</p>");
@@ -211,7 +223,10 @@ test.describe("Public detour endpoints on mobile", () => {
 
     const route = { ...payload.detourRoutes[0], description: `=== ทิศทางขาไป: จุด A → จุด B ===\n${forward}\n=== ทิศทางขากลับ: จุด B → จุด A ===\n${reverse}` };
     const pin = { lat: route.lat_start, lon: route.lon_start };
-    const html = (direction: "FORWARD" | "REVERSE") => buildMapDetourEndpointPopup(route, "START", null, direction, [], pin, true);
+    const html = (direction: "FORWARD" | "REVERSE") => buildMapDetourEndpointPopup(
+      route, direction === "FORWARD" ? "START" : "END", null, direction, [],
+      direction === "FORWARD" ? pin : { lat: route.lat_end, lon: route.lon_end }, true
+    );
     expect(html("FORWARD")).toContain('data-guidance-maneuver="turn_left"');
     expect(html("FORWARD")).not.toContain('data-guidance-maneuver="turn_right"');
     expect(html("REVERSE")).toContain('data-guidance-maneuver="turn_right"');
@@ -304,7 +319,7 @@ test.describe("Public detour endpoints on mobile", () => {
       if (portal === "admin") await expect(nav).toHaveAttribute("href", /^https:\/\/www.google.com\/maps\/dir/);
       else {
         await expect(nav).toHaveCount(0);
-        await expect(popup.getByRole("button", { name: "เลือกทิศทางเพื่อนำทาง" })).toBeInViewport();
+        await expect(popup.getByRole("button", { name: "เลือกนำทาง A → B" })).toBeInViewport();
       }
       const action = popup.getByRole("button", { name: portal === "admin" ? "ดูคำแนะนำทางเลี่ยง" : "ดูตำแหน่งบนแผนที่" });
       await expect(action).toBeInViewport();
@@ -372,8 +387,8 @@ test.describe("Public detour endpoints on mobile", () => {
   });
 
   for (const scenario of [
-    { trip: "ขาไป A → B", focus: "ขาไป (A → B)", a: "จุดเริ่มต้น", b: "จุดสิ้นสุด" },
-    { trip: "ขากลับ B → A", focus: "ขากลับ (B → A)", a: "จุดสิ้นสุด", b: "จุดเริ่มต้น" },
+    { trip: "ขาไป A → B", focus: "ขาไป (A → B)" },
+    { trip: "ขากลับ B → A", focus: "ขากลับ (B → A)" },
   ]) {
     test(`endpoint popup and marker names agree with ${scenario.trip} at 390×844`, async ({ page, isMobile }) => {
       test.skip(!isMobile, "Runs in the mobile browser project.");
@@ -387,8 +402,8 @@ test.describe("Public detour endpoints on mobile", () => {
       await expect(page.getByTestId("gis-focus-mode-bar")).toContainText(scenario.focus);
 
       for (const [letter, pin, role] of [
-        ["A", "start", scenario.a],
-        ["B", "end", scenario.b],
+        ["A", "start", "จุดเริ่มต้นขา A ไป B"],
+        ["B", "end", "จุดเริ่มต้นขา B ไป A"],
       ] as const) {
         const marker = page.locator(`.hdms-focus-endpoint.doh-detour-photo-${pin}`);
         await expect(marker).toBeVisible();
@@ -399,7 +414,7 @@ test.describe("Public detour endpoints on mobile", () => {
         const savedIdentity = `จุด ${letter}`;
         const popup = page.getByRole("region", { name: savedIdentity, exact: true });
         await expect(popup.getByRole("heading", { name: savedIdentity, exact: true })).toBeVisible();
-        await expect(popup.locator(".citizen-endpoint-trip-direction")).toHaveText(`${role}${scenario.focus}`);
+        await expect(popup.locator(".citizen-endpoint-trip-direction")).toHaveText(role);
         await expect(popup.locator("[data-endpoint-coordinate]")).toHaveText(letter === "A" ? "พิกัด: 6.781210, 101.131210" : "พิกัด: 6.811320, 101.171320");
         await expect(popup.locator("[data-endpoint-locality]")).toHaveText(letter === "A" ? "ต.บานา อ.เมืองปัตตานี จ.ปัตตานี" : "ต.ตาเซะ อ.เมืองยะลา จ.ยะลา");
         await expect(popup.locator(".citizen-endpoint-caption")).toContainText(letter === "A" ? "หน้าโรงเรียน" : "แยกตลาด");

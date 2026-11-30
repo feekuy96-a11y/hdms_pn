@@ -2,22 +2,27 @@ import type { DetourPointPhoto, DetourRoute } from "@/db/default-data";
 import { parseDetourAdvice, type DetourDirection } from "@/lib/detour-presentation";
 import { splitDetourAdviceByDirection } from "@/lib/gis-utils";
 
-const stepDistance = /\s*\((?:ระยะทาง\s*)?[0-9๐-๙.,]+\s*(?:กม\.?|ม\.?|กิโลเมตร|เมตร)\)(?=\s*(?:$|[,;]))/g;
+const distanceValue = String.raw`([0-9๐-๙,]+(?:\.[0-9๐-๙]+)?)\s*(กิโลเมตร|เมตร|กม\.?|ม\.?)`;
+const stepDistance = new RegExp(String.raw`\s*\((?:ระยะทาง\s*)?${distanceValue}\)\s*$|\s+ระยะทาง\s*${distanceValue}\s*$`);
+const digits = (s: string) => s.replace(/[๐-๙]/g, d => String(d.charCodeAt(0) - 0x0e50)).replace(/,/g, "");
 
-/**
- * Distances following individual instructions have no provenance marker in the
- * saved advice. Keep the maneuver and road reference; leave verified total/ETA
- * to their existing geometry/metadata presentation.
- */
+function publicSavedStepDistance(line: string): string {
+  return line.replace(stepDistance, (_, a: string, aUnit: string, b: string, bUnit: string) => {
+    const quantity = Number(digits(a ?? b));
+    const km = /^(?:กม|กิโล)/.test(aUnit ?? bUnit);
+    const meters = km ? quantity * 1000 : quantity;
+    // Older auto-generated advice rounded maneuvers to a whole meter.
+    // At or below one meter that legacy value is not a useful travel length.
+    return Number.isFinite(meters) && meters > 1 ? ` (ระยะทาง ${quantity.toFixed(2)} ${km ? "กม." : "ม."})` : "";
+  });
+}
+
 export function cleanPublicDetourAdvice(text: string, keepHeadings = false): string {
   return text.split(/\r?\n/).map(line => {
     const heading = line.match(/^\s*={2,}\s*(.*?)\s*={2,}\s*$/);
     if (heading) return keepHeadings ? heading[1] : "";
     if (!keepHeadings && /^\s*(?:ทิศทาง)?ขา(?:ไป|กลับ)[^:\n]*[:：]\s*$/.test(line)) return "";
-    return line.replace(/(?:บริเวณ[ \t]*){2,}/g, "บริเวณ ")
-      .replace(stepDistance, "")
-      .replace(/\s+ระยะทาง\s*[0-9๐-๙.,]+\s*(?:กม\.?|ม\.?|กิโลเมตร|เมตร)\s*$/, "")
-      .trim();
+    return publicSavedStepDistance(line.replace(/(?:บริเวณ[ \t]*){2,}/g, "บริเวณ ")).trim();
   }).filter(Boolean).join("\n");
 }
 

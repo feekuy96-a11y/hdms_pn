@@ -1,3 +1,4 @@
+import { formatPublicRouteDistance, publicFloodAffectedDistance } from "@/lib/public-route-distance";
 import { cleanPublicDetourAdvice, publicDetourDirectionText } from "@/lib/public-detour-guidance";
 import {
   SystemDataPayload,
@@ -10,6 +11,7 @@ import { APP_CONFIG } from "@/lib/constants";
 import { extractDirectionalAdvice, splitDetourAdviceByDirection } from "@/lib/gis-utils";
 import {
   calculatePolylineRoadDistanceKm,
+  defaultDetourDirection,
   detourDirectionDetailedBadge,
   detourDistanceMeters,
   detourDurationSeconds,
@@ -425,7 +427,7 @@ function buildDetourStepsHtml(steps: DetourTimelineStep[]): string {
     .join("");
 }
 
-function buildDetourTimelineSummaryHtml(presentation: DetourTimelinePresentation): string {
+function buildDetourTimelineSummaryHtml(presentation: DetourTimelinePresentation, publicMode = false): string {
   const knownCondition = presentation.roadCondition !== "ไม่ระบุ" && presentation.roadCondition !== "-";
   const conditionClass = knownCondition
     ? "border-emerald-500/70 bg-emerald-950/80 text-emerald-200"
@@ -439,7 +441,8 @@ function buildDetourTimelineSummaryHtml(presentation: DetourTimelinePresentation
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><path d="M4 19h4"/><path d="M10 19h4"/><path d="M16 19h4"/><path d="M5 13 9 5h6l4 8"/></svg>
             <span>ระยะทางรวม</span>
           </div>
-          <strong class="doh-detour-metric-value hdms-guide-title font-heading font-bold tabular-nums">${presentation.totalDistanceKm > 0 ? `${escapeHtml(presentation.totalDistanceFormatted)} กม.` : "ไม่ระบุ"}</strong>
+          <strong class="doh-detour-metric-value hdms-guide-title font-heading font-bold tabular-nums">${escapeHtml(publicMode ? formatPublicRouteDistance(presentation.totalDistanceKm * 1000) ?? "ไม่ระบุ" :
+            presentation.totalDistanceKm > 0 ? `${presentation.totalDistanceFormatted} กม.` : "ไม่ระบุ")}</strong>
         </div>
         <div class="doh-detour-metric-card hdms-guide-card rounded-xl border">
           <div class="doh-detour-metric-label hdms-guide-copy flex items-center gap-1 text-[11px] font-medium leading-none mb-1">
@@ -462,7 +465,7 @@ function buildDetourTimelineSummaryHtml(presentation: DetourTimelinePresentation
   `;
 }
 
-export function buildDetourTimelineSectionHtml(presentation: DetourTimelinePresentation): string {
+export function buildDetourTimelineSectionHtml(presentation: DetourTimelinePresentation, publicMode = false): string {
   if (!presentation.steps.length) {
     return `<div class="doh-detour-empty hdms-guide-card hdms-guide-warning rounded-xl border p-3 text-xs text-center">${escapeHtml(presentation.directionNotice || "ไม่มีข้อมูลขั้นตอนการเดินทางสำหรับทิศทางนี้")}</div>`;
   }
@@ -472,7 +475,7 @@ export function buildDetourTimelineSectionHtml(presentation: DetourTimelinePrese
       <ol class="doh-detour-step-list m-0 list-none p-0" role="list">
         ${buildDetourStepsHtml(presentation.steps)}
       </ol>
-      ${buildDetourTimelineSummaryHtml(presentation)}
+      ${buildDetourTimelineSummaryHtml(presentation, publicMode)}
     </div>
   `;
 }
@@ -542,7 +545,7 @@ export function buildDetourPopupHtml(
 
   if (publicMode) {
     for (const presentation of [forwardPresentation, reversePresentation]) {
-      presentation.steps = presentation.steps.map(step => ({ ...step, badge: step.iconType === "start" ? step.badge : "" }));
+      presentation.steps = presentation.steps.map(step => ({ ...step, badge: step.badge === "0 กม." ? "" : step.badge }));
     }
   }
 
@@ -620,10 +623,10 @@ export function buildDetourPopupHtml(
           <span class="doh-detour-section-label hdms-guide-title font-bold text-xs font-heading">คำแนะนำเส้นทาง</span>
         </div>
         <div id="detour-desc-fwd-${safeId}" class="${!isRev ? "block" : "hidden"} sm:max-h-48 sm:overflow-y-auto sm:overscroll-contain sm:pr-0.5">
-          ${buildDetourTimelineSectionHtml(forwardPresentation)}
+          ${buildDetourTimelineSectionHtml(forwardPresentation, publicMode)}
         </div>
         <div id="detour-desc-rev-${safeId}" class="${isRev ? "block" : "hidden"} sm:max-h-48 sm:overflow-y-auto sm:overscroll-contain sm:pr-0.5">
-          ${buildDetourTimelineSectionHtml(reversePresentation)}
+          ${buildDetourTimelineSectionHtml(reversePresentation, publicMode)}
         </div>
       </div>
 
@@ -766,6 +769,24 @@ export function getPublicDetourEndpointLabel(
   };
 }
 
+/** The map popup is entered from a physical pin, not from a selected itinerary. */
+export function getPublicMapDetourEndpointLabel(detour: DetourRoute, point: "START" | "END") {
+  const preferred = point === "START" ? "FORWARD" : "REVERSE";
+  const direction = isDetourDirectionAllowed(detour.direction_mode, preferred)
+    ? preferred : defaultDetourDirection(detour.direction_mode);
+  const title = point === "START" ? "จุด A" : "จุด B";
+  if (!direction) return { title, trip: "ยังไม่ยืนยันทิศทาง", direction, action: null };
+  const startsHere = direction === preferred;
+  const directionText = direction === "FORWARD" ? "A ไป B" : "B ไป A";
+  const directionArrow = direction === "FORWARD" ? "A → B" : "B → A";
+  return {
+    title,
+    trip: `${startsHere ? "จุดเริ่มต้น" : "จุดสิ้นสุด"}ขา ${directionText}`,
+    direction,
+    action: startsHere ? `เลือกนำทาง ${directionArrow}` : `ดูทิศทางที่เปิด ${directionArrow}`,
+  };
+}
+
 export function labelPublicDetourEndpointMarker(
   marker: { getElement: () => HTMLElement | undefined; setTooltipContent: (content: string) => unknown },
   { title, trip }: ReturnType<typeof getPublicDetourEndpointLabel>,
@@ -816,12 +837,12 @@ function buildEndpointDirectionGuide(detour: DetourRoute, direction: DetourDirec
       detourDurationSeconds(detour.detour_meta, direction)
     );
     const savedSteps = publicMode
-      ? timeline.steps.map(step => ({ ...step, badge: step.iconType === "start" ? step.badge : "" }))
+      ? timeline.steps.map(step => ({ ...step, badge: step.badge === "0 กม." ? "" : step.badge }))
       : timeline.steps;
     const directions = notice || !steps.length
       ? `<p>${escapeHtml(notice || "ยังไม่มีคำแนะนำที่บันทึกในทิศทางนี้")}</p>`
       : `<ol class="doh-detour-step-list m-0 list-none p-0" role="list">${buildDetourStepsHtml(savedSteps)}</ol>`;
-    return `<div class="hdms-endpoint-guide-content">${directions}${buildDetourTimelineSummaryHtml(timeline)}</div>`;
+    return `<div class="hdms-endpoint-guide-content">${directions}${buildDetourTimelineSummaryHtml(timeline, publicMode)}</div>`;
   })();
   return `<section data-endpoint-guide class="hdms-endpoint-guide" aria-label="คำแนะนำทางเลี่ยงตามทิศการเดินทาง">
     <h4>คำแนะนำทางเลี่ยงตามทิศการเดินทาง</h4>
@@ -842,7 +863,8 @@ export function buildMapDetourEndpointPopup(
   const photoUrl = normalizeMediaUrl(photo?.url);
   const safePhotoUrl = /^(?:https?:\/\/|data:image\/(?:png|jpe?g|webp|gif);base64,)/i.test(photoUrl) ? escapeHtml(photoUrl) : "";
   const { area, caption, coordinate } = getDetourEndpointTextDetails(photo, pin);
-  const { title, trip } = getPublicDetourEndpointLabel(detour, point, direction, publicMode);
+  const mapTrip = publicMode ? getPublicMapDetourEndpointLabel(detour, point) : null;
+  const { title, trip } = mapTrip || getPublicDetourEndpointLabel(detour, point, direction, false);
   const letter = point === "START" ? "A" : "B";
   const endpointNav = coordinate ? `https://www.google.com/maps/dir/?api=1&destination=${pin.lat.toFixed(6)},${pin.lon.toFixed(6)}&travelmode=driving` : "";
   const photoControl = publicMode
@@ -872,11 +894,11 @@ export function buildMapDetourEndpointPopup(
           <p data-endpoint-coordinate class="hdms-endpoint-detail hdms-endpoint-coordinate">${endpointIcon("coordinate")}<span>${coordinate ? `พิกัด: ${escapeHtml(coordinate)}` : "ยังไม่มีพิกัดจุดนี้"}</span></p>
           <p class="citizen-endpoint-caption hdms-endpoint-detail">${endpointIcon("note")}<span>${escapeHtml(caption ?? "ยังไม่มีคำอธิบายจุดนี้")}</span></p>
         </div>
-        ${buildEndpointDirectionGuide(detour, direction, publicMode)}
+        ${buildEndpointDirectionGuide(detour, mapTrip?.direction || direction, publicMode)}
       </div>
       <footer class="citizen-endpoint-actions hdms-endpoint-actions">
             ${publicMode
-              ? `<button type="button" data-detour-id="${escapeHtml(detour.id)}" data-endpoint-choose>เลือกทิศทางเพื่อนำทาง</button>
+              ? `${mapTrip?.action ? `<button type="button" data-detour-id="${escapeHtml(detour.id)}" data-endpoint-choose>${escapeHtml(mapTrip?.action)}</button>` : ""}
                 <button type="button" data-endpoint-focus>ดูตำแหน่งบนแผนที่</button>`
               : `${endpointNav ? `<a href="${escapeHtml(endpointNav)}" target="_blank" rel="noopener noreferrer">🧭 ดูบน Google Maps</a>` : '<p aria-disabled="true">ไม่มีพิกัดนำทาง</p>'}
                 <button type="button" data-detour-id="${escapeHtml(detour.id)}" onclick="window.__openDetourModal?.(this.dataset.detourId)">ดูคำแนะนำทางเลี่ยง</button>`}
@@ -890,17 +912,31 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
   layer.on("popupopen", ({ popup }: { popup: { getElement: () => HTMLElement | null } }) => {
     const popupElement = popup.getElement();
     if (!popupElement) return;
+    const publicMobileEndpoint = window.innerWidth < 640 &&
+      Boolean(popupElement.closest(".citizen-ui") && popupElement.querySelector("[data-detour-endpoint]"));
+    const mapContainer = map.getContainer() as HTMLElement;
+    if (publicMobileEndpoint) {
+      popupElement.style.removeProperty("translate");
+      delete popupElement.dataset.hdmsEndpointViewportShift;
+    }
+    let remeasureFrame = 0;
+    const cancelForZoomKey = (event: KeyboardEvent) => {
+      if (event.key === "+" || event.key === "-" || event.key === "=") cancelReveal();
+    };
     const cancelReveal = () => {
       clearTimeout(revealTimer);
+      if (remeasureFrame) cancelAnimationFrame(remeasureFrame);
       map.off("dragstart zoomstart", cancelReveal);
       layer.off("popupclose", cancelReveal);
       popupElement.removeEventListener("pointerdown", cancelReveal, true);
+      mapContainer.removeEventListener("pointerdown", cancelReveal, true);
+      mapContainer.removeEventListener("wheel", cancelReveal, true);
+      mapContainer.removeEventListener("keydown", cancelForZoomKey, true);
     };
     const revealTimer = setTimeout(() => {
-      cancelReveal();
-      if (!popupElement.isConnected) return;
-      const frame = popupElement.getBoundingClientRect();
-      const bounds = map.getContainer().getBoundingClientRect();
+      if (!popupElement.isConnected) { cancelReveal(); return; }
+      if (publicMobileEndpoint) map.stop();
+      const bounds = mapContainer.getBoundingClientRect();
       const inset = 12;
       const left = Math.max(0, bounds.left) + inset;
       const right = Math.min(document.documentElement.clientWidth, bounds.right) - inset;
@@ -917,8 +953,20 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
         ? statusRow.bottom
         : visibleTop;
       const top = Math.max(mobileStatusBottom, overlapsMapTop ? header.bottom : visibleTop) + inset;
-      const bottom = Math.min(document.documentElement.clientHeight, bounds.bottom) - inset;
-      if (right <= left || bottom <= top) return;
+      let bottom = Math.min(document.documentElement.clientHeight, bounds.bottom) - inset;
+      if (publicMobileEndpoint) {
+        const portal = mapContainer.closest(".citizen-ui");
+        for (const control of portal?.querySelectorAll<HTMLElement>(".citizen-map-focus, .citizen-nav") ?? []) {
+          const box = control.getBoundingClientRect();
+          if (box.height && box.width && box.top > bounds.top + bounds.height / 2 &&
+              box.top < bottom && box.left < right && box.right > left) bottom = box.top - inset;
+        }
+        // Size the scrollable body to the gap above the focus controls, so
+        // both the popup footer and the separate exit/return controls stay usable.
+        popupElement.style.setProperty("--hdms-endpoint-visible-height", `${Math.max(118, bottom - top - 18)}px`);
+      }
+      if (right <= left || bottom <= top) { cancelReveal(); return; }
+      const frame = popupElement.getBoundingClientRect();
       // If a popup cannot all fit, keep the heading and close control in view.
       const offset = (start: number, end: number, min: number, max: number) => {
         if (end - start > max - min) return start - min;
@@ -929,8 +977,31 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
       const x = Math.round(offset(frame.left, frame.right, left, right));
       const y = Math.round(offset(frame.top, frame.bottom, top, bottom));
       if (x || y) map.panBy([x, y], { animate: false });
+      if (!publicMobileEndpoint) { cancelReveal(); return; }
+      // Leaflet can discard a pan while a marker click and focus refresh
+      // overlap. If the settled frame is still clipped, shift just this
+      // card once; do not pull the map again or point its tip at another pin.
+      remeasureFrame = requestAnimationFrame(() => {
+        if (popupElement.isConnected) {
+          const visible = popupElement.getBoundingClientRect();
+          const rx = Math.round(offset(visible.left, visible.right, left, right));
+          const ry = Math.round(offset(visible.top, visible.bottom, top, bottom));
+          if (rx || ry) {
+            popupElement.style.translate = `${-rx}px ${-ry}px`;
+            popupElement.dataset.hdmsEndpointViewportShift = "true";
+          }
+        }
+        cancelReveal();
+      });
     }, 450);
-    map.on("dragstart zoomstart", cancelReveal);
+    // An in-flight programmatic focus fit must not cancel the first reveal.
+    // A fresh touch, wheel or keyboard zoom still wins on the mobile map.
+    map.on(publicMobileEndpoint ? "dragstart" : "dragstart zoomstart", cancelReveal);
+    if (publicMobileEndpoint) {
+      mapContainer.addEventListener("pointerdown", cancelReveal, true);
+      mapContainer.addEventListener("wheel", cancelReveal, { capture: true, passive: true });
+      mapContainer.addEventListener("keydown", cancelForZoomKey, true);
+    }
     layer.on("popupclose", cancelReveal);
     popupElement.addEventListener("pointerdown", cancelReveal, true);
   });
@@ -938,9 +1009,11 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
 
 /** Both public overview and focused endpoints bind the same one-popup interaction. */
 export function bindPublicEndpointInspector(
-  L: any, map: any, marker: any, _markers: Map<"START" | "END", any>, _point: "START" | "END",
+  L: any, map: any, marker: any, _markers: Map<"START" | "END", any>, point: "START" | "END",
   openFocus: () => void, keepFocusBarClear: boolean,
 ) {
+  let detach: (() => void) | undefined;
+  marker.on("popupclose", () => { detach?.(); detach = undefined; });
   marker.on("popupopen", (event: { popup: { getElement: () => HTMLElement | null; options: { autoPanPaddingTopLeft: unknown; autoPanPaddingBottomRight: unknown }; update: () => void } }) => {
     if (keepFocusBarClear) {
       const bounds = map.getContainer().getBoundingClientRect();
@@ -952,27 +1025,41 @@ export function bindPublicEndpointInspector(
         event.popup.update();
       }
     }
-    const popup = event.popup.getElement()?.querySelector<HTMLElement>("[data-detour-endpoint]");
-    if (!popup) return;
-    popup.querySelector<HTMLElement>("[data-endpoint-heading]")?.focus({ preventScroll: true });
-    popup.onclick = (click) => {
-      const choose = click.target instanceof Element ? click.target.closest<HTMLElement>("[data-endpoint-choose]") : null;
-      if (choose?.dataset.detourId) {
+    // Leaflet may replace the rendered card after popupopen. Delegate from
+    // the stable popup container so a second marker open or layout update
+    // cannot discard the action handlers with the old card.
+    const container = event.popup.getElement();
+    if (!container) return;
+    detach?.();
+    const handleClick = (click: MouseEvent) => {
+      const control = click.target instanceof Element
+        ? click.target.closest<HTMLButtonElement>("[data-endpoint-choose], [data-endpoint-focus]")
+        : null;
+      if (!control || !container.contains(control) || !control.closest("[data-detour-endpoint]")) return;
+      const detourId = control.dataset.detourId;
+      if (detourId) {
         map.closePopup();
-        (window as unknown as { __openDetourModal?: (id: string) => void }).__openDetourModal?.(choose.dataset.detourId);
-        return;
-      }
-      if (click.target instanceof Element && click.target.closest("[data-endpoint-focus]")) {
+        (window as unknown as { __openDetourModal?: (id: string, direction?: DetourDirection) => void })
+          .__openDetourModal?.(detourId, point === "START" ? "FORWARD" : "REVERSE");
+      } else if (control.hasAttribute("data-endpoint-focus")) {
         map.closePopup();
+        if (keepFocusBarClear) map.panTo(marker.getLatLng(), { animate: false });
         openFocus();
       }
     };
-    popup.onkeydown = (key) => {
-      if (key.key !== "Escape") return;
+    const handleKeyDown = (key: KeyboardEvent) => {
+      if (key.key !== "Escape" || !(key.target instanceof Element) || !key.target.closest("[data-detour-endpoint]")) return;
       key.stopPropagation();
       map.closePopup();
       marker.getElement()?.focus({ preventScroll: true });
     };
+    container.addEventListener("click", handleClick);
+    container.addEventListener("keydown", handleKeyDown);
+    detach = () => {
+      container.removeEventListener("click", handleClick);
+      container.removeEventListener("keydown", handleKeyDown);
+    };
+    container.querySelector<HTMLElement>("[data-endpoint-heading]")?.focus({ preventScroll: true });
   });
 }
 
@@ -1035,6 +1122,7 @@ export function buildFloodPopupHtml(flood: FloodRoute, detourCount = 0, publicMo
   const relativeUpdate = formatPopupRelativeUpdate(flood.updated_at || meta.updatedAt);
   const safeId = escapeHtml(flood.id);
   const kmText = `กม.${formatKmPost(flood.km_start)} – ${formatKmPost(flood.km_end)}`;
+  const affectedDistance = publicMode ? publicFloodAffectedDistance(flood) : null;
 
   const isClosed = flood.traffic_status === "CLOSED";
   const statusThemeClass = isClosed
@@ -1109,6 +1197,10 @@ export function buildFloodPopupHtml(flood: FloodRoute, detourCount = 0, publicMo
           <span class="font-medium tabular-nums">${escapeHtml(kmText)}</span>
         </div>
 
+        ${affectedDistance ? `<div class="citizen-flood-measured-length flex items-center gap-1.5 tabular-nums">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><path d="m7 3-4 18m14-18 4 18M12 3v3m0 3v3m0 3v3m0 2v1"/></svg>
+          <span>ระยะช่วงน้ำท่วม <strong>${escapeHtml(affectedDistance)}</strong></span>
+        </div>` : ""}
         <!-- แถว 2: พื้นที่ ตำบล/อำเภอ -->
         ${areaLine ? `
           <div class="doh-flood-popup-area flex items-center gap-1.5 text-slate-300">
