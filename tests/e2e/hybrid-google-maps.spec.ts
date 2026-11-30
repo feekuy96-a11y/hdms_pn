@@ -78,8 +78,8 @@ test.describe("Public detour endpoints on mobile", () => {
     await page.goto(`${process.env.BASE_PATH || ""}/`);
 
     const popup = page.locator(".doh-detour-popup");
-    const forward = popup.getByRole("button", { name: "ขาไป A → B", exact: true });
-    const reverse = popup.getByRole("button", { name: "ขากลับ B → A", exact: true });
+    const forward = popup.locator('button[id^="detour-btn-fwd-"]');
+    const reverse = popup.locator('button[id^="detour-btn-rev-"]');
     const ratio = (locator: Locator, part: "color" | "stroke" | "fill" | "edge" = "color") =>
       locator.evaluate((el, property) => {
         const style = getComputedStyle(el);
@@ -301,7 +301,11 @@ test.describe("Public detour endpoints on mobile", () => {
       const photoButton = popup.getByRole("button", { name: /เปิดภาพขนาดเต็ม/ });
       await expect.poll(() => photoButton.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
       const nav = popup.getByRole("link", { name: "ดูบน Google Maps" });
-      await expect(nav).toHaveAttribute("href", /^https:\/\/www.google.com\/maps\/dir/);
+      if (portal === "admin") await expect(nav).toHaveAttribute("href", /^https:\/\/www.google.com\/maps\/dir/);
+      else {
+        await expect(nav).toHaveCount(0);
+        await expect(popup.getByRole("button", { name: "เลือกทิศทางเพื่อนำทาง" })).toBeInViewport();
+      }
       const action = popup.getByRole("button", { name: portal === "admin" ? "ดูคำแนะนำทางเลี่ยง" : "ดูตำแหน่งบนแผนที่" });
       await expect(action).toBeInViewport();
       const close = page.getByRole("button", { name: "Close popup", exact: true });
@@ -378,7 +382,7 @@ test.describe("Public detour endpoints on mobile", () => {
 
       await page.locator(".doh-detour-symbol").press("Enter");
       const overview = page.locator(".doh-detour-popup");
-      await overview.getByRole("button", { name: scenario.trip, exact: true }).click();
+      await overview.locator(scenario.trip.startsWith("ขากลับ") ? 'button[id^="detour-btn-rev-"]' : 'button[id^="detour-btn-fwd-"]').click();
       await overview.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true }).click();
       await expect(page.getByTestId("gis-focus-mode-bar")).toContainText(scenario.focus);
 

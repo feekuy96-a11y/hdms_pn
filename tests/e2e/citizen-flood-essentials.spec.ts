@@ -141,14 +141,14 @@ test("long Thai detour dossier title reflows at enlarged text while real close s
     await expect(pointA).toContainText("พิกัด: 6.890000, 101.183000");
     await expect(pointA).toContainText("ยังไม่มีข้อมูลพื้นที่จุดนี้");
     await expect(pointA).toContainText("จุดเริ่มต้นขาไป (A → B)");
-    await dialog.getByRole("button", { name: "ขากลับ B → A", exact: true }).click();
+    await dialog.locator('[data-public-detour-direction="REVERSE"]').click();
     const pointB = dialog.getByRole("region", { name: "ข้อมูลจุด B", exact: true });
     await expect(pointB).toContainText("พิกัด: 6.895000, 101.210000");
     await expect(pointB).toContainText("ต.ตาเซะ อ.เมืองยะลา จ.ยะลา");
     await expect(pointB).toContainText("คำอธิบายจุด B ที่ไม่มีภาพ");
     await expect(pointB).toContainText("จุดเริ่มต้นขากลับ (B → A)");
     await expect(pointB.getByRole("img")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "ขาไป A → B", exact: true }).click();
+    await dialog.locator('[data-public-detour-direction="FORWARD"]').click();
 
     const timelineStep = dialog.locator(".citizen-detour-step").first();
     await expect(timelineStep).toHaveCSS("background-color", "rgb(230, 238, 241)");

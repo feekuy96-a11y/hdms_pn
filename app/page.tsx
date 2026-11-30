@@ -1,6 +1,5 @@
 "use client";
 
-import publicDisplayCopy from "@/config/public-display-copy.json";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PublicClosureNotices } from "@/components/closure/PublicClosureNotices";
@@ -98,10 +97,11 @@ import {
   formatFloodSideShortLabel,
 } from "@/components/public/public-route-helpers";
 import { SituationSummary } from "@/components/public/SituationSummary";
-import { FloodCard } from "@/components/public/FloodCard";
+import { FloodReportGroups } from "@/components/public/FloodReportGroups";
 import { DetourDossierModal } from "@/components/public/DetourDossierModal";
 import { FloodDossierModal } from "@/components/public/FloodDossierModal";
 import { PublicListFilterSummary } from "@/components/public/PublicListFilterSummary";
+import { PUBLIC_ROAD_SEARCH_PLACEHOLDER, PublicListEmptyState } from "@/components/public/PublicListEmptyState";
 import { MobileCitizenDrawer } from "@/components/public/MobileCitizenDrawer";
 import { usePublicDashboardData } from "@/components/public/usePublicDashboardData";
 import { clearPublicFloodShareParam, readPublicFloodShareRef, resolvePublicFloodShare } from "@/components/public/public-share";
@@ -166,6 +166,9 @@ export default function HomePage() {
   };
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const desktopSearchRef = useRef<HTMLInputElement>(null);
+  const mapSearchTriggerRef = useRef<HTMLButtonElement>(null);
+  const mobileSearchRequested = useRef(false);
   const [selectedRouteFilter, setSelectedRouteFilter] = useState("ALL");
   const [selectedStatusFilter, setLegacyStatusFilter] = useState<StatusColor | "ALL">("ALL");
   const [mapPassability, setMapPassability] = useState<MapPassability | "ALL">("ALL");
@@ -179,7 +182,8 @@ export default function HomePage() {
   const [sidebarTab, setSidebarTab] = useState<"FLOOD" | "DETOUR">("FLOOD");
   const [viewingDetourModal, setViewingDetourModal] = useState<DetourRoute | null>(null);
   const [modalDetourDirection, setModalDetourDirection] = useState<"FORWARD" | "REVERSE">("FORWARD");
-  const [isContactOpen, setIsContactOpen] = useState(false);
+  const [contactContext, setContactContext] = useState<{ reportOfficeName: string | null } | null>(null);
+  const isContactOpen = contactContext !== null;
   const contactOpener = useRef<HTMLButtonElement | null>(null);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [mobileDrawerStage, setMobileDrawerStage] = useState<"peek" | "list" | "full">("list");
@@ -207,12 +211,12 @@ export default function HomePage() {
     setViewingDetourModal(null);
     setReturnToDetourList(false);
     setIsMobileDrawerOpen(false);
-  }, []);
+  }, [setFocusCoordinates, setIsMobileDrawerOpen, setReturnToDetourList, setShowDossier, setViewingDetourModal]);
 
   const handleAfterExitFocus = useCallback(() => {
     if (detourFocusReturn.current) detourFocusReturn.current.requested = true;
     setFocusCoordinates(null);
-  }, []);
+  }, [setFocusCoordinates]);
 
   const {
     gisFocus,
@@ -321,17 +325,17 @@ export default function HomePage() {
   const showCounts = readState === "ready" || (readState === "stale" && (systemData.floodRoutes.length > 0 || systemData.detourRoutes.length > 0));
   const hotlinePhone = systemData.systemSettings?.phone || "1586";
 
-  const openContacts = (event: React.MouseEvent<HTMLButtonElement>, keepListOpen = false) => {
+  const openContacts = (event: React.MouseEvent<HTMLButtonElement>, flood?: FloodRoute) => {
     contactOpener.current = event.currentTarget;
     setShowDossier(false);
     setViewingDetourModal(null);
-    if (!keepListOpen) setIsMobileDrawerOpen(false);
-    setIsContactOpen(true);
+    if (!flood) setIsMobileDrawerOpen(false);
+    setContactContext({ reportOfficeName: flood ? parseFloodDirectionMeta(flood.direction_meta, flood).subdivisionName : null });
   };
-  const openFloodContacts = (event: React.MouseEvent<HTMLButtonElement>) => openContacts(event, true);
+  const openFloodContacts = (flood: FloodRoute, event: React.MouseEvent<HTMLButtonElement>) => openContacts(event, flood);
 
   const closeContacts = () => {
-    setIsContactOpen(false);
+    setContactContext(null);
     requestAnimationFrame(() => {
       const opener = contactOpener.current;
       if (opener?.isConnected && opener.getClientRects().length) opener.focus();
@@ -440,7 +444,7 @@ export default function HomePage() {
       setFocusCoordinates([flood.lon_start, flood.lat_start]);
     }
     loadFloodPhotosOnDemand(flood);
-  }, [gisFocus.status, loadFloodPhotosOnDemand]);
+  }, [gisFocus.status, loadFloodPhotosOnDemand, setActivePhotoIdx, setEventAdviceDirection, setFocusCoordinates, setIsMobileDrawerOpen, setSelectedFloodId, setShowDossier, setViewingDetourModal]);
 
   useEffect(() => {
     if (publicShareHandled.current) return;
@@ -459,7 +463,7 @@ export default function HomePage() {
       return;
     }
     publicShareDossier.current = { id: flood.id, shown: false };
-    setIsContactOpen(false);
+    setContactContext(null);
     handleSelectFlood(flood);
   }, [handleSelectFlood, readState, showToast, systemData]);
 
@@ -660,7 +664,7 @@ export default function HomePage() {
 
         {/* Right Actions: Theme and Contact */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {!testPreview && fetchedAtLabel && <span className="citizen-traffic-time hidden xl:inline">ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น.</span>}
+          {!testPreview && fetchedAtLabel && <span className="citizen-traffic-time hidden xl:inline">ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)</span>}
           <button type="button" className="citizen-theme-button citizen-theme-switch" onClick={toggleCitizenTheme}
             aria-label={citizenTheme === "light" ? "เปิดธีมมืด" : "เปิดธีมสว่าง"} aria-pressed={citizenTheme === "dark"}>
             <CitizenThemeSymbol day={citizenTheme === "dark"} />
@@ -699,9 +703,10 @@ export default function HomePage() {
                 <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
+                  ref={desktopSearchRef}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ค้นหาสายทาง, กม. หรือชื่อพื้นที่..."
+                  placeholder={PUBLIC_ROAD_SEARCH_PLACEHOLDER}
                   aria-label="ค้นหาหมายเลขทางหลวงหรือพื้นที่"
                   className="min-h-11 w-full bg-slate-900/90 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                 />
@@ -772,7 +777,7 @@ export default function HomePage() {
                 <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-slate-950 via-slate-950/75 to-transparent" />
               </div>
             )}
-            <PublicListFilterSummary count={showCounts ? (sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) : null}
+            <PublicListFilterSummary tab={sidebarTab} count={showCounts ? (sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) : null}
               hasFilters={Boolean(searchQuery) || selectedRouteFilter !== "ALL" || selectedStatusFilter !== "ALL" || mapPassability !== "ALL"}
               onClear={() => { setSearchQuery(""); setSelectedRouteFilter("ALL"); setSelectedStatusFilter("ALL"); }} />
           </div>
@@ -781,51 +786,26 @@ export default function HomePage() {
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5 hdms-themed-scrollbar">
             {readState !== "ready" && <p className="text-xs text-slate-300" role="status">{PUBLIC_READ_MESSAGES[readState]}</p>}
             {fetchedAtLabel && <p className="text-xs text-slate-300">
-              ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น.
-              {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุด {latestReportLabel} น.</>}
+              ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)
+              {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุดจากทุกจุด {latestReportLabel} น.</>}
             </p>}
             {sidebarTab === "DETOUR" && showCounts && detourList}
             {sidebarTab === "FLOOD" && (
               <>
-                {filteredFloods.map((flood) => (
-                  <FloodCard
-                    key={flood.id}
-                    flood={flood}
-                    selected={flood.id === selectedFloodId}
-                    detourCount={detourCountByFloodId.get(flood.id) ?? 0}
-                    onSelect={(item) => handleSelectFlood(item, false)}
-                    onOpenDetours={handleOpenFloodDetourSection}
-                    onContact={openFloodContacts}
-                  />
-                ))}
+                <FloodReportGroups
+                  floods={filteredFloods}
+                  selectedFloodId={selectedFloodId}
+                  detourCountByFloodId={detourCountByFloodId}
+                  onSelect={(item) => handleSelectFlood(item, false)}
+                  onOpenDetours={handleOpenFloodDetourSection}
+                  onContact={openFloodContacts}
+                />
               </>
             )}
-            {readState === "ready" && sidebarTab === "DETOUR" && filteredDetours.length === 0 && (
-              <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-6 text-center text-sm space-y-2.5">
-                <h4 className="font-heading font-bold text-white text-xs">ไม่พบเส้นทางเลี่ยงที่ค้นหา</h4>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  {systemData.detourRoutes.length === 0
-                    ? "ขณะนี้ยังไม่มีข้อมูลเส้นทางเลี่ยงในระบบ"
-                    : "ขณะนี้ยังไม่มีเส้นทางเลี่ยงที่ตรงกับคำค้นหาหรือตัวกรองของคุณ"}
-                </p>
-              </div>
-            )}
-            {readState === "ready" && sidebarTab === "FLOOD" && filteredFloods.length === 0 && (
-              <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-6 text-center text-sm space-y-2.5">
-                <div className="w-10 h-10 mx-auto rounded-full bg-surface-card flex items-center justify-center text-slate-300">
-                  <Search aria-hidden="true" className="w-5 h-5" />
-                </div>
-                <h4 className="font-heading font-bold text-white text-xs">
-                  {systemData.floodRoutes.length === 0
-                    ? publicDisplayCopy.emptyFloodReports
-                    : "ไม่พบจุดที่ตรงกับตัวกรอง"}
-                </h4>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  {systemData.floodRoutes.length === 0
-                    ? "ยังไม่มีรายงานในระบบ ข้อมูลนี้ไม่ยืนยันว่าทุกเส้นทางปลอดภัย โปรดตรวจสอบกับสายด่วน 1586 ก่อนเดินทาง"
-                    : "ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองจากแผงด้านบน"}
-                </p>
-              </div>
+            {readState === "ready" && (sidebarTab === "FLOOD" ? filteredFloods.length === 0 : filteredDetours.length === 0) && (
+              <PublicListEmptyState tab={sidebarTab} hasFloodReports={systemData.floodRoutes.length > 0}
+                hasDetours={systemData.detourRoutes.length > 0} hasSearch={Boolean(searchQuery.trim())}
+                onClearSearch={() => { setSearchQuery(""); desktopSearchRef.current?.focus(); }} />
             )}
           </div>
 
@@ -885,6 +865,12 @@ export default function HomePage() {
               <div className={isMobileDrawerOpen ? "hidden lg:block" : undefined}>
                 <CitizenMapStatus systemData={systemData} selected={mapPassability}
                   onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState}>
+                  <button type="button" ref={mapSearchTriggerRef}
+                    className="hdms-map-status-chip citizen-map-search-trigger"
+                    onClick={() => { mobileSearchRequested.current = true; showMapList("FLOOD"); }}>
+                    <Search aria-hidden="true" className="hdms-map-status-icon" />
+                    <span>ค้นหาถนน</span>
+                  </button>
                   <PublicClosureNotices data={systemData} />
                 </CitizenMapStatus>
               </div>
@@ -954,6 +940,8 @@ export default function HomePage() {
 
           {/* C. MOBILE FLOATING ACTION BAR & BOTTOM SHEET DRAWER */}
           <MobileCitizenDrawer
+            mapSearchTriggerRef={mapSearchTriggerRef}
+            mobileSearchRequested={mobileSearchRequested}
             openContacts={openContacts}
             openFloodContacts={openFloodContacts}
             isMobileDrawerOpen={isMobileDrawerOpen}
@@ -973,6 +961,7 @@ export default function HomePage() {
             filteredFloods={filteredFloods}
             filteredDetours={filteredDetours}
             totalFloodCount={systemData.floodRoutes.length}
+            totalDetourCount={systemData.detourRoutes.length}
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             selectedRouteFilter={selectedRouteFilter}
@@ -1048,7 +1037,7 @@ export default function HomePage() {
 
       {publicPhoto && <CitizenPhotoViewer photo={publicPhoto} onClose={() => setPublicPhoto(null)} />}
       <CitizenInstallPrompt blocked={Boolean(testPreview || showDossier || isMobileDrawerOpen || isContactOpen || viewingDetourModal || gisFocus.status !== "idle")} />
-      {isContactOpen && <CitizenOfficeDirectory offices={systemData.offices} hotlinePhone={hotlinePhone} onClose={closeContacts} />}
+      {isContactOpen && <CitizenOfficeDirectory offices={systemData.offices} hotlinePhone={hotlinePhone} reportOfficeName={contactContext?.reportOfficeName} onClose={closeContacts} />}
 
       {/* Toast Notification (z-[640]: above map/floating-bar z-[400..600], below drawer z-[650] and modals z-[700..800]) */}
       {toastMessage && (

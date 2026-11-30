@@ -4,7 +4,7 @@ import glass from "./CitizenMobileGlass.module.css";
 import { useEffect, useRef } from "react";
 import { Building2, MapPin, Phone, X } from "lucide-react";
 import type { DohOfficeLocation } from "@/db/default-data";
-import { resolveCitizenOfficeDirectory, type CitizenOffice } from "./citizen-office-directory";
+import { findCitizenReportOffice, resolveCitizenOfficeDirectory, type CitizenOffice } from "./citizen-office-directory";
 
 function OfficeCard({ office }: { office: CitizenOffice }) {
   return (
@@ -38,7 +38,9 @@ function OfficeCard({ office }: { office: CitizenOffice }) {
   );
 }
 
-export function CitizenOfficeDirectory({ offices, hotlinePhone, onClose }: { offices?: DohOfficeLocation[]; hotlinePhone: string; onClose: () => void }) {
+export function CitizenOfficeDirectory({ offices, hotlinePhone, reportOfficeName, onClose }: {
+  offices?: DohOfficeLocation[]; hotlinePhone: string; reportOfficeName?: string | null; onClose: () => void;
+}) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -46,6 +48,8 @@ export function CitizenOfficeDirectory({ offices, hotlinePhone, onClose }: { off
     return () => { dialog?.close(); };
   }, []);
   const directory = resolveCitizenOfficeDirectory(offices);
+  const priorityOffice = findCitizenReportOffice(directory, reportOfficeName);
+  const otherSubdivisions = directory.slice(1).filter((office) => office !== priorityOffice);
   return (
     <dialog data-hdms-popup="panel" ref={dialogRef} className="citizen-office-directory" aria-labelledby="citizen-offices-title"
       onCancel={(event) => { event.preventDefault(); event.stopPropagation(); onClose(); }}
@@ -76,15 +80,23 @@ export function CitizenOfficeDirectory({ offices, hotlinePhone, onClose }: { off
           <button type="button" aria-label="ปิดหน้าติดต่อ" data-hdms-popup-close className="citizen-theme-button" onClick={onClose}><X size={18} aria-hidden="true" /></button>
         </header>
         <div className="citizen-office-scroll">
+          {priorityOffice && (
+            <section className="mb-3" aria-labelledby="citizen-report-office">
+              <h3 id="citizen-report-office" className="mb-2 text-sm font-bold">หน่วยงานที่ระบุในรายงานจุดนี้</h3>
+              <OfficeCard office={priorityOffice} />
+            </section>
+          )}
           <a href={`tel:${hotlinePhone}`} aria-label={`โทรสายด่วน ${hotlinePhone}`}
             className="citizen-office-hotline mb-3 min-h-11 items-center gap-2 rounded-lg border border-surface px-3 font-bold">
             <Phone size={16} aria-hidden="true" /> สายด่วน {hotlinePhone}
           </a>
-          <h3 className="mb-2 text-sm font-bold">สำนักงานใหญ่</h3>
-          <OfficeCard office={directory[0]} />
+          {directory[0] !== priorityOffice && <>
+            <h3 className="mb-2 text-sm font-bold">สำนักงานใหญ่</h3>
+            <OfficeCard office={directory[0]} />
+          </>}
           <h3 className="mb-2 mt-4 text-sm font-bold">หมวดทางหลวง</h3>
           <div className="citizen-office-grid">
-            {directory.slice(1).map((office) => <OfficeCard key={office.name} office={office} />)}
+            {otherSubdivisions.map((office) => <OfficeCard key={office.name} office={office} />)}
           </div>
         </div>
       </div>

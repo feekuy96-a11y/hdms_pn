@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { AdviceText } from "@/components/AdviceText";
+import { PublicDetourDirectionChoice } from "./PublicDetourDirectionChoice";
+import { cleanPublicDetourAdvice } from "@/lib/public-detour-guidance";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
 import { extractDirectionalAdvice, splitDetourAdviceByDirection } from "@/lib/gis-utils";
 import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
@@ -79,6 +81,7 @@ export function FloodDossierDetourSection({
   setShowDossier,
   onFocusDetourOnMap,
 }: FloodDossierDetourSectionProps) {
+  const [confirmedRouteId, setConfirmedRouteId] = React.useState<string>();
   return (
     <div
       id="dossier-detour-section"
@@ -124,16 +127,10 @@ export function FloodDossierDetourSection({
                 ? revCoords
                 : fwdCoords;
             const polyKm = calculatePolylineRoadDistanceKm(polyCoords);
-            const ext = extractDirectionalAdvice(route.description || "");
             const parsed = splitDetourAdviceByDirection(route.description || "", route.direction_mode);
-            const displayText =
-              ext.hasBoth && route.direction_mode !== "FORWARD_ONLY" && route.direction_mode !== "REVERSE_ONLY"
-                ? effectiveDirection === "FORWARD"
-                  ? [ext.forwardHeader, ext.forward].filter(Boolean).join("\n")
-                  : [ext.reverseHeader, ext.reverse].filter(Boolean).join("\n")
-                : effectiveDirection === "FORWARD"
-                  ? parsed.forwardText
-                  : parsed.reverseText;
+            const rawAdvice = effectiveDirection === "FORWARD" ? parsed.forwardText : parsed.reverseText;
+            const displayText = cleanPublicDetourAdvice(rawAdvice);
+            const requiresDirectionChoice = isTwoWay && (!storedDir || confirmedRouteId !== route.id);
             const baseHint = selectedFlood ? `${routeLabel} (${selectedFlood.section_name})` : route.route_name;
             const timeline = getDetourTimelinePresentation(
               displayText || "",
@@ -144,7 +141,7 @@ export function FloodDossierDetourSection({
               route.detour_meta?.road_condition,
               durationSec
             );
-            const shortSummary = getDetourShortSummary(displayText || route.description || "");
+            const shortSummary = getDetourShortSummary(displayText);
             const detourNav = resolveDetourGoogleMapsNavigation(route, effectiveDirection, systemData.floodRoutes);
 
             return (
@@ -160,7 +157,10 @@ export function FloodDossierDetourSection({
                   type="button"
                   aria-expanded={isExpanded}
                   aria-controls={`dossier-detour-panel-${route.id}`}
-                  onClick={() => setExpandedDetourId((current) => (current === route.id ? null : route.id))}
+                  onClick={() => {
+                    setConfirmedRouteId(undefined);
+                    setExpandedDetourId((current) => (current === route.id ? null : route.id));
+                  }}
                   className="flex w-full min-h-12 cursor-pointer items-start justify-between gap-2.5 rounded-t-2xl p-3.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                 >
                   <span className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -204,46 +204,20 @@ export function FloodDossierDetourSection({
                     id={`dossier-detour-panel-${route.id}`}
                     className="space-y-3 border-t border-slate-700/70 p-3.5 pt-3"
                   >
-                    {/* Advice Steps for this route's direction (without duplicated distance/duration lines) */}
+                    <PublicDetourDirectionChoice
+                      detour={route}
+                      value={requiresDirectionChoice ? undefined : effectiveDirection}
+                      onChange={(nextDir) => {
+                        setConfirmedRouteId(route.id);
+                        setDetourDirectionById((prev) => ({ ...prev, [route.id]: nextDir }));
+                      }}
+                    />
+                    {requiresDirectionChoice && <p className="text-xs text-slate-300">เลือกฝั่งที่คุณจะเริ่มเดินทางก่อนเปิดการนำทาง</p>}
                     {displayText ? (
-                      <AdviceText
-                        text={displayText}
-                        hideDistanceAndDuration
-                        className="text-xs sm:text-sm text-slate-200 leading-relaxed"
-                      />
-                    ) : timeline.directionNotice ? (
-                      <div role="status" className="rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-xs text-amber-200 leading-relaxed">
-                        {timeline.directionNotice}
-                      </div>
+                      <AdviceText text={displayText} hideDistanceAndDuration className="text-xs sm:text-sm text-slate-200 leading-relaxed" />
                     ) : (
-                      <p className="text-xs text-slate-400">ยังไม่มีคำแนะนำการเดินทาง</p>
+                      <p className="text-xs text-slate-400">{timeline.directionNotice || "ยังไม่มีคำแนะนำการเดินทาง"}</p>
                     )}
-
-                    {/* Per-Detour Direction Switch (isolated per route.id) */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-[#091325] p-2">
-                      <span className="px-1.5 text-xs font-semibold text-slate-300">ทิศทางของเส้นทางนี้</span>
-                      <DirectionSwitch
-                        size="sm"
-                        fullWidth
-                        className="flex-1 min-w-[min(100%,12.5rem)]"
-                        ariaLabel={`ทิศทางของเส้นทางนี้ ${route.route_name}`}
-                        value={effectiveDirection}
-                        onChange={(nextDir) => setDetourDirectionById((prev) => ({ ...prev, [route.id]: nextDir }))}
-                        options={[
-                          {
-                            value: "FORWARD",
-                            label: "ขาไป (A → B)",
-                            disabled: !isDetourDirectionAllowed(route.direction_mode, "FORWARD"),
-                          },
-                          {
-                            value: "REVERSE",
-                            label: "ขากลับ (B → A)",
-                            disabled: !isDetourDirectionAllowed(route.direction_mode, "REVERSE"),
-                          },
-                        ]}
-                      />
-                    </div>
-
                     <DetourEndpointDetailsCard detour={route} direction={effectiveDirection} compact />
 
                     {/* Distance & Duration Metrics Grid (Line Length + Admin Duration) */}
@@ -272,16 +246,17 @@ export function FloodDossierDetourSection({
 
                 {/* Per-Detour Navigation & Focus Actions (Always visible directly on list item) */}
                 <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 border-t border-slate-700/60 px-3.5 py-2.5">
-                  {detourNav && detourNav.isValid && detourNav.url ? (
+                  {!isExpanded ? null : requiresDirectionChoice ? (
+                    <span className="self-center text-center text-xs text-slate-300">เลือกทิศทางด้านบนก่อนนำทาง</span>
+                  ) : detourNav.isValid && detourNav.url ? (
                     <a
                       href={detourNav.url} data-hdms-primary
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label="ดูบน Google Maps"
                       className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#f59e0b] hover:bg-[#d97706] px-2.5 py-2 font-heading text-xs sm:text-sm font-black text-slate-950 shadow-md transition touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
                     >
                       <Navigation aria-hidden="true" className="h-4 w-4 shrink-0" />
-                      <span>ดูบน Google Maps</span>
+                      <span>นำทางจากฝั่งนี้</span>
                     </a>
                   ) : (
                     <span
@@ -376,7 +351,7 @@ export function FloodDossierDetourSection({
               : selectedFlood.detour_advice;
             return (
               <div className="font-sans text-xs text-slate-200 sm:max-h-48 sm:overflow-y-auto">
-                <AdviceText text={displayText} />
+                <AdviceText text={cleanPublicDetourAdvice(displayText, true)} />
               </div>
             );
           })()}

@@ -16,7 +16,7 @@ async function mockRoutes(page: Page, { separateReverse = true, tiles = true } =
       floodRoutes: [], timelineUpdates: [], mitigationProjects: [], highwayLayers: [], offices: [],
       mapStyles: null, systemSettings: { name: "ระบบทดสอบ", org: "แขวงทางหลวงปัตตานี", phone: "1586" },
       detourRoutes: [{
-        id: "D-MAP", flood_id_ref: null, route_name: name, description: "ใช้ทางเลี่ยงทดสอบ",
+        id: "D-MAP", flood_id_ref: null, route_name: name, description: "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
         direction_mode: "TWO_WAY", is_active: true, updated_at: updatedAt,
         lat_start: 6.86, lon_start: 101.237, lat_end: 6.86, lon_end: 101.279,
         coordinates_json: JSON.stringify(forward),
@@ -49,7 +49,7 @@ for (const admin of [true, false]) {
     await mockRoutes(page);
     const dialog = await openDetails(page, admin);
     for (const [direction, start, end] of [["A→B", "A", "B"], ["B→A", "B", "A"]] as const) {
-      if (start === "B") await dialog.getByRole("button", { name: "ขากลับ B → A", exact: true }).click();
+      if (start === "B") await dialog.getByRole("button", { name: admin ? "ขากลับ B → A" : "จาก ทล.4061 ไป ทล.42", exact: true }).click();
       const panel = dialog.getByRole("region", { name: `ตำแหน่งบนแผนที่ ${direction}` });
       await expect(panel.getByRole("heading")).toHaveText(`ตำแหน่งบนแผนที่ ${direction}`);
       const map = panel.locator('[data-detour-map-state="map"]');
@@ -68,7 +68,7 @@ for (const admin of [true, false]) {
         return leftToRight && (label === "A" ? pinY - path.top > 20 : path.bottom - pinY > 20);
       }, start)).toBe(true);
     }
-    await dialog.getByRole("button", { name: "ขาไป A → B", exact: true }).click();
+    await dialog.getByRole("button", { name: admin ? "ขาไป A → B" : "จาก ทล.42 ไป ทล.4061", exact: true }).click();
     await expect(dialog.getByRole("region", { name: "ตำแหน่งบนแผนที่ A→B" }).locator('[data-detour-map-state="map"]')).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -85,4 +85,42 @@ test("detour outline stays readable when background tiles fail and reverse path 
   await expect(panel.getByText(/แสดงเฉพาะแนวเส้น/)).toBeVisible();
   await expect(panel.locator('[data-detour-map-state="outline"] svg text')).toHaveText(["B", "A"]);
   await expect(panel.locator('[data-detour-map-state="map"]')).toHaveCount(0);
+});
+
+test("citizen requires a named direction before navigation and omits unsupported step lengths", async ({ page }) => {
+  await mockRoutes(page);
+  const dialog = await openDetails(page, false);
+  const maps = dialog.getByRole("link", { name: /นำทางจากฝั่งนี้/ });
+  const forward = dialog.getByRole("button", { name: "จาก ทล.42 ไป ทล.4061", exact: true });
+  const reverse = dialog.getByRole("button", { name: "จาก ทล.4061 ไป ทล.42", exact: true });
+  await expect(forward).toHaveAttribute("aria-pressed", "false");
+  await expect(maps).toHaveCount(0);
+  const instructions = dialog.getByRole("region", { name: "คำแนะนำเส้นทาง", exact: true });
+  await expect(instructions).toContainText("ตรงไป");
+  await expect(instructions).not.toContainText(/===|บริเวณ บริเวณ|ระยะทาง 1 ม\./);
+  await expect(instructions).toContainText(/ระยะทางรวม\s*\d+[.]\d+ กม\./);
+  for (const [button, origin, destination] of [
+    [forward, "6.86,101.237", "6.86,101.279"],
+    [reverse, "6.86,101.279", "6.86,101.237"],
+  ] as const) {
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(maps).toHaveCount(1);
+    const url = new URL((await maps.getAttribute("href"))!);
+    expect(url.searchParams.get("origin")).toBe(origin);
+    expect(url.searchParams.get("destination")).toBe(destination);
+  }
+});
+
+test("citizen map popup requires a click on a named direction", async ({ page }) => {
+  await mockRoutes(page);
+  await page.goto(`${base}/`);
+  await page.locator(".doh-detour-symbol").first().press("Enter");
+  const popup = page.locator(".doh-detour-popup");
+  const maps = popup.getByRole("button", { name: /นำทางจากฝั่งนี้/ });
+  await expect(maps).toBeDisabled();
+  await popup.getByRole("button", { name: "จาก ทล.4061 ไป ทล.42", exact: true }).click();
+  await expect(maps).toBeEnabled();
+  await expect(maps).toContainText("จาก ทล.4061 ไป ทล.42");
+  await expect(popup).not.toContainText(/===|บริเวณ บริเวณ|ระยะทาง 1 ม\./);
 });

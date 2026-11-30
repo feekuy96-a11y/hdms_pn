@@ -7,6 +7,7 @@ import { parseFloodDirectionMeta, resolveEffectiveRoadSide } from "@/lib/flood-e
 import {
   formatRelativeUpdateTime,
   getTrafficPresentation,
+  resolveReportFreshness,
   type TrafficStatus,
 } from "@/lib/traffic-presentation";
 import {
@@ -25,8 +26,10 @@ export function FloodCard({
   onSelect,
   onOpenDetours,
   onContact,
+  insidePairedGroup = false,
 }: {
   flood: FloodRoute;
+  insidePairedGroup?: boolean;
   selected: boolean;
   detourCount: number;
   onSelect: (flood: FloodRoute) => void;
@@ -36,17 +39,24 @@ export function FloodCard({
   const meta = parseFloodDirectionMeta(flood.direction_meta, flood);
   const status = getTrafficPresentation(flood.traffic_status as TrafficStatus, flood.water_level_cm, meta.trafficStatusDetail);
   const sideLabel = formatFloodSideShortLabel(resolveEffectiveRoadSide(flood));
+  const storedDirection = flood.direction_meta?.directionCode;
+  const directionText = storedDirection === "A_TO_B" ? "มุ่งไปทาง กม. ที่เพิ่มขึ้น" : storedDirection === "B_TO_A" ? "มุ่งไปทาง กม. ที่ลดลง" : null;
   const areaLine = formatFloodAreaLine(flood);
   const routeLabel = /^(?:ทล|ปน)\.?\s*/i.test(flood.route_no) ? flood.route_no : `ทล.${flood.route_no}`;
   const trimmedSection = flood.section_name.trim();
   const sectionLabel = trimmedSection.startsWith("ตอน") ? trimmedSection : `ตอน ${trimmedSection}`;
   const waterDisplay = !meta.waterLevelKnown ? "รอตรวจสอบ" : `${flood.water_level_cm} ซม.`;
-  const relativeUpdated = formatRelativeUpdateTime(flood.updated_at || meta.updatedAt);
+  const reportTimestamp = flood.updated_at || meta.updatedAt;
+  const freshness = resolveReportFreshness(reportTimestamp);
+  const relativeUpdated = formatRelativeUpdateTime(reportTimestamp).replace(/^อัปเดต/u, "รายงาน");
+  const needsVerification = freshness === "stale" || freshness === "unknown";
+  const reportTimeLabel = freshness === "unknown" ? "ยังไม่ทราบเวลารายงาน" : relativeUpdated;
 
   const detailActionButton = (
     <button
       type="button"
       onClick={() => onSelect(flood)}
+      aria-label={insidePairedGroup && sideLabel ? `ดูรายละเอียด ${sideLabel}` : undefined}
       className="inline-flex min-h-11 sm:min-h-9 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-xl border border-surface bg-slate-900/90 px-3 py-1.5 font-heading text-xs font-bold tracking-normal text-amber-300 whitespace-nowrap transition hover:border-amber-400/60 hover:bg-slate-800 touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
     >
       <span>ดูรายละเอียด</span>
@@ -56,7 +66,7 @@ export function FloodCard({
 
   return (
     <article
-      className={`citizen-card relative w-full rounded-2xl border bg-surface-card py-2.5 pl-3.5 pr-3 sm:py-3 sm:pl-4 sm:pr-3.5 text-left transition ${selected ? "border-amber-400 ring-1 ring-amber-400/50" : "border-surface hover:border-amber-400/70"
+      className={`citizen-card relative w-full ${insidePairedGroup ? "rounded-xl" : "rounded-2xl"} border bg-surface-card py-2.5 pl-3.5 pr-3 sm:py-3 sm:pl-4 sm:pr-3.5 text-left transition ${selected ? "border-amber-400 ring-1 ring-amber-400/50" : "border-surface hover:border-amber-400/70"
         }`}
     >
       <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 rounded-l-2xl" style={{ backgroundColor: STATUS_BAR[status.color] }} />
@@ -72,16 +82,28 @@ export function FloodCard({
           <span style={{ borderInlineStartColor: status.hex, borderInlineStartWidth: 3 }} className={`citizen-status-chip inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold leading-snug ${STATUS_CHIP[status.color]}`}>
             <span aria-hidden="true">{status.icon}</span><span>{status.label}</span>
           </span>
-          <span className="citizen-flood-row-time"><Clock size={13} aria-hidden="true" />{relativeUpdated}</span>
+          <span className="citizen-flood-row-time"><Clock size={13} aria-hidden="true" />{reportTimeLabel}</span>
         </span>
-        <span className="mt-2 block break-words font-heading text-sm font-bold leading-snug text-white">
-          {routeLabel} · {sectionLabel}
-        </span>
-
-        {/* Group 2: KM Range (before Area) */}
-        <span className="mt-1 block text-xs font-medium text-amber-200/95">
-          {formatKmText(flood.km_start)} – {formatKmText(flood.km_end)}
-        </span>
+        {needsVerification && (
+          <span className="citizen-freshness mt-1 inline-block text-xs font-semibold" data-freshness={freshness}>
+            {freshness === "stale" ? "รายงานเกิน 6 ชม. ควรตรวจสอบก่อนเดินทาง" : "ยังไม่ยืนยันความล่าสุด ควรตรวจสอบก่อนเดินทาง"}
+          </span>
+        )}
+        {insidePairedGroup && sideLabel && (
+          <span className="mt-1.5 block break-words text-xs font-semibold leading-snug text-slate-200">
+            {sideLabel}{directionText && ` · ${directionText}`}
+          </span>
+        )}
+        {!insidePairedGroup && (
+          <>
+            <span className="mt-2 block break-words font-heading text-sm font-bold leading-snug text-white">
+              {routeLabel} · {sectionLabel}
+            </span>
+            <span className="mt-1 block text-xs font-medium text-amber-200/95">
+              {formatKmText(flood.km_start)} – {formatKmText(flood.km_end)}
+            </span>
+          </>
+        )}
 
         {/* Group 3: Real Area Coordinates (never hardcoded) */}
         {areaLine && (
@@ -98,7 +120,7 @@ export function FloodCard({
             <span className="text-sky-200/90">ระดับน้ำ</span>
             <strong className="font-mono text-[0.8125rem] sm:text-sm font-bold text-white">{waterDisplay}</strong>
           </span>
-          {sideLabel && (
+          {!insidePairedGroup && sideLabel && (
             <span className="inline-flex min-w-0 items-center gap-1 rounded-lg border border-surface bg-slate-900/70 px-2 py-0.5 text-sky-200">
               <span className="text-slate-400">ฝั่งน้ำท่วม</span>
               <strong className="font-semibold text-white">{sideLabel}</strong>
@@ -120,6 +142,12 @@ export function FloodCard({
             </button>
             {detailActionButton}
           </div>
+          {needsVerification && (
+            <button type="button" onClick={onContact}
+              className="mt-1.5 inline-flex min-h-11 items-center gap-1 rounded-lg border border-surface px-2.5 text-xs font-semibold text-sky-300 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 cursor-pointer">
+              <Phone aria-hidden="true" className="size-3.5 shrink-0" /> ติดต่อสอบถามสถานะ
+            </button>
+          )}
         </div>
       ) : (
         <div className="mt-2 space-y-1 border-t border-surface pt-1.5">

@@ -69,3 +69,8 @@
   .citizen-ui[data-citizen-theme] :is(.citizen-drawer, .citizen-sidebar, .citizen-map-status-filters) :is([data-traffic-card], [data-passability-tone]) { border-color: ButtonText; }
   .citizen-ui[data-citizen-theme] :is(.citizen-drawer, .citizen-sidebar, .citizen-map-status-filters) :is([data-traffic-card], [data-passability-tone])[aria-pressed=true] { border-color: Highlight; }
 }
+
+[data-hdms-map] button.citizen-map-search-trigger { color: var(--cit-ink); }
+@media (min-width: 1024px) {
+  [data-hdms-map] button.citizen-map-search-trigger { display: none; }
+}

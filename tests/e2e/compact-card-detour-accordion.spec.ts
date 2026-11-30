@@ -169,7 +169,7 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
 
   // Direct action buttons are visible on the collapsed detour card without expanding first
   const firstCardWrapper = dialog.locator('[data-detour-card="D-FIRST"]');
-  await expect(firstCardWrapper.getByRole("link", { name: /(?:นำทางด้วย|ดูบน) Google Maps/ })).toBeVisible();
+  await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toHaveCount(0);
   await expect(firstCardWrapper.getByRole("button", { name: /ดูตำแหน่งบนแผนที่/ })).toBeVisible();
 
   // Expand first accordion -> hides header summary (no duplicate) and shows metrics in 2-col grid below
@@ -178,7 +178,9 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
   await expect(firstTrigger).not.toContainText("เวลาประมาณ 5 นาที");
   const firstPanel = dialog.locator("#dossier-detour-panel-D-FIRST");
   await expect(firstPanel).toContainText("เวลาประมาณ 5 นาที");
-  await expect(firstCardWrapper.getByRole("link", { name: /(?:นำทางด้วย|ดูบน) Google Maps/ })).toBeVisible();
+  await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toHaveCount(0);
+  await firstCardWrapper.locator('[data-public-detour-direction="FORWARD"]').click();
+  await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toBeVisible();
   await expect(firstCardWrapper.getByRole("button", { name: /ดูตำแหน่งบนแผนที่/ })).toBeVisible();
 
   // Expand second accordion -> exclusively collapses the first
@@ -464,7 +466,7 @@ test("map flood pin opens summary popup without stacking, per-route detour direc
   await r1Trigger.click();
   const r1Panel = dialog.locator("#dossier-detour-panel-D-MAP-1");
   await expect(r1Panel.getByText("ภาพปากทางเข้าแยกเมาะมาวี ฝั่งจุด A")).toBeVisible();
-  await r1Panel.getByRole("button", { name: "ขากลับ (B → A)" }).click();
+  await r1Panel.getByRole("button", { name: "จาก แยกบ้านดี ไป แยกเมาะมาวี", exact: true }).click();
   await expect(r1Panel.getByText(/จุดเริ่มต้น: แยกบ้านดี/)).toBeVisible();
   await expect(r1Panel.getByText("ภาพปากทางเข้าแยกบ้านดี ฝั่งจุด B (ขากลับ)")).toBeVisible();
   await expect(r1Panel.getByText("1.6 กม.")).toBeVisible();
@@ -477,7 +479,7 @@ test("map flood pin opens summary popup without stacking, per-route detour direc
   const r2Trigger = dialog.getByRole("button", { name: /ทางเลี่ยงที่ 2 – ทางเลี่ยงรอง สาย 2/ });
   await r2Trigger.click();
   const r2Panel = dialog.locator("#dossier-detour-panel-D-MAP-2");
-  await expect(r2Panel.getByRole("button", { name: "ขาไป (A → B)" })).toHaveAttribute("aria-pressed", "true");
+  await expect(r2Panel.locator('[data-public-detour-direction="FORWARD"]')).toHaveAttribute("aria-pressed", "false");
   await expect(r2Panel.getByText(/สาย 2 ขาไป/)).toBeVisible();
 
   // Expand water level history -> shows real empty-history message when no DB history exists
