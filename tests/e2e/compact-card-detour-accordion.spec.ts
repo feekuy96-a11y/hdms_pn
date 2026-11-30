@@ -148,7 +148,7 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
   await expect(partialCard).toBeVisible();
   await expect(partialCard).toContainText("อ.หนองจิก");
   await expect(partialCard).not.toContainText("ปัตตานี");
-  await expect(partialCard).toContainText("ไม่มีเส้นทางเลี่ยง");
+  await expect(partialCard).toContainText("ยังไม่มีข้อมูลเส้นทางเลี่ยงสำหรับจุดนี้");
 
   // Click clickable detour count on first card -> opens dossier scrolled to detour section
   await firstCard.getByRole("button", { name: "เส้นทางเลี่ยง 2 สาย" }).click();

@@ -321,13 +321,14 @@ export default function HomePage() {
   const showCounts = readState === "ready" || (readState === "stale" && (systemData.floodRoutes.length > 0 || systemData.detourRoutes.length > 0));
   const hotlinePhone = systemData.systemSettings?.phone || "1586";
 
-  const openContacts = (event: React.MouseEvent<HTMLButtonElement>) => {
+  const openContacts = (event: React.MouseEvent<HTMLButtonElement>, keepListOpen = false) => {
     contactOpener.current = event.currentTarget;
     setShowDossier(false);
     setViewingDetourModal(null);
-    setIsMobileDrawerOpen(false);
+    if (!keepListOpen) setIsMobileDrawerOpen(false);
     setIsContactOpen(true);
   };
+  const openFloodContacts = (event: React.MouseEvent<HTMLButtonElement>) => openContacts(event, true);
 
   const closeContacts = () => {
     setIsContactOpen(false);
@@ -700,7 +701,7 @@ export default function HomePage() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="ค้นหาสายทาง (ทล.43, ทล.42, ทล.418) หรือชื่อจุด/อำเภอ..."
+                  placeholder="ค้นหาสายทาง, กม. หรือชื่อพื้นที่..."
                   aria-label="ค้นหาหมายเลขทางหลวงหรือพื้นที่"
                   className="min-h-11 w-full bg-slate-900/90 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                 />
@@ -794,6 +795,7 @@ export default function HomePage() {
                     detourCount={detourCountByFloodId.get(flood.id) ?? 0}
                     onSelect={(item) => handleSelectFlood(item, false)}
                     onOpenDetours={handleOpenFloodDetourSection}
+                    onContact={openFloodContacts}
                   />
                 ))}
               </>
@@ -953,9 +955,11 @@ export default function HomePage() {
           {/* C. MOBILE FLOATING ACTION BAR & BOTTOM SHEET DRAWER */}
           <MobileCitizenDrawer
             openContacts={openContacts}
+            openFloodContacts={openFloodContacts}
             isMobileDrawerOpen={isMobileDrawerOpen}
             setIsMobileDrawerOpen={setIsMobileDrawerOpen}
-            showDossier={showDossier || isContactOpen}
+            showDossier={showDossier}
+            isContactOpen={isContactOpen}
             viewingDetourModal={viewingDetourModal}
             situationCounts={situationCounts}
             selectedStatusFilter={selectedStatusFilter}

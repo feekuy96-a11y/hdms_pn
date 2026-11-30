@@ -203,6 +203,7 @@ export function usePublicDashboardData({
         statusFilter: selectedStatusFilter,
         matchFloodPassability,
         includeInactive: false,
+        matchFloodKilometers: true,
       }),
     [systemData, searchQuery, selectedRouteFilter, selectedStatusFilter, matchFloodPassability]
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ChevronRight, Clock, Waves, MapPin } from "lucide-react";
+import { ChevronRight, Clock, Waves, MapPin, Phone } from "lucide-react";
 import type { FloodRoute } from "@/db/default-data";
 import { parseFloodDirectionMeta, resolveEffectiveRoadSide } from "@/lib/flood-event-schema";
 import {
@@ -24,12 +24,14 @@ export function FloodCard({
   detourCount,
   onSelect,
   onOpenDetours,
+  onContact,
 }: {
   flood: FloodRoute;
   selected: boolean;
   detourCount: number;
   onSelect: (flood: FloodRoute) => void;
   onOpenDetours: (flood: FloodRoute) => void;
+  onContact: (event: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   const meta = parseFloodDirectionMeta(flood.direction_meta, flood);
   const status = getTrafficPresentation(flood.traffic_status as TrafficStatus, flood.water_level_cm, meta.trafficStatusDetail);
@@ -120,11 +122,15 @@ export function FloodCard({
           </div>
         </div>
       ) : (
-        <div className="mt-2 flex min-w-0 items-center justify-between gap-2 border-t border-surface pt-1.5 text-xs">
-          <div className="min-w-0 flex-1 space-y-0.5 text-slate-400">
-            <span className="block truncate text-[0.75rem] text-slate-400">ไม่มีเส้นทางเลี่ยง</span>
+        <div className="mt-2 space-y-1 border-t border-surface pt-1.5">
+          <p className="text-xs text-slate-400">ยังไม่มีข้อมูลเส้นทางเลี่ยงสำหรับจุดนี้</p>
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+            <button type="button" onClick={onContact}
+              className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-xl border border-surface bg-slate-900/90 px-2 py-1.5 text-xs font-semibold text-sky-300 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 cursor-pointer">
+              <Phone aria-hidden="true" className="size-3.5 shrink-0" /> ติดต่อ
+            </button>
+            {detailActionButton}
           </div>
-          {detailActionButton}
         </div>
       )}
     </article>

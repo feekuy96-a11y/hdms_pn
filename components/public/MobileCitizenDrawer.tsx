@@ -16,9 +16,11 @@ import { FloodCard } from "@/components/public/FloodCard";
 
 export interface MobileCitizenDrawerProps {
   openContacts: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  openFloodContacts: (event: React.MouseEvent<HTMLButtonElement>) => void;
   isMobileDrawerOpen: boolean;
   setIsMobileDrawerOpen: (open: boolean) => void;
   showDossier: boolean;
+  isContactOpen: boolean;
   viewingDetourModal: DetourRoute | null;
   situationCounts: Record<StatusColor, number>;
   selectedStatusFilter: StatusColor | "ALL";
@@ -51,9 +53,11 @@ export interface MobileCitizenDrawerProps {
 
 export function MobileCitizenDrawer({
   openContacts,
+  openFloodContacts,
   isMobileDrawerOpen,
   setIsMobileDrawerOpen,
   showDossier,
+  isContactOpen,
   viewingDetourModal,
   situationCounts,
   selectedStatusFilter,
@@ -132,7 +136,7 @@ export function MobileCitizenDrawer({
       button.focus({ preventScroll: true });
     });
   };
-  const showNavigation = !showDossier && !viewingDetourModal && !isMobileDrawerOpen;
+  const showNavigation = !showDossier && !isContactOpen && !viewingDetourModal && !isMobileDrawerOpen;
   const navAction = "flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-center text-[0.75rem] leading-tight font-heading font-semibold text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 touch-manipulation";
   return (
     <>
@@ -153,7 +157,7 @@ export function MobileCitizenDrawer({
         </nav>
       )}
       {/* Mobile citizen list: one sheet, three heights; never stack it behind detour details. */}
-      {drawerPresent && !showDossier && !viewingDetourModal && (
+      {drawerPresent && !showDossier && !viewingDetourModal && (!isContactOpen || drawerOpen) && (
         <div
           data-hdms-drawer-open={drawerOpen}
           inert={!drawerOpen}
@@ -254,7 +258,7 @@ export function MobileCitizenDrawer({
                         type="search"
                         value={searchQuery}
                         onChange={(event) => setSearchQuery(event.target.value)}
-                        placeholder="ค้นหาสายทางหรือชื่อพื้นที่..."
+                        placeholder="ค้นหาสายทาง, กม. หรือพื้นที่..."
                         aria-label="ค้นหาหมายเลขทางหลวงหรือพื้นที่"
                         className="min-h-11 w-full rounded-xl border border-surface bg-slate-900 pl-10 pr-3 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                       />
@@ -294,6 +298,7 @@ export function MobileCitizenDrawer({
                         detourCount={detourCountByFloodId.get(flood.id) ?? 0}
                         onSelect={(item) => handleSelectFlood(item, false)}
                         onOpenDetours={handleOpenFloodDetourSection}
+                        onContact={openFloodContacts}
                       />
                     ))}
                   </section>

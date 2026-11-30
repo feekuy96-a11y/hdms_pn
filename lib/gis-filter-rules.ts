@@ -1,5 +1,6 @@
 import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { getHighwayIdsForDetour, getLinkedEventsForDetour } from "@/lib/event-detour-links";
+import { parseKmPostMeters } from "@/lib/highway-schema";
 import type { GisFocusFilterSnapshot } from "@/lib/gis-focus-mode";
 import {
   getTrafficPresentation,
@@ -15,6 +16,8 @@ export interface GisFilterCriteria {
   matchFloodPassability?: (route: FloodRoute) => boolean;
   /** Include inactive/draft records (e.g. Admin view). Defaults to false (Public). */
   includeInactive?: boolean;
+  /** Treat a public flood query with an explicit kilometer post as a location within the recorded segment. */
+  matchFloodKilometers?: boolean;
 }
 
 export interface GisFilterHighlights {
@@ -50,6 +53,27 @@ export function hasGisFilterChanged(
   );
 }
 
+const thaiToArabicDigits = (value: string) => value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50));
+
+function floodKmSearch(searchQuery: string): { meters: number; text: string } | null {
+  const input = thaiToArabicDigits(searchQuery.trim());
+  // An unmarked integer such as 4061 remains a highway search; "กม.31" and "31+300" are unambiguous.
+  const match = /(?:^|\s)(?:(?:ก\.?\s*ม\.?\s*)(\d+(?:\s*\+\s*\d{1,3}|\.\d+)?)|(\d+\s*\+\s*\d{1,3}))(?=$|\s)/u.exec(input);
+  if (!match) return null;
+  const station = match[1] || match[2];
+  const meters = station.includes("+") ? parseKmPostMeters(station) : Math.round(Number(station) * 1000);
+  if (meters === null || !Number.isSafeInteger(meters) || meters < 0) return null;
+  const text = (input.slice(0, match.index) + " " + input.slice(match.index + match[0].length)).trim().toLocaleLowerCase();
+  return { meters, text };
+}
+
+function floodRangeContains(route: FloodRoute, meters: number): boolean {
+  const start = parseKmPostMeters(thaiToArabicDigits(String(route.km_start ?? "")));
+  const end = parseKmPostMeters(thaiToArabicDigits(String(route.km_end ?? "")));
+  if (start === null || end === null) return start === meters || end === meters;
+  return meters >= Math.min(start, end) && meters <= Math.max(start, end);
+}
+
 /**
  * Shared flood filtering and severity sorting used across Public & Admin views.
  */
@@ -58,8 +82,9 @@ export function filterFloodRoutes(
   criteria: GisFilterCriteria
 ): FloodRoute[] {
   const { searchQuery, routeFilter, statusFilter, includeInactive = false } = criteria;
-  const normalizedQuery = searchQuery.trim().replace(/^(?:ทล|ปน)\.?\s*/i, "").toLocaleLowerCase();
-  const rawQuery = searchQuery.toLowerCase();
+  const km = criteria.matchFloodKilometers ? floodKmSearch(searchQuery) : null;
+  const rawQuery = km ? km.text : criteria.matchFloodKilometers ? thaiToArabicDigits(searchQuery).toLowerCase() : searchQuery.toLowerCase();
+  const normalizedQuery = rawQuery.trim().replace(/^(?:ทล|ปน)\.?\s*/i, "");
 
   return (floodRoutes || [])
     .filter((route) => {
@@ -82,7 +107,7 @@ export function filterFloodRoutes(
       );
       const matchStatus = statusFilter === "ALL" || presentation.color === statusFilter;
 
-      return matchSearch && matchRoute && matchStatus && (criteria.matchFloodPassability?.(route) ?? true);
+      return matchSearch && (!km || floodRangeContains(route, km.meters)) && matchRoute && matchStatus && (criteria.matchFloodPassability?.(route) ?? true);
     })
     .sort((a, b) => {
       const aColor = getTrafficPresentation(
