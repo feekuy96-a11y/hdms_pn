@@ -144,7 +144,7 @@ export function useLongdoPopupBridge({
       }
     };
 
-    (window as any).__toggleDetourPopupDir = (id: string, dir: "FORWARD" | "REVERSE", confirmed = false) => {
+    (window as any).__toggleDetourPopupDir = (id: string, dir: "FORWARD" | "REVERSE") => {
       const routes = systemDataRef.current.detourRoutes || [];
       const route = routes.find((d) => String(d.id || "").replace(/[^a-zA-Z0-9_-]/g, "_") === id);
       if (!isDetourDirectionAllowed(route?.direction_mode, dir)) return;
@@ -158,12 +158,17 @@ export function useLongdoPopupBridge({
       if (!fwdBtn || !revBtn || !fwdDesc || !revDesc) return;
 
       const navBtn = document.getElementById(`detour-nav-btn-${id}`) as HTMLButtonElement | null;
-      const guarded = navBtn?.hasAttribute("data-public-detour-choice");
-      if (navBtn && guarded && confirmed) {
-        navBtn.disabled = false;
-        navBtn.removeAttribute("aria-disabled");
+      if (navBtn?.hasAttribute("data-public-detour-nav") && route) {
+        const navigation = resolveDetourGoogleMapsNavigation(route, dir, systemDataRef.current.floodRoutes || []);
+        navBtn.disabled = !navigation.isValid;
+        if (navigation.isValid) {
+          navBtn.removeAttribute("aria-disabled");
+          navBtn.removeAttribute("title");
+        } else {
+          navBtn.setAttribute("aria-disabled", "true");
+          if (navigation.warning) navBtn.title = navigation.warning;
+        }
       }
-      const canUpdateSub = !guarded || Boolean(navBtn && !navBtn.disabled);
 
       if (dir === "FORWARD") {
         fwdBtn.setAttribute("aria-pressed", "true");
@@ -172,7 +177,7 @@ export function useLongdoPopupBridge({
         fwdDesc.classList.add("block");
         revDesc.classList.remove("block");
         revDesc.classList.add("hidden");
-        if (navSub && canUpdateSub) navSub.textContent = navBtn?.dataset.fwd || "(ขาไป A ➔ B)";
+        if (navSub) navSub.textContent = navBtn?.dataset.fwd || "(ขาไป A ➔ B)";
       } else {
         revBtn.setAttribute("aria-pressed", "true");
         fwdBtn.setAttribute("aria-pressed", "false");
@@ -180,7 +185,7 @@ export function useLongdoPopupBridge({
         revDesc.classList.add("block");
         fwdDesc.classList.remove("block");
         fwdDesc.classList.add("hidden");
-        if (navSub && canUpdateSub) navSub.textContent = navBtn?.dataset.rev || "(ขากลับ B ➔ A)";
+        if (navSub) navSub.textContent = navBtn?.dataset.rev || "(ขากลับ B ➔ A)";
       }
     };
 
@@ -350,7 +355,9 @@ export function useLongdoRouteLayers({
       const fwdCoords = parseRouteCoordinates(detour.coordinates_json);
       const revCoords = parseRouteCoordinates(detour.reverse_coordinates_json);
 
-      const defaultDir = resolveDetourDefaultDirection(detour, systemData);
+      const defaultDir = publicMode
+        ? defaultDetourDirection(detour.direction_mode) || "FORWARD"
+        : resolveDetourDefaultDirection(detour, systemData);
       const paired = dirMode === "TWO_WAY" && hasSeparateDetourLines(detour, fwdCoords, revCoords);
       const grouped = paired && detourDisplayMode === "GROUPED";
       const forwardPopupDir = paired && !grouped ? "FORWARD" : defaultDir;

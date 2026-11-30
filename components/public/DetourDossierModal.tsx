@@ -101,10 +101,7 @@ export function DetourDossierModal({
   const hasChosenDirection = confirmedDirection?.id === viewingDetourModal.id && confirmedDirection.direction === modalDetourDirection;
   const startsAtUnavailableEnd = Boolean(endpointDirection && isRecordedDetourDirection(viewingDetourModal.direction_mode) &&
     !isDetourDirectionAllowed(viewingDetourModal.direction_mode, endpointDirection));
-  const chosenByEndpoint = endpointDirection === modalDetourDirection &&
-    isDetourDirectionAllowed(viewingDetourModal.direction_mode, modalDetourDirection);
-  const requiresDirectionChoice = !hasChosenDirection && !chosenByEndpoint &&
-    (viewingDetourModal.direction_mode === "TWO_WAY" || startsAtUnavailableEnd);
+  const requiresDirectionChoice = !hasChosenDirection && startsAtUnavailableEnd;
   return (
     <div
       className="citizen-detour-dossier fixed inset-0 z-[700] hdms-detail-popup-layout bg-slate-950/80 backdrop-blur-xs animate-fade-in sm:p-4"
@@ -319,7 +316,7 @@ export function DetourDossierModal({
                   </div>
                 )}
 
-                {/* 5. Metrics Bar: ระยะทางรวม & เวลาโดยประมาณ */}
+                {/* 5. Metrics Bar: ระยะทางรวม & เวลาเดินทาง */}
                 <div className="grid grid-cols-2 gap-2.5 mt-3">
                   <div className="hdms-guide-card rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 shadow-sm">
                     <Route aria-hidden="true" className="w-4 h-4 text-slate-300 shrink-0" />
@@ -333,9 +330,9 @@ export function DetourDossierModal({
                   <div className="hdms-guide-card rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 shadow-sm">
                     <Clock aria-hidden="true" className="w-4 h-4 text-slate-300 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-[0.75rem]/[1.1rem] text-slate-400">เวลาโดยประมาณ</div>
+                      <div className="text-[0.75rem]/[1.1rem] text-slate-400">เวลาเดินทาง</div>
                       <strong className="font-heading font-bold text-xs sm:text-sm text-white block break-words">
-                        {timeline.estimatedMinutes !== null ? `${timeline.estimatedMinutes} นาที` : timeline.estimatedDurationText}
+                        {timeline.estimatedDurationText.replace(/^เวลา(?=ประมาณ)/, "")}
                       </strong>
                     </div>
                   </div>
@@ -410,7 +407,7 @@ export function DetourDossierModal({
                         </div>
                         <div className="text-left min-w-0">
                           <div className="font-heading text-xs sm:text-sm font-bold text-white leading-tight break-words">
-                            นำทางจากฝั่งนี้
+                            ดูบน Google Map
                           </div>
                           <div className="text-[0.75rem]/[1.1rem] font-medium text-emerald-100 mt-0.5 break-words">
                             {publicDetourDirectionText(viewingDetourModal, modalDetourDirection).label}
