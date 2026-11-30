@@ -64,6 +64,7 @@ export function SearchableSelect({
     const terms = searchText(query).split(/\s+/).filter(Boolean);
     return options.filter((o) => !o.hidden && (terms.length === 0 || (o.value !== "" && terms.every((term) => o.haystack.includes(term)))));
   }, [options, query]);
+  const measurementLabels = useMemo(() => [...new Set(options.filter((option) => !option.hidden).flatMap(({label, group}) => [label, group]))].join("\n"), [options]);
   const firstEnabled = matches.findIndex((o) => !o.disabled);
   const active = open && draft.index >= 0 && matches[draft.index] && !matches[draft.index].disabled ? draft.index : -1;
   const activeId = active < 0 ? undefined : `${listId}-${active}`;
@@ -98,6 +99,19 @@ export function SearchableSelect({
     const panel = list.current, anchor = root.current;
     if (!panel || !anchor) return;
     const viewport = window.visualViewport;
+    const frame = anchor.closest("[data-picker-frame], [role=dialog]");
+    const measure = document.createElement("canvas").getContext("2d");
+    let preferredWidth = 0;
+    function measureLabels() {
+      if (!panel?.isConnected || !measure) return;
+      const sample = panel.querySelector<HTMLElement>("[role=option]");
+      if (!sample) return;
+      const style = window.getComputedStyle(sample);
+      measure.font = `600 ${style.fontSize} ${style.fontFamily}`;
+      const padding = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
+      const longest = measurementLabels.split("\n").reduce((width, label) => Math.max(width, measure.measureText(label).width), 0);
+      preferredWidth = Math.ceil(longest + padding + 24);
+    }
     function place() {
       if (!panel || !anchor) return;
       const r = anchor.getBoundingClientRect();
@@ -107,18 +121,28 @@ export function SearchableSelect({
       const above = r.top - top - gap - edge, below = bottom - r.bottom - gap - edge;
       const room = Math.max(0, above > below && below < 160 ? above : below);
       const up = above > below && below < 160;
-      const right = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth);
-      const left = Math.max((viewport?.offsetLeft ?? 0) + edge, r.left);
+      const viewportLeft = (viewport?.offsetLeft ?? 0) + edge;
+      const viewportRight = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth) - edge;
+      const frameRect = frame?.getBoundingClientRect();
+      const frameLeft = Math.max(viewportLeft, (frameRect?.left ?? viewportLeft - edge) + edge);
+      const frameRight = Math.min(viewportRight, (frameRect?.right ?? viewportRight + edge) - edge);
+      const width = Math.max(0, Math.min(Math.max(r.width, preferredWidth), frameRight - frameLeft));
+      const left = Math.max(frameLeft, Math.min(r.left, frameRight - width));
       panel.style.setProperty("--picker-left", `${left}px`);
-      panel.style.setProperty("--picker-width", `${Math.max(0, Math.min(r.width, right - left - edge))}px`);
+      panel.style.setProperty("--picker-width", `${width}px`);
       panel.style.setProperty("--picker-top", up ? "auto" : `${r.bottom + gap}px`);
       panel.style.setProperty("--picker-bottom", up ? `${window.innerHeight - r.top + gap}px` : "auto");
       panel.style.setProperty("--picker-height", `${Math.min(288, room)}px`);
     }
     place();
     if (typeof panel.showPopover === "function") panel.showPopover();
+    measureLabels();
+    place();
+    let disposed = false;
+    void document.fonts?.ready.then(() => { if (!disposed) { measureLabels(); place(); } });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     observer?.observe(anchor);
+    if (frame) observer?.observe(frame);
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !anchor.contains(event.target)) setDraft(null);
     };
@@ -128,6 +152,7 @@ export function SearchableSelect({
     viewport?.addEventListener("resize", place);
     viewport?.addEventListener("scroll", place);
     return () => {
+      disposed = true;
       if (typeof panel.hidePopover === "function" && panel.matches(":popover-open")) panel.hidePopover();
       pointingAtList.current = false;
       observer?.disconnect();
@@ -137,7 +162,7 @@ export function SearchableSelect({
       viewport?.removeEventListener("resize", place);
       viewport?.removeEventListener("scroll", place);
     };
-  }, [open]);
+  }, [open, measurementLabels]);
 
   useEffect(() => {
     const panel = list.current, item = activeId && document.getElementById(activeId);

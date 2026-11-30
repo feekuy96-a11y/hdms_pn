@@ -89,11 +89,18 @@ test("detour flood reference orders by highway, section and kilometer and keeps 
   const longest = list.getByRole("option", { name: /สำหรับตรวจสอบการขึ้นบรรทัดใหม่/ });
   const menu = await list.evaluate(el => {
     const bounds = el.getBoundingClientRect();
-    return { width: bounds.width, withinViewport: bounds.left >= 0 && bounds.right <= window.innerWidth + 1, scroll: getComputedStyle(el).overflowY };
+    const frame = el.closest("[role=dialog]")!.getBoundingClientRect();
+    return {
+      width: bounds.width,
+      withinFrame: bounds.left >= Math.max(frame.left, 0) - 1 && bounds.right <= Math.min(frame.right, window.innerWidth) + 1,
+      scroll: getComputedStyle(el).overflowY,
+      horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
+    };
   });
   const fieldBox = await field.boundingBox();
-  expect(menu.withinViewport).toBe(true);
-  expect(Math.abs(menu.width - fieldBox!.width)).toBeLessThan(2);
+  expect(menu.withinFrame).toBe(true);
+  expect(menu.width).toBeGreaterThanOrEqual(fieldBox!.width - 1);
+  expect(menu.horizontalOverflow).toBe(false);
   expect(menu.scroll).toBe("auto");
   await expect(longest).toHaveCSS("white-space", "normal");
   if (isMobile) await longest.tap();
