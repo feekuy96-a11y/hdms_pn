@@ -30,6 +30,10 @@ Project rules live here; domain details live in the named current guide. Keep ar
 ## Efficient investigation and verification
 
 - For follow-ups, start with the current branch and `git diff --stat`. Use the codebase map and scoped `rg -n` searches for a UI label, identifier, or test ID. Read nearby lines first and widen to callers or contracts only when needed.
+- Prefer official Markdown or plain-text documentation; if unavailable, extract only the relevant section from the source. Before reading large JSON, CSV, issue lists, or command output, filter to the fields and lines the task needs.
+- Use RTK when available or filter verbose terminal output into a summary and key errors. Retain the original exit status and enough evidence to diagnose failures; consult raw logs, full diffs, or traces when the summary is insufficient. This does not change CI or its required checks.
+- When a thread becomes long, compact it where supported or keep a short handoff with the latest requirements, decisions, verification evidence, and open work.
+- When composing prompts or handoffs for another AI, keep reusable project guidance first and put task-specific or changing data last when possible. Do not assume a cache hit or a fixed token-saving rate.
 - Before changing shared UI behavior, search its labels and test IDs in the related specs. Run the affected cases together with Playwright project and grep filters.
 - Run `npm run test:e2e:local -- --full` before opening a PR that changes the E2E runner. It runs lint, typecheck, one fresh Pages build under `BASE_PATH=/hdms_pn` by default, and all Playwright projects in order. The managed runner locks the workspace through test completion and allocates a port and output directory by default. Avoid running standalone builds against the same output while it runs.
 - Use `--reuse-build` for focused test-only edits. The managed runner verifies the app inputs, build environment (including `BASE_PATH`), and artifact identity before reuse. A mismatch triggers one fresh build. `--full` always builds fresh.
