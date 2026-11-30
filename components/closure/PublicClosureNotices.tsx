@@ -26,7 +26,6 @@ export function PublicClosureNotices({data}:{data:SystemDataPayload}) {
   },[open]);
 
   useEffect(()=>{
-    if(!open)return;
     let current:AbortController|undefined;
     let disposed=false;
     async function refresh(initial=false) {
@@ -41,7 +40,8 @@ export function PublicClosureNotices({data}:{data:SystemDataPayload}) {
         setRows(next);setUnavailable(false);
       } catch {
         if(disposed||current!==controller)return;
-        setRows([]);setUnavailable(true);
+        // Keep the last verified unexpired notices during a temporary outage.
+        setUnavailable(true);
       } finally {
         clearTimeout(timeout);
         if(!disposed&&current===controller){
@@ -50,21 +50,38 @@ export function PublicClosureNotices({data}:{data:SystemDataPayload}) {
       }
     }
     void refresh(true);
-    const interval=setInterval(()=>void refresh(),30000);
-    const clockInterval=setInterval(()=>setClock(Date.now()),1000);
-    return ()=>{disposed=true;clearInterval(interval);clearInterval(clockInterval);current?.abort();};
-  },[open,request]);
+    const whenVisible=()=>{
+      if(document.visibilityState!=="visible")return;
+      setClock(Date.now());
+      void refresh();
+    };
+    const interval=setInterval(whenVisible,30000);
+    document.addEventListener("visibilitychange",whenVisible);
+    return ()=>{
+      disposed=true;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange",whenVisible);
+      current?.abort();
+    };
+  },[request]);
+
+  const hasRows=rows.length>0;
+  useEffect(()=>{
+    if(!hasRows)return;
+    const interval=setInterval(()=>setClock(Date.now()),1000);
+    return ()=>clearInterval(interval);
+  },[hasRows]);
 
   const close=useCallback(()=>{
-    setOpen(false);setLoading(false);setRows([]);setUnavailable(false);setSelectedId(null);
+    setOpen(false);setSelectedId(null);
     trigger.current?.focus();
   },[]);
   const visible=rows.filter(row=>Date.parse(row.expires_at)>clock);
   const selected=visible.find(row=>row.id===selectedId);
   return <>
-    <button ref={trigger} type="button" className="citizen-theme-button" onClick={()=>setOpen(true)} aria-label="ประกาศปิดการจราจร" aria-haspopup="dialog">
+    {visible.length>0&&<button ref={trigger} type="button" className="citizen-theme-button" onClick={()=>setOpen(true)} aria-label="ประกาศปิดการจราจร" aria-haspopup="dialog">
       <Construction aria-hidden="true" className="size-4"/><span>ปิดการจราจร</span>
-    </button>
+    </button>}
     <dialog ref={panel} onClose={close} aria-labelledby="public-closure-title" data-hdms-popup="panel" data-hdms-detail-panel
       className="m-auto max-h-[min(90dvh,46rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xl backdrop:bg-black/55">
       {open&&<div className="grid min-w-0 gap-3 p-4">
@@ -72,10 +89,10 @@ export function PublicClosureNotices({data}:{data:SystemDataPayload}) {
           <h2 id="public-closure-title" className="flex items-center gap-2 text-base font-bold"><Construction aria-hidden="true" className="size-5 shrink-0"/>ประกาศปิดการจราจร</h2>
           <button type="button" onClick={()=>panel.current?.close()} aria-label="ปิดประกาศปิดการจราจร" className={action+" grid size-11 place-items-center px-0"}><X aria-hidden="true" className="size-5"/></button>
         </header>
-        {loading?<p role="status">กำลังโหลดประกาศล่าสุด…</p>:unavailable?
-          <div className="grid gap-2" role="alert"><p>ตรวจสอบประกาศล่าสุดไม่ได้ การเดินทางอาจได้รับผลกระทบ</p>
-            <button type="button" onClick={()=>setRequest(n=>n+1)} className={action+" justify-self-start"}>ลองอีกครั้ง</button></div>
-          : visible.length===0?<p role="status">ไม่พบประกาศปิดการจราจรที่กำลังมีผล ไม่ใช่การยืนยันว่าทุกเส้นทางผ่านได้</p>
+        {unavailable&&<div className="grid gap-2" role="alert"><p>ตรวจสอบประกาศล่าสุดไม่ได้ การเดินทางอาจได้รับผลกระทบ</p>
+          <button type="button" onClick={()=>setRequest(n=>n+1)} className={action+" justify-self-start"}>ลองอีกครั้ง</button></div>}
+        {loading&&visible.length===0?<p role="status">กำลังโหลดประกาศล่าสุด…</p>
+          : visible.length===0?(unavailable?null:<p role="status">ไม่พบประกาศปิดการจราจรที่กำลังมีผล ไม่ใช่การยืนยันว่าทุกเส้นทางผ่านได้</p>)
           :<ul className="grid min-w-0 gap-2">{visible.map(row=>
             <li key={row.id} className="grid min-w-0 gap-1 rounded-xl border border-[var(--border-subtle)] p-3">
               <h3 className="break-words font-bold">{row.route_label}</h3>
