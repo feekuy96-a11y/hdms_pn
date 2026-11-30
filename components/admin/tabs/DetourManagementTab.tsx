@@ -152,7 +152,7 @@ export function DetourManagementTab({
         </div>
 
       {/* 2. Top Action Bar: Search, Filters & Buttons */}
-      <div className="space-y-2.5 bg-surface-panel p-3.5 rounded-2xl border border-surface">
+      <div data-picker-frame className="space-y-2.5 bg-surface-panel p-3.5 rounded-2xl border border-surface">
         <div className={workspace.registryFilter}>
           {/* Search Input */}
           <div className="relative min-w-0 sm:min-w-48 sm:flex-1 sm:basis-48 sm:max-w-xs">
@@ -167,9 +167,25 @@ export function DetourManagementTab({
             />
           </div>
 
+          {/* Linked Flood Filter */}
+          <SearchableSelect
+            aria-label="กรองตามจุดน้ำท่วม"
+            rootClassName="sm:flex-1 sm:basis-64"
+            value={floodFilter}
+            onChange={(e) => setFloodFilter(e.target.value)}
+            className="min-h-10 bg-surface-card border border-surface text-slate-200 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-amber-400 font-heading tracking-normal"
+          >
+            <option value="ALL">จุดน้ำท่วมทั้งหมด</option>
+            {[...floodList].sort(compareFloodReferences).map((f) => (
+              <option key={f.id} value={f.id}>
+                {floodReferenceLabel(f).replace(/\s*[（(][^（）()]*[）)]/gu, "").replace(/\s{2,}/gu, " ").trim()}
+              </option>
+            ))}
+          </SearchableSelect>
           {/* Status Filter */}
           <SearchableSelect
             aria-label="กรองตามสถานะทางเลี่ยง"
+            rootClassName="sm:w-44"
             value={detourFilter}
             onChange={(e: any) => setDetourFilter(e.target.value)}
             className="min-h-10 bg-surface-card border border-surface text-slate-200 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-amber-400 font-heading tracking-normal"
@@ -179,20 +195,6 @@ export function DetourManagementTab({
             <option value="INACTIVE">ปิดชั่วคราว ({inactiveCount})</option>
           </SearchableSelect>
 
-          {/* Linked Flood Filter */}
-          <SearchableSelect
-            aria-label="กรองตามจุดน้ำท่วม"
-            value={floodFilter}
-            onChange={(e) => setFloodFilter(e.target.value)}
-            className="min-h-10 bg-surface-card border border-surface text-slate-200 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-amber-400 font-heading tracking-normal max-w-[200px] truncate"
-          >
-            <option value="ALL">จุดน้ำท่วมทั้งหมด</option>
-            {[...floodList].sort(compareFloodReferences).map((f) => (
-              <option key={f.id} value={f.id}>
-                {floodReferenceLabel(f)} {f.is_active ? "(กำลังเกิดเหตุ)" : "(ปกติแล้ว)"}
-              </option>
-            ))}
-          </SearchableSelect>
           {isMapRegistryNarrowed && (
             <button
               type="button"

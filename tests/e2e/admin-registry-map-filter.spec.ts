@@ -65,6 +65,46 @@ test("admin detour search and dropdowns show only matched detours and their dire
   await expectRoutes(page, isMobile, allFloods, ["D-2065", "D-2016"]);
 });
 
+test("detour dropdowns fit the frame and flood labels omit parenthetical text", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  await open(page, {
+    ...testData,
+    floodRoutes: [
+      { ...floods[0], section_name: "ดอนยาง - บ้านดี (จุดที่ 2) สายทางตัวอย่างที่มีชื่อยาว" },
+      ...floods.slice(1),
+    ],
+  });
+  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).click();
+  const flood = page.getByRole("combobox", { name: "กรองตามจุดน้ำท่วม", exact: true });
+  const frame = page.locator("[data-picker-frame]").filter({ has: flood });
+  await expect(frame.getByRole("combobox").nth(0)).toHaveAccessibleName("กรองตามจุดน้ำท่วม");
+  await expect(frame.getByRole("combobox").nth(1)).toHaveAccessibleName("กรองตามสถานะทางเลี่ยง");
+
+  for (const name of ["กรองตามจุดน้ำท่วม", "กรองตามสถานะทางเลี่ยง", "ขอบเขตส่งออกทางเลี่ยง", "รูปแบบส่งออกทางเลี่ยง"]) {
+    const field = frame.getByRole("combobox", { name, exact: true });
+    await field.click();
+    const menu = frame.getByRole("listbox", { name: `ตัวเลือก: ${name}`, exact: true });
+    await expect(menu).toBeVisible();
+    const [panel, bounds, input] = await Promise.all([menu.boundingBox(), frame.boundingBox(), field.boundingBox()]);
+    expect(panel).not.toBeNull();
+    expect(bounds).not.toBeNull();
+    expect(panel!.x).toBeGreaterThanOrEqual(Math.max(0, bounds!.x) - 1);
+    expect(panel!.x + panel!.width).toBeLessThanOrEqual(Math.min(page.viewportSize()!.width, bounds!.x + bounds!.width) + 1);
+    expect(await menu.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    if (name === "กรองตามจุดน้ำท่วม") {
+      if (isMobile) expect(panel!.width).toBeGreaterThan(input!.width + 20);
+      await expect(menu.getByRole("option", { name: "ทล.42 - ดอนยาง - บ้านดี สายทางตัวอย่างที่มีชื่อยาว ระหว่าง กม.5+000 ถึง กม.6+000", exact: true })).toBeVisible();
+      await expect(menu.getByRole("option", { name: /กำลังเกิดเหตุ|ปกติแล้ว|จุดที่ 2/ })).toHaveCount(0);
+      await field.fill("ทล.๔๒ กม.5+000");
+      await expect(menu.getByRole("option")).toHaveCount(1);
+      await field.press("Enter");
+      await expect(flood).toHaveValue(/ดอนยาง/);
+    } else {
+      await field.press("Escape");
+    }
+  }
+});
+
 test("admin flood search and dropdowns show only matched floods and their directly linked detours", async ({ page, isMobile }) => {
   await open(page);
   await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
