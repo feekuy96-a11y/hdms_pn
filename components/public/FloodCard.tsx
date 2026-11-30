@@ -48,7 +48,7 @@ export function FloodCard({
   const waterDisplay = !meta.waterLevelKnown ? "รอตรวจสอบ" : `${flood.water_level_cm} ซม.`;
   const reportTimestamp = flood.updated_at || meta.updatedAt;
   const freshness = resolveReportFreshness(reportTimestamp);
-  const relativeUpdated = formatRelativeUpdateTime(reportTimestamp).replace(/^อัปเดต/u, "รายงาน");
+  const relativeUpdated = formatRelativeUpdateTime(reportTimestamp).replace(/^อัปเดต/u, "รายงานอัปเดต");
   const needsVerification = freshness === "stale" || freshness === "unknown";
   const reportTimeLabel = freshness === "unknown" ? "ยังไม่ทราบเวลารายงาน" : relativeUpdated;
 
