@@ -11,6 +11,7 @@ import type { StatusColor } from "@/lib/traffic-presentation";
 import { SituationSummary } from "@/components/public/SituationSummary";
 import { PUBLIC_READ_MESSAGES, type PublicReadState } from "./public-read-state";
 import glass from "./CitizenMobileGlass.module.css";
+import { PublicListFilterSummary } from "./PublicListFilterSummary";
 import { FloodCard } from "@/components/public/FloodCard";
 
 export interface MobileCitizenDrawerProps {
@@ -209,70 +210,72 @@ export function MobileCitizenDrawer({
                   </button>
                 </div>
               </div>
-              {hasCounts && mobileDrawerStage !== "peek" && (
-                <section className="mt-2 space-y-1.5" aria-labelledby="citizen-mobile-passability">
-                  <h3 id="citizen-mobile-passability" className="text-xs font-semibold text-slate-300">สถานะการผ่านทางจากรายงานน้ำท่วม</h3>
-                  <SituationSummary counts={situationCounts} activeFilter={selectedStatusFilter} onFilter={handleStatusFilter} />
-                </section>
-              )}
-              {(selectedStatusFilter !== "ALL" || mapStatusFilterLabel) && (
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-950/35 px-2.5 py-1.5 text-xs">
-                  <span className="text-amber-100">{mapStatusFilterLabel ? "กำลังกรอง: " + mapStatusFilterLabel : "กำลังกรองตามสถานะที่เลือก"}</span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedStatusFilter("ALL")}
-                    className="min-h-8 rounded-md px-2 font-semibold text-amber-300 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-                  >
-                    แสดงทุกสถานะ
-                  </button>
-                </div>
-              )}
-              <div className="citizen-section-tabs mt-3 grid grid-cols-2 gap-1 rounded-xl border border-surface bg-slate-900/90 p-1 text-xs font-heading font-bold" role="group" aria-label="ประเภทข้อมูล">
-                {([
-                  { id: "FLOOD", label: "น้ำท่วม", count: filteredFloods.length, Icon: Waves },
-                  { id: "DETOUR", label: "ทางเลี่ยง", count: filteredDetours.length, Icon: Route },
-                ] as const).map(({ id, label, count, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={sidebarTab === id}
-                    onClick={() => { setSidebarTab(id); setMobileDrawerStage((stage) => stage === "peek" ? "list" : stage); }}
-                    className={`min-h-11 rounded-lg px-1 py-1.5 transition flex items-center justify-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${sidebarTab === id ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`}
-                  >
-                    <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                    <span>{label}{hasCounts && <> <span className="tabular-nums">({count})</span></>}</span>
-                  </button>
-                ))}
-              </div>
-              {mobileDrawerStage !== "peek" && (
-                <div className="mt-3 space-y-2">
-                  <div className="relative">
-                    <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(event) => setSearchQuery(event.target.value)}
-                      placeholder="ค้นหาสายทางหรือชื่อพื้นที่..."
-                      aria-label="ค้นหาหมายเลขทางหลวงหรือพื้นที่"
-                      className="min-h-11 w-full rounded-xl border border-surface bg-slate-900 pl-10 pr-3 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="citizen-highway-filter" className="shrink-0 text-xs font-semibold text-slate-300">สายทาง</label>
-                    <SearchableSelect searchLabel="สายทาง" rootClassName="flex-1"
-                      id="citizen-highway-filter"
-                      value={selectedRouteFilter}
-                      onChange={(event) => setSelectedRouteFilter(event.target.value)}
-                      className="min-h-11 rounded-lg border border-surface bg-slate-900 px-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+              <div role="group" aria-label="ตัวกรองรายการหน้าประชาชน">
+                {hasCounts && mobileDrawerStage !== "peek" && (
+                  <section className="mt-2 space-y-1.5" aria-labelledby="citizen-mobile-passability">
+                    <h3 id="citizen-mobile-passability" className="text-xs font-semibold text-slate-300">สถานะการผ่านทางจากรายงานน้ำท่วม</h3>
+                    <SituationSummary counts={situationCounts} activeFilter={selectedStatusFilter} onFilter={handleStatusFilter} />
+                  </section>
+                )}
+                {(selectedStatusFilter !== "ALL" || mapStatusFilterLabel) && (
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-950/35 px-2.5 py-1.5 text-xs">
+                    <span className="text-amber-100">{mapStatusFilterLabel ? "กำลังกรอง: " + mapStatusFilterLabel : "กำลังกรองตามสถานะที่เลือก"}</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedStatusFilter("ALL")}
+                      className="min-h-8 rounded-md px-2 font-semibold text-amber-300 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
                     >
-                      {routeChips.map((chip) => <option key={chip.id} value={chip.id}>{chip.label}</option>)}
-                    </SearchableSelect>
-                    {(searchQuery || selectedRouteFilter !== "ALL") && ((sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) > 0) && (
-                      <button type="button" onClick={() => { setSearchQuery(""); setSelectedRouteFilter("ALL"); }} className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">ล้างตัวกรอง</button>
-                    )}
+                      แสดงทุกสถานะ
+                    </button>
                   </div>
+                )}
+                <div className="citizen-section-tabs mt-3 grid grid-cols-2 gap-1 rounded-xl border border-surface bg-slate-900/90 p-1 text-xs font-heading font-bold" role="group" aria-label="ประเภทข้อมูล">
+                  {([
+                    { id: "FLOOD", label: "น้ำท่วม", count: filteredFloods.length, Icon: Waves },
+                    { id: "DETOUR", label: "ทางเลี่ยง", count: filteredDetours.length, Icon: Route },
+                  ] as const).map(({ id, label, count, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={sidebarTab === id}
+                      onClick={() => { setSidebarTab(id); setMobileDrawerStage((stage) => stage === "peek" ? "list" : stage); }}
+                      className={`min-h-11 rounded-lg px-1 py-1.5 transition flex items-center justify-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${sidebarTab === id ? "bg-amber-500 text-slate-950" : "text-slate-300 hover:bg-slate-800"}`}
+                    >
+                      <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                      <span>{label}{hasCounts && <> <span className="tabular-nums">({count})</span></>}</span>
+                    </button>
+                  ))}
                 </div>
-              )}
+                {mobileDrawerStage !== "peek" && (
+                  <div className="mt-3 space-y-2">
+                    <div className="relative">
+                      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(event) => setSearchQuery(event.target.value)}
+                        placeholder="ค้นหาสายทางหรือชื่อพื้นที่..."
+                        aria-label="ค้นหาหมายเลขทางหลวงหรือพื้นที่"
+                        className="min-h-11 w-full rounded-xl border border-surface bg-slate-900 pl-10 pr-3 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="citizen-highway-filter" className="shrink-0 text-xs font-semibold text-slate-300">สายทาง</label>
+                      <SearchableSelect searchLabel="สายทาง" rootClassName="flex-1"
+                        id="citizen-highway-filter"
+                        value={selectedRouteFilter}
+                        onChange={(event) => setSelectedRouteFilter(event.target.value)}
+                        className="min-h-11 rounded-lg border border-surface bg-slate-900 px-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+                      >
+                        {routeChips.map((chip) => <option key={chip.id} value={chip.id}>{chip.label}</option>)}
+                      </SearchableSelect>
+                    </div>
+                    <PublicListFilterSummary count={hasCounts ? (sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) : null}
+                      hasFilters={Boolean(searchQuery) || selectedRouteFilter !== "ALL" || selectedStatusFilter !== "ALL" || Boolean(mapStatusFilterLabel)}
+                      onClear={() => { setSearchQuery(""); setSelectedRouteFilter("ALL"); setSelectedStatusFilter("ALL"); }} />
+                  </div>
+                )}
+              </div>
             </div>
             {mobileDrawerStage !== "peek" && (
               <div className="space-y-2.5 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
@@ -280,9 +283,6 @@ export function MobileCitizenDrawer({
                 {fetchedAtLabel && <p className="text-xs text-slate-300">
                   ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น.
                   {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุด {latestReportLabel} น.</>}
-                </p>}
-                {hasCounts && <p className="text-xs text-slate-300" role="status">
-                  พบ {sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length} รายการ
                 </p>}
                 {sidebarTab === "FLOOD" && (
                   <section aria-label="รายการน้ำท่วม" className="space-y-2">
@@ -303,7 +303,6 @@ export function MobileCitizenDrawer({
                   <div className="rounded-xl border border-slate-700 p-4 text-sm text-slate-300">
                     <p>{sidebarTab === "DETOUR" ? "ไม่พบเส้นทางเลี่ยงที่ตรงกับคำค้นหา" : totalFloodCount === 0 ? publicDisplayCopy.emptyFloodReports : "ไม่พบจุดที่ตรงกับตัวกรอง"}</p>
                     {sidebarTab === "FLOOD" && totalFloodCount === 0 && <p className="mt-1 text-xs">ข้อมูลนี้ไม่ยืนยันว่าทุกเส้นทางปลอดภัย</p>}
-                    {(searchQuery || selectedRouteFilter !== "ALL") && <button type="button" className="mt-2 min-h-11 font-bold text-amber-300" onClick={() => { setSearchQuery(""); setSelectedRouteFilter("ALL"); }}>ล้างตัวกรอง</button>}
                   </div>
                 )}
                 {(readState === "stale" || readState === "unavailable") && <button type="button" onClick={() => void refetch()} className="min-h-11 w-full rounded-lg border border-amber-500/50 p-2 text-sm text-amber-300">โหลดข้อมูลล่าสุดไม่สำเร็จ · ลองใหม่</button>}

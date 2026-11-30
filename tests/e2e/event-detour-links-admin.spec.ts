@@ -780,7 +780,7 @@ test("Admin registries surface location and update time while keeping filters an
   const searchIncidents = incidents.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" });
   await searchIncidents.fill("ไม่มีเหตุการณ์นี้");
   await expect(event).toHaveCount(0);
-  await incidents.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await incidents.getByRole("button", { name: "ล้างทั้งหมด" }).click();
   await expect(event).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("incident-registry.png"), animations: "disabled" });
 
@@ -794,7 +794,7 @@ test("Admin registries surface location and update time while keeping filters an
   const searchDetours = detours.getByRole("textbox", { name: "ค้นหาเส้นทางเลี่ยง" });
   await searchDetours.fill("ไม่มีเส้นทางเลี่ยงนี้");
   await expect(detours.locator("time").filter({ visible: true })).toHaveCount(0);
-  await detours.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await detours.getByRole("button", { name: "ล้างทั้งหมด" }).click();
   await expect(detours.locator("time").filter({ visible: true }).first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("detour-registry.png"), animations: "disabled" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -884,7 +884,7 @@ test("incident subdivision filter combines verified office, road and traffic sta
   await expect(rows).toHaveCount(1);
   await traffic.selectOption("WARNING");
   await expect(rows).toHaveCount(0);
-  await page.getByRole("button", { name: "ล้างตัวกรอง" }).click();
+  await page.getByRole("button", { name: "ล้างทั้งหมด" }).click();
   await expect(area).toHaveValue("ALL");
   await expect(road).toHaveValue("ALL");
   await expect(traffic).toHaveValue("ALL");

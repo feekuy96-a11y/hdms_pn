@@ -620,7 +620,7 @@ test("citizen situation summary status filter, route chips, clear button, and em
   // 5. Select CLOSED while on 418 -> 0 matches -> empty state with clear button
   await redFilterBtn.click();
   await expect(floodCards).toHaveCount(0);
-  await expect(sidebar.getByText(/กรุณาลองเปลี่ยนคำค้นหา หรือกดปุ่มด้านล่างเพื่อล้างตัวกรอง/)).toBeVisible();
+  await expect(sidebar.getByText(/ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองจากแผงด้านบน/)).toBeVisible();
   const emptyResetBtn = sidebar.getByRole("button", { name: "ล้างตัวกรอง" });
   await expect(emptyResetBtn).toBeVisible();
   await emptyResetBtn.click();
