@@ -192,14 +192,9 @@ export function SearchableSelect({
             }
           }}
         />
-        <button type="button" tabIndex={-1} aria-hidden="true" className={styles.chevron} disabled={props.disabled}
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => {
-            input.current?.focus();
-            setDraft(open ? null : { text: "", index: -1 });
-          }}>
-          <ChevronDown size={16} aria-hidden="true" />
-        </button>
+        <span aria-hidden="true" className={styles.chevron}>
+          <ChevronDown size={16} />
+        </span>
       </span>
       {open && <div id={listId} ref={list} className={styles.list} role="listbox"
         aria-label={listName ? `ตัวเลือก: ${listName}` : "ตัวเลือก"} popover="manual"

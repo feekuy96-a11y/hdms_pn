@@ -15,7 +15,7 @@
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 2.5rem;
-  padding-inline: .625rem 2.75rem;
+  padding-inline: .625rem 1.75rem;
   border: 1px solid var(--hdms-control-edge);
   border-radius: .5rem;
   background: var(--bg-input);
@@ -33,14 +33,10 @@
   inset-inline-end: 0;
   display: grid;
   place-items: center;
-  inline-size: 2.75rem;
-  border: 0;
-  border-radius: .5rem;
-  background: transparent;
+  inline-size: 1.625rem;
+  pointer-events: none;
   color: var(--text-secondary);
 }
-.chevron:not(:disabled) { cursor: pointer; }
-.chevron:not(:disabled):hover { color: var(--text-primary); }
 .list {
   position: absolute;
   z-index: 20;
