@@ -93,7 +93,8 @@ test("mobile shortcuts fit with 44px hit regions and desktop keeps the existing 
   }
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(nav).toBeHidden();
-  await expect(page.getByPlaceholder(/ค้นหาสายทาง.*ทล[.]43/)).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "ค้นหาหมายเลขทางหลวงหรือพื้นที่" }))
+    .toHaveAttribute("placeholder", /กม[.]/);
   const header = page.getByRole("banner");
   const contact = header.getByRole("button", { name: "ติดต่อ", exact: true });
   await expect(contact).toBeVisible();
