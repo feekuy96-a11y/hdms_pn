@@ -736,17 +736,23 @@ export function getPublicDetourEndpointLabel(
   detour: DetourRoute,
   point: "START" | "END",
   direction: DetourDirection,
+  publicMode = true,
 ) {
   const reverse = direction === "REVERSE";
   const confirmed = isRecordedDetourDirection(detour.direction_mode) && isDetourDirectionAllowed(detour.direction_mode, direction);
   const letter = point === "START" ? "A" : "B";
   const begins = (point === "START") !== reverse;
-  const savedIdentity = point === "START" ? "จุดเริ่มต้น" : "จุดสิ้นสุด";
-  const travelRole = begins ? "ต้นทาง" : "ปลายทาง";
-  const travelDirection = reverse ? "ขากลับ B → A" : "ขาไป A → B";
+  if (!publicMode) {
+    const savedIdentity = point === "START" ? "จุดเริ่มต้น" : "จุดสิ้นสุด";
+    const role = begins ? "ต้นทาง" : "ปลายทาง";
+    const leg = reverse ? "ขากลับ B → A" : "ขาไป A → B";
+    return { title: `${letter} · ${savedIdentity}`, trip: confirmed ? `${role}ของ${leg}` : "ยังไม่ยืนยันทิศทาง" };
+  }
+  const travelRole = begins ? "จุดเริ่มต้น" : "จุดสิ้นสุด";
+  const travelDirection = reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)";
   return {
-    title: `${letter} · ${savedIdentity}`,
-    trip: confirmed ? `${travelRole}ของ${travelDirection}` : "ยังไม่ยืนยันทิศทาง",
+    title: `จุด ${letter}`,
+    trip: confirmed ? `${travelRole}${travelDirection}` : "ยังไม่ยืนยันทิศทาง",
   };
 }
 
@@ -823,7 +829,7 @@ export function buildMapDetourEndpointPopup(
   const photoUrl = normalizeMediaUrl(photo?.url);
   const safePhotoUrl = /^(?:https?:\/\/|data:image\/(?:png|jpe?g|webp|gif);base64,)/i.test(photoUrl) ? escapeHtml(photoUrl) : "";
   const { area, caption, coordinate } = getDetourEndpointTextDetails(photo, pin);
-  const { title, trip } = getPublicDetourEndpointLabel(detour, point, direction);
+  const { title, trip } = getPublicDetourEndpointLabel(detour, point, direction, publicMode);
   const letter = point === "START" ? "A" : "B";
   const nav = publicMode ? resolveDetourGoogleMapsNavigation(detour, direction, floodRoutes) : null;
   const endpointNav = coordinate ? `https://www.google.com/maps/dir/?api=1&destination=${pin.lat.toFixed(6)},${pin.lon.toFixed(6)}&travelmode=driving` : "";
@@ -844,7 +850,7 @@ export function buildMapDetourEndpointPopup(
       <div class="hdms-endpoint-body" data-endpoint-scroll tabindex="0" role="region" aria-label="รายละเอียดจุดและคำแนะนำทางเลี่ยง">
         ${safePhotoUrl ? `
           <button type="button" data-endpoint-photo ${photoControl} aria-haspopup="dialog" aria-label="เปิดภาพขนาดเต็ม ${escapeHtml(title)}" class="hdms-endpoint-photo">
-            <img src="${safePhotoUrl}" alt="ภาพจุด ${escapeHtml(title)}" class="citizen-detour-photo-image">
+            <img src="${safePhotoUrl}" alt="ภาพ${publicMode ? "" : "จุด "}${escapeHtml(title)}" class="citizen-detour-photo-image">
             <span class="hdms-endpoint-zoom" aria-hidden="true">${endpointIcon("expand")} ขยายภาพ</span>
             <span data-photo-error hidden>โหลดภาพตัวอย่างไม่สำเร็จ · แตะเพื่อลองเปิดภาพ</span>
           </button>` : ""}

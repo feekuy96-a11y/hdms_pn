@@ -12,7 +12,7 @@ import { resetAreaLookup, resolveArea } from "../../lib/area-lookup";
 import { fetchOsrmWithFailover, resetOsrmClient } from "../../lib/osrm-client";
 import { sampleWaypointsForGoogleMaps } from "../../lib/detour-navigation";
 import { formatGeneratedDetourStep, getDetourTimelinePresentation, stepRepeatsRouteTotal } from "../../lib/detour-presentation";
-import { buildMapDetourEndpointPopup } from "../../components/map/longdo-map-popups";
+import { buildMapDetourEndpointPopup, getPublicDetourEndpointLabel } from "../../components/map/longdo-map-popups";
 import { resolveDetourPhotoPointCoords } from "../../components/map/longdo-layer-builders";
 import type { SystemDataPayload } from "../../db/default-data";
 
@@ -281,7 +281,7 @@ test.describe("Public detour endpoints on mobile", () => {
       await page.locator(`.hdms-focus-endpoint.doh-detour-photo-${point}`).press("Enter");
       const popup = page.locator(".hdms-endpoint-card");
       await expect(popup.locator(".hdms-endpoint-detail")).toHaveCount(3);
-      await expect(popup.locator(".hdms-endpoint-header")).toContainText(portal === "admin" ? "B · จุดสิ้นสุด" : "A · จุดเริ่มต้น");
+      await expect(popup.locator(".hdms-endpoint-header")).toContainText(portal === "admin" ? "B · จุดสิ้นสุด" : "จุด A");
       const contrast = await popup.locator(".hdms-endpoint-pin svg").evaluate(svg => {
         const pin = svg.querySelector("path")!;
         const letter = svg.querySelector("text")!;
@@ -353,9 +353,23 @@ test.describe("Public detour endpoints on mobile", () => {
     });
   }
 
+  test("public endpoint wording stays neutral when requested travel direction is unavailable", () => {
+    const route = payload.detourRoutes[0];
+    const forward = { ...route, direction_mode: "FORWARD_ONLY" } as const;
+    const reverse = { ...route, direction_mode: "REVERSE_ONLY" } as const;
+    expect(getPublicDetourEndpointLabel(forward, "END", "FORWARD"))
+      .toEqual({ title: "จุด B", trip: "จุดสิ้นสุดขาไป (A → B)" });
+    expect(getPublicDetourEndpointLabel(reverse, "END", "REVERSE"))
+      .toEqual({ title: "จุด B", trip: "จุดเริ่มต้นขากลับ (B → A)" });
+    expect(getPublicDetourEndpointLabel(forward, "END", "REVERSE"))
+      .toEqual({ title: "จุด B", trip: "ยังไม่ยืนยันทิศทาง" });
+    expect(getPublicDetourEndpointLabel({ ...route, direction_mode: undefined }, "START", "FORWARD"))
+      .toEqual({ title: "จุด A", trip: "ยังไม่ยืนยันทิศทาง" });
+  });
+
   for (const scenario of [
-    { trip: "ขาไป A → B", focus: "ขาไป (A → B)", a: "ต้นทาง", b: "ปลายทาง" },
-    { trip: "ขากลับ B → A", focus: "ขากลับ (B → A)", a: "ปลายทาง", b: "ต้นทาง" },
+    { trip: "ขาไป A → B", focus: "ขาไป (A → B)", a: "จุดเริ่มต้น", b: "จุดสิ้นสุด" },
+    { trip: "ขากลับ B → A", focus: "ขากลับ (B → A)", a: "จุดสิ้นสุด", b: "จุดเริ่มต้น" },
   ]) {
     test(`endpoint popup and marker names agree with ${scenario.trip} at 390×844`, async ({ page, isMobile }) => {
       test.skip(!isMobile, "Runs in the mobile browser project.");
@@ -378,10 +392,10 @@ test.describe("Public detour endpoints on mobile", () => {
         await expect.soft(marker, `marker ${letter} should name the point and its travel role`)
           .toHaveAccessibleName(new RegExp(`(?=.*\\b${letter}\\b)(?=.*${role})`), { timeout: 1000 });
         await marker.press("Enter");
-        const savedIdentity = letter === "A" ? "A · จุดเริ่มต้น" : "B · จุดสิ้นสุด";
+        const savedIdentity = `จุด ${letter}`;
         const popup = page.getByRole("region", { name: savedIdentity, exact: true });
         await expect(popup.getByRole("heading", { name: savedIdentity, exact: true })).toBeVisible();
-        await expect(popup.locator(".citizen-endpoint-trip-direction")).toHaveText(`${role}ของ${scenario.trip}`);
+        await expect(popup.locator(".citizen-endpoint-trip-direction")).toHaveText(`${role}${scenario.focus}`);
         await expect(popup.locator("[data-endpoint-coordinate]")).toHaveText(letter === "A" ? "พิกัด: 6.781210, 101.131210" : "พิกัด: 6.811320, 101.171320");
         await expect(popup.locator("[data-endpoint-locality]")).toHaveText(letter === "A" ? "ต.บานา อ.เมืองปัตตานี จ.ปัตตานี" : "ต.ตาเซะ อ.เมืองยะลา จ.ยะลา");
         await expect(popup.locator(".citizen-endpoint-caption")).toContainText(letter === "A" ? "หน้าโรงเรียน" : "แยกตลาด");
