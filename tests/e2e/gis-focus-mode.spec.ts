@@ -1631,7 +1631,7 @@ for (const endpoint of ["start", "end"]) {
     });
     expect(start).not.toBeNull();
     const { x, y } = start!;
-    const panY = () => map.locator(".leaflet-map-pane").evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42);
+    const panY = () => map.locator(":scope > .leaflet-map-pane").evaluate(el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42);
     const original = await panY();
     const step = Math.min(26, (y - 70) / 14);
     const touch = isMobile ? await context.newCDPSession(page) : null;
@@ -1747,7 +1747,7 @@ for (const kind of ["flood", "detour"] as const) {
       });
       expect(start).not.toBeNull();
       const { x, y } = start!;
-      const camera = () => map.locator(".leaflet-map-pane").evaluate(el => {
+      const camera = () => map.locator(":scope > .leaflet-map-pane").evaluate(el => {
         const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
         return [m.m41, m.m42];
       });

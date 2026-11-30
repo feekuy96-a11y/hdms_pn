@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { DetourRouteMiniMap } from "@/components/map/DetourRouteMiniMap";
 import { DetourEndpointDetailsCard } from "./DetourEndpointDetailsCard";
 import {
   ArrowLeftRight,
@@ -219,6 +220,8 @@ export function DetourDossierModal({
             )}
             <DetourEndpointDetailsCard detour={viewingDetourModal} direction={modalDetourDirection} />
           </section>
+
+          <DetourRouteMiniMap detour={viewingDetourModal} direction={modalDetourDirection} />
 
           {/* 4. Timeline (คำแนะนำเส้นทาง) + 5. Metrics + 6. Condition */}
           {(() => {

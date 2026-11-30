@@ -157,11 +157,13 @@ export function resolveRecordedFloodImpact(
 ): string | null {
   const generated = formatFloodImpactParts(meta);
   const direct = String(flood.affected_lanes ?? "").trim();
-  if ((meta.frontageShoulderSides?.length || Array.isArray((flood.direction_meta as { affectedParts?: unknown } | null | undefined)?.affectedParts)) && generated) {
-    return `น้ำท่วมบริเวณ${generated}`;
-  }
-  if (direct && direct !== "-") return direct;
-  return generated ? `น้ำท่วมบริเวณ${generated}` : null;
+  const useStructuredImpact = meta.frontageShoulderSides?.length ||
+    Array.isArray((flood.direction_meta as { affectedParts?: unknown } | null | undefined)?.affectedParts);
+  const display = useStructuredImpact && generated
+    ? `น้ำท่วมบริเวณ${generated}`
+    : direct && direct !== "-" ? direct : generated ? `น้ำท่วมบริเวณ${generated}` : null;
+  // Display only: keep stored labels and other road-impact wording intact.
+  return display?.replace(/^(?:น้ำท่วม\s*บริเวณ\s*)?ทุกช่องจราจร(?=\s*(?:,|$))/u, "น้ำท่วมทุกช่องจราจร") ?? null;
 }
 
 export type DetailedTrafficStatus =

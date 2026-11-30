@@ -19,7 +19,7 @@ import {
   buildDetourFallbackPinSpec,
   buildDetourPopupHtml,
   hasSeparateDetourLines,
-  buildFloodPopupHtml,
+  bindFloodMapPopup,
   dashArrayFor,
   getPublicDetourEndpointLabel,
   isFloodLineVisibleOnCurrentMap,
@@ -617,7 +617,7 @@ export function useLongdoRouteLayers({
           casing,
           baseBorderWidth: Number(floodStyle?.borderWidth) || 0,
         };
-        bindSharedMapPopup(L, map, polyline, "flood", publicMode, () => buildFloodPopupHtml(flood, countDetoursForFlood(flood), publicMode));
+        bindFloodMapPopup(L, map, polyline, flood, countDetoursForFlood(flood), publicMode);
         polyline.on("click", (e: any) => {
           L.DomEvent.stopPropagation(e);
           activationRef.current?.({ type: "FLOOD", id: flood.id });
@@ -662,7 +662,7 @@ export function useLongdoRouteLayers({
         marker.getElement()?.setAttribute("aria-label", clusterAriaLabel);
         fitFloodPinLabel(map, marker);
         floodMarkerRefs.current.push({ marker, item, ariaLabel: clusterAriaLabel, color: pinColor });
-        bindSharedMapPopup(L, map, marker, "flood", publicMode, () => buildFloodPopupHtml(primarySeg, countDetoursForFlood(primarySeg), publicMode));
+        bindFloodMapPopup(L, map, marker, primarySeg, countDetoursForFlood(primarySeg), publicMode);
         marker.on("click", (e: any) => {
           L.DomEvent.stopPropagation(e);
           activationRef.current?.({ type: "FLOOD", id: primarySeg.id });
@@ -701,7 +701,7 @@ export function useLongdoRouteLayers({
             color: pinColor,
           });
 
-          bindSharedMapPopup(L, map, marker, "flood", publicMode, () => buildFloodPopupHtml(item.flood, countDetoursForFlood(item.flood), publicMode));
+          bindFloodMapPopup(L, map, marker, item.flood, countDetoursForFlood(item.flood), publicMode);
           marker.on("click", (e: any) => {
             L.DomEvent.stopPropagation(e);
             activationRef.current?.({ type: "FLOOD", id: item.flood.id });
