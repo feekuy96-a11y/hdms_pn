@@ -301,6 +301,9 @@ test("map management exposes all approved traffic choices without color labels",
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Desktop sidebar navigation is covered here; mobile smoke is separate");
   await page.goto(`${base}/admin/`);
   await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  const traffic = page.getByRole("combobox", { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true });
+  await traffic.click();
+  const options = page.getByRole("listbox", { name: "ตัวเลือก: สถานะจราจร", exact: true });
   for (const label of [
     "ผ่านได้ปกติ",
     "รถทุกชนิดผ่านได้แต่ไม่สะดวก",
@@ -308,8 +311,9 @@ test("map management exposes all approved traffic choices without color labels",
     "รถเล็กผ่านไม่ได้",
     "ผ่านไม่ได้",
   ]) {
-    await expect(page.getByRole("option", { name: label, exact: true })).toHaveCount(1);
+    await expect(options.getByRole("option", { name: label, exact: true })).toHaveCount(1);
   }
+  await traffic.press("Escape");
   await expect(page.getByRole("button", { name: "เส้นน้ำท่วม", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "ทางเลี่ยง", exact: true })).toBeVisible();
 });
@@ -679,8 +683,10 @@ test("incident registry hides event codes, verifies complete saves, uses map flo
   // 6. Quick update updates directionMeta.trafficStatusDetail and verifies status without รอตรวจสอบสถานะ option
   await completeCard.getByRole("button", { name: /อัปเดตด่วน/ }).click();
   const quickDialog = page.getByRole("dialog", { name: "อัปเดตระดับน้ำ" });
-  await expect(quickDialog.getByRole("option", { name: "รอตรวจสอบสถานะ" })).toHaveCount(0);
-  await quickDialog.locator("select").selectOption("PASSABLE");
+  await quickDialog.getByRole("combobox", { name: /สถานะการจราจร.*เจ้าหน้าที่ยืนยัน/ }).click();
+  const confirmedChoices = quickDialog.getByRole("listbox");
+  await expect(confirmedChoices.getByRole("option", { name: "รอตรวจสอบสถานะ" })).toHaveCount(0);
+  await confirmedChoices.getByRole("option", { name: "ผ่านได้ปกติ", exact: true }).click();
   await quickDialog.getByRole("button", { name: "บันทึกการอัปเดต" }).click();
   await page.keyboard.press("Escape");
   expect(savedPayloads[0]?.directionMeta?.trafficStatusDetail).toBe("PASSABLE");
