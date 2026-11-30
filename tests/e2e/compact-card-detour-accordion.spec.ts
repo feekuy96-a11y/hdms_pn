@@ -434,9 +434,28 @@ test("map flood pin opens summary popup without stacking, per-route detour direc
   const dialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
   await expect(dialog).toBeVisible();
   await expect(dialog).not.toContainText("อีกฝั่งจราจร");
-  await expect(dialog.getByRole("group", { name: "ระดับน้ำและส่วนถนนที่ได้รับผลกระทบ" })
-    .getByText("น้ำท่วมบริเวณช่องจราจรขวา", { exact: true })).toBeVisible();
-  await expect(dialog.getByLabel(/แผนที่แสดงตำแหน่งเหตุการณ์ ทล\.42/)).toBeVisible();
+  const floodFacts = dialog.getByRole("group", { name: "ระดับน้ำและส่วนถนนที่ได้รับผลกระทบ" });
+  await expect(floodFacts.getByText("ระดับน้ำปัจจุบัน", { exact: true })).toBeVisible();
+  await expect(floodFacts.locator(".citizen-water-value")).toBeVisible();
+  await expect(floodFacts.getByText(/แนวโน้ม/)).toHaveCount(0);
+  await expect(floodFacts.getByText("น้ำท่วมบริเวณช่องจราจรขวา", { exact: true })).toBeVisible();
+  const floodMap = dialog.getByLabel(/แผนที่แสดงตำแหน่งเหตุการณ์ ทล\.42/);
+  const mapFrame = dialog.locator("[data-flood-dossier-map-frame]");
+  const mapPanel = dialog.getByRole("group", { name: "ตำแหน่งเหตุการณ์บนแผนที่" });
+  const assertMapFillsFrame = async () => {
+    await expect(floodMap.locator(".doh-flood-minimap-pin > div > div")).toBeVisible();
+    await expect.poll(async () => {
+      const [map, frame, panel, button] = await Promise.all([
+        floodMap.boundingBox(), mapFrame.boundingBox(), mapPanel.boundingBox(),
+        mapPanel.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true }).boundingBox(),
+      ]);
+      if (!map || !frame || !panel || !button) return false;
+      return frame.height >= 128 && Math.abs(map.height - frame.height) <= 1 &&
+        Math.abs(map.width - frame.width) <= 1 && panel.y + panel.height - button.y - button.height < 18;
+    }).toBe(true);
+  };
+  await assertMapFillsFrame();
+  const collapsedFrameHeight = (await mapFrame.boundingBox())!.height;
 
   // Toggle direction on Route 1 to B -> A; Route 2 must remain A -> B independently
   const r1Trigger = dialog.getByRole("button", { name: /ทางเลี่ยงที่ 1 – ทางเลี่ยงหลัก สาย 1/ });
@@ -448,6 +467,10 @@ test("map flood pin opens summary popup without stacking, per-route detour direc
   await expect(r1Panel.getByText("ภาพปากทางเข้าแยกบ้านดี ฝั่งจุด B (ขากลับ)")).toBeVisible();
   await expect(r1Panel.getByText("1.6 กม.")).toBeVisible();
   await expect(r1Panel.getByText("เวลาประมาณ 16 นาที")).toBeVisible();
+  await assertMapFillsFrame();
+  if ((page.viewportSize()?.width ?? 1280) >= 900) {
+    await expect.poll(async () => (await mapFrame.boundingBox())?.height || 0).toBeGreaterThan(collapsedFrameHeight);
+  }
 
   const r2Trigger = dialog.getByRole("button", { name: /ทางเลี่ยงที่ 2 – ทางเลี่ยงรอง สาย 2/ });
   await r2Trigger.click();

@@ -331,7 +331,11 @@ test("citizen mobile masthead preserves the full Thai brand and exposes hotline 
   await page.screenshot({ animations: "disabled", path: testInfo.outputPath("masthead-contacts-320.png") });
   await contacts.getByRole("button", { name: "ปิดหน้าติดต่อ" }).click();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(header.getByRole("link", { name: "โทรสายด่วน " + phone })).toBeVisible();
+  await expect(header.getByRole("link", { name: "โทรสายด่วน " + phone })).toHaveCount(0);
+  await header.getByRole("button", { name: "ติดต่อ", exact: true }).click();
+  await expect(contacts.getByRole("link", { name: "โทรสายด่วน " + phone })).toBeVisible();
+  await expect(contacts.getByRole("link", { name: "โทรสายด่วน " + phone })).toHaveAttribute("href", "tel:" + phone);
+  await contacts.getByRole("button", { name: "ปิดหน้าติดต่อ" }).click();
   await expect(header.locator(".citizen-themed-symbol")).toBeHidden();
 });
 

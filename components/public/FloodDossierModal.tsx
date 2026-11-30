@@ -297,19 +297,9 @@ export function FloodDossierModal({
             <div role="group" aria-label="ระดับน้ำและส่วนถนนที่ได้รับผลกระทบ" className="citizen-incident-facts rounded-2xl border border-slate-700/80 bg-[#0d1930] divide-y divide-slate-700/75 shadow-lg">
               {/* Water Level */}
               <div className="p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-heading font-bold text-slate-300">
-                    <Droplets aria-hidden="true" className="h-4 w-4 text-sky-300" />
-                    <span>ระดับน้ำปัจจุบัน</span>
-                  </span>
-                  <span className={`px-[0.667em] py-[0.167em] rounded-md text-[0.75rem]/[1.1rem] font-heading font-bold ${selectedFlood.trend === "RISING"
-                    ? "bg-rose-950/90 text-rose-300 border border-rose-700/80"
-                    : selectedFlood.trend === "FALLING"
-                      ? "bg-emerald-950/90 text-emerald-300 border border-emerald-700/80"
-                      : "bg-amber-950/80 text-amber-300 border border-amber-600/60"
-                    }`}>
-                    แนวโน้ม: {selectedFlood.trend === "RISING" ? "เพิ่มขึ้น" : selectedFlood.trend === "FALLING" ? "ลดลง" : selectedFlood.trend === "STEADY" ? "ทรงตัว" : "ไม่ระบุ"}
-                  </span>
+                <div className="inline-flex items-center gap-1.5 text-xs font-heading font-bold text-slate-300">
+                  <Droplets aria-hidden="true" className="h-4 w-4 text-sky-300" />
+                  <span>ระดับน้ำปัจจุบัน</span>
                 </div>
                 <div className="flex items-baseline gap-2">
                   <span className="citizen-water-value text-xl font-black tracking-tight">
@@ -354,14 +344,15 @@ export function FloodDossierModal({
             />
           </div>
             {/* Pinned Incident Location Mini-Map (Never follows detour direction toggles) */}
-            <div role="group" aria-label="ตำแหน่งเหตุการณ์บนแผนที่" className="citizen-incident-position rounded-2xl border border-slate-700/80 bg-[#0d1930] p-3.5 space-y-2.5 shadow-lg">
+            <div role="group" aria-label="ตำแหน่งเหตุการณ์บนแผนที่" className="citizen-incident-position flex min-w-0 flex-col gap-2.5 rounded-2xl border border-slate-700/80 bg-[#0d1930] p-3.5 shadow-lg">
               <div className="flex items-center gap-2 text-xs sm:text-sm font-heading font-bold text-white">
                 <MapPinned aria-hidden="true" className="h-4 w-4 text-sky-300 shrink-0" />
                 <span>ตำแหน่งบนแผนที่</span>
               </div>
-              {/* A definite slot contains Leaflet’s global 100%-height rule. */}
-              <div className="h-32">
-                <FloodEventMiniMap flood={selectedFlood} />
+              <div data-flood-dossier-map-frame className="relative min-h-[8rem] flex-1">
+                <div className="absolute inset-0">
+                  <FloodEventMiniMap flood={selectedFlood} />
+                </div>
               </div>
               <button
                 type="button"
@@ -375,7 +366,7 @@ export function FloodDossierModal({
                   }
                   setShowDossier(false);
                 }}
-                className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-600/80 bg-[#13203c] hover:bg-[#1a2b50] px-3 py-2 font-heading text-xs font-bold text-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
+                className="flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-600/80 bg-[#13203c] hover:bg-[#1a2b50] px-3 py-2 font-heading text-xs font-bold text-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
               >
                 <MapPin aria-hidden="true" className="h-4 w-4 text-sky-300" />
                 <span>ดูตำแหน่งบนแผนที่</span>

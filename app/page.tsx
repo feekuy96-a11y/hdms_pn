@@ -658,26 +658,17 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Right Actions: Hotline (Admin and manual refresh buttons removed for citizens) */}
+        {/* Right Actions: Theme and Contact */}
         <div className="flex items-center gap-1.5 shrink-0">
           {!testPreview && fetchedAtLabel && <span className="citizen-traffic-time hidden xl:inline">ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น.</span>}
-          <button type="button" data-citizen-contact-desktop className="citizen-theme-button hidden lg:inline-flex" onClick={openContacts}>
-            <Phone aria-hidden="true" className="size-4" />ติดต่อ
-          </button>
           <button type="button" className="citizen-theme-button citizen-theme-switch" onClick={toggleCitizenTheme}
             aria-label={citizenTheme === "light" ? "เปิดธีมมืด" : "เปิดธีมสว่าง"} aria-pressed={citizenTheme === "dark"}>
             <CitizenThemeSymbol day={citizenTheme === "dark"} />
             {citizenTheme === "light" ? <Moon aria-hidden="true" className="citizen-theme-legacy size-4" /> : <Sun aria-hidden="true" className="citizen-theme-legacy size-4" />}
           </button>
-          <a
-            href={`tel:${hotlinePhone}`}
-            aria-label={`โทรสายด่วน ${systemData.systemSettings?.phone || "1586"}`}
-            className="citizen-hotline min-h-11 flex items-center gap-1.5 bg-red-600 hover:bg-red-500 text-white font-heading font-bold text-sm px-3 sm:px-3.5 py-1.5 rounded-xl shadow-lg transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-          >
-            <Phone className="w-4 h-4" />
-            <span className="hidden sm:inline">สายด่วน</span>
-            <span className="font-mono">{systemData.systemSettings?.phone || "1586"}</span>
-          </a>
+          <button type="button" data-citizen-contact-desktop className="citizen-theme-button hidden lg:inline-flex" onClick={openContacts}>
+            <Phone aria-hidden="true" className="size-4" />ติดต่อ
+          </button>
         </div>
       </header>
 
