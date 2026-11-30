@@ -430,21 +430,23 @@ function buildDetourTimelineSummaryHtml(presentation: DetourTimelinePresentation
   const conditionClass = knownCondition
     ? "border-emerald-500/70 bg-emerald-950/80 text-emerald-200"
     : "border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)]";
+  const duration = presentation.estimatedDurationText.replace(/^เวลา(?=ประมาณ)/, "");
+  const isEstimate = duration.startsWith("ประมาณ ");
   return `
-      <div class="grid grid-cols-2 gap-2">
-        <div class="doh-detour-metric-card hdms-guide-card rounded-xl border p-2 flex flex-col justify-center">
+      <div class="doh-detour-metrics">
+        <div class="doh-detour-metric-card hdms-guide-card rounded-xl border">
           <div class="doh-detour-metric-label hdms-guide-copy flex items-center gap-1 text-[11px] font-medium leading-none mb-1">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><path d="M4 19h4"/><path d="M10 19h4"/><path d="M16 19h4"/><path d="M5 13 9 5h6l4 8"/></svg>
             <span>ระยะทางรวม</span>
           </div>
-          <strong class="doh-detour-metric-value hdms-guide-title font-heading font-bold text-xs sm:text-sm tabular-nums leading-tight">${presentation.totalDistanceKm > 0 ? `${escapeHtml(presentation.totalDistanceFormatted)} กม.` : "ไม่ระบุ"}</strong>
+          <strong class="doh-detour-metric-value hdms-guide-title font-heading font-bold tabular-nums">${presentation.totalDistanceKm > 0 ? `${escapeHtml(presentation.totalDistanceFormatted)} กม.` : "ไม่ระบุ"}</strong>
         </div>
-        <div class="doh-detour-metric-card hdms-guide-card rounded-xl border p-2 flex flex-col justify-center">
+        <div class="doh-detour-metric-card hdms-guide-card rounded-xl border">
           <div class="doh-detour-metric-label hdms-guide-copy flex items-center gap-1 text-[11px] font-medium leading-none mb-1">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <span>เวลาเดินทาง</span>
           </div>
-          <strong class="doh-detour-metric-value hdms-guide-title font-heading font-bold text-xs sm:text-sm tabular-nums leading-tight">${escapeHtml(presentation.estimatedDurationText)}</strong>
+          <strong class="doh-detour-metric-value hdms-guide-title font-heading font-bold tabular-nums"${isEstimate ? ' data-detour-estimate' : ''}>${escapeHtml(duration)}</strong>
         </div>
       </div>
       <div class="doh-detour-condition-row flex flex-wrap items-center justify-between gap-2 border-t border-surface pt-2 text-xs">

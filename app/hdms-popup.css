@@ -404,6 +404,23 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
   padding: clamp(.45rem, .35rem + .5vw, .75rem);
   gap: .5rem;
 }
+.doh-detour-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(.3rem, 2cqi, .5rem);
+}
+.doh-detour-metric-card {
+  display: flex;
+  min-inline-size: 0;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(.36rem, 2cqi, .5rem);
+}
+.doh-detour-metric-value {
+  font-size: clamp(.75rem, .61rem + .8cqi, .875rem);
+  line-height: 1.25;
+}
+.doh-detour-metric-value[data-detour-estimate] { white-space: nowrap; }
 .hdms-detour-density .doh-detour-step-list {
   display: grid;
   gap: clamp(.28rem, 1.6cqi, .55rem);
