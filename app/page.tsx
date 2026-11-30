@@ -101,6 +101,7 @@ import { SituationSummary } from "@/components/public/SituationSummary";
 import { FloodCard } from "@/components/public/FloodCard";
 import { DetourDossierModal } from "@/components/public/DetourDossierModal";
 import { FloodDossierModal } from "@/components/public/FloodDossierModal";
+import { PublicListFilterSummary } from "@/components/public/PublicListFilterSummary";
 import { MobileCitizenDrawer } from "@/components/public/MobileCitizenDrawer";
 import { usePublicDashboardData } from "@/components/public/usePublicDashboardData";
 import { clearPublicFloodShareParam, readPublicFloodShareRef, resolvePublicFloodShare } from "@/components/public/public-share";
@@ -683,7 +684,7 @@ export default function HomePage() {
             } citizen-sidebar lg:order-1 w-full lg:w-[min(35%,25.625rem)] xl:w-[min(35%,27.5rem)] bg-surface-panel border-t lg:border-t-0 lg:border-r border-surface flex-col shrink-0 z-20 lg:h-full overflow-hidden transition-all duration-300`}
         >
           {/* Sidebar Header & Search */}
-          <div className="citizen-dock-controls p-3.5 bg-surface-panel border-b border-surface space-y-2.5 shrink-0">
+          <div role="group" aria-label="ตัวกรองรายการหน้าประชาชน" className="citizen-dock-controls p-3.5 bg-surface-panel border-b border-surface space-y-2.5 shrink-0">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-bold">ตรวจสอบเส้นทาง</h2>
@@ -704,19 +705,6 @@ export default function HomePage() {
                   className="min-h-11 w-full bg-slate-900/90 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-sm text-white placeholder-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                 />
               </div>
-              {(searchQuery || selectedRouteFilter !== "ALL") && ((sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) > 0) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setSelectedRouteFilter("ALL");
-                    setSelectedStatusFilter("ALL");
-                  }}
-                  className="min-h-11 shrink-0 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 text-xs font-bold text-amber-300 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 cursor-pointer"
-                >
-                  ล้างตัวกรอง
-                </button>
-              )}
             </div>
 
             {showCounts && <SituationSummary counts={situationCounts} activeFilter={selectedStatusFilter} onFilter={handleStatusFilter} />}
@@ -783,6 +771,9 @@ export default function HomePage() {
                 <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-slate-950 via-slate-950/75 to-transparent" />
               </div>
             )}
+            <PublicListFilterSummary count={showCounts ? (sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) : null}
+              hasFilters={Boolean(searchQuery) || selectedRouteFilter !== "ALL" || selectedStatusFilter !== "ALL" || mapPassability !== "ALL"}
+              onClear={() => { setSearchQuery(""); setSelectedRouteFilter("ALL"); setSelectedStatusFilter("ALL"); }} />
           </div>
 
           {/* Incident & Detour Cards Scrollable List */}
@@ -815,18 +806,6 @@ export default function HomePage() {
                     ? "ขณะนี้ยังไม่มีข้อมูลเส้นทางเลี่ยงในระบบ"
                     : "ขณะนี้ยังไม่มีเส้นทางเลี่ยงที่ตรงกับคำค้นหาหรือตัวกรองของคุณ"}
                 </p>
-                {(searchQuery || selectedRouteFilter !== "ALL") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery("");
-                      setSelectedRouteFilter("ALL");
-                    }}
-                    className="mt-3 min-h-11 rounded-lg border border-amber-400 px-4 font-bold text-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
-                  >
-                    ล้างตัวกรอง
-                  </button>
-                )}
               </div>
             )}
             {readState === "ready" && sidebarTab === "FLOOD" && filteredFloods.length === 0 && (
@@ -842,21 +821,8 @@ export default function HomePage() {
                 <p className="text-xs text-slate-400 leading-relaxed">
                   {systemData.floodRoutes.length === 0
                     ? "ยังไม่มีรายงานในระบบ ข้อมูลนี้ไม่ยืนยันว่าทุกเส้นทางปลอดภัย โปรดตรวจสอบกับสายด่วน 1586 ก่อนเดินทาง"
-                    : "กรุณาลองเปลี่ยนคำค้นหา หรือกดปุ่มด้านล่างเพื่อล้างตัวกรอง"}
+                    : "ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองจากแผงด้านบน"}
                 </p>
-                {(searchQuery || selectedRouteFilter !== "ALL" || selectedStatusFilter !== "ALL" || mapPassability !== "ALL") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery("");
-                      setSelectedRouteFilter("ALL");
-                      setSelectedStatusFilter("ALL");
-                    }}
-                    className="mt-3 min-h-11 rounded-lg border border-amber-400 px-4 font-bold text-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
-                  >
-                    ล้างตัวกรอง
-                  </button>
-                )}
               </div>
             )}
           </div>

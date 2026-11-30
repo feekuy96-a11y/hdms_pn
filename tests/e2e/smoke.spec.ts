@@ -37,10 +37,17 @@ test("public search exposes a recoverable empty state", async ({ page }) => {
   const search = page.locator('input[placeholder*="ค้นหาสายทาง"]:visible').first();
   const incident = page.locator("article:visible").filter({ hasText: "หนองจิก ทดสอบค้นหา" });
   await expect(incident).toBeVisible();
+  const filters = page.getByRole("group", { name: "ตัวกรองรายการหน้าประชาชน" });
+  const clear = filters.getByRole("button", { name: "ล้างตัวกรองทั้งหมด", exact: true });
+  await expect(filters.getByRole("status")).toHaveText("พบ 1 รายการ");
   await search.fill("ไม่มีข้อมูลนี้");
+  await expect(filters.getByRole("status")).toHaveText("พบ 0 รายการ");
+  await expect(clear).toHaveCount(1);
   await expect(incident).toHaveCount(0);
   await expect(page.getByText(/ไม่พบจุดที่ตรงกับตัวกรอง/).filter({ visible: true })).toBeVisible();
-  await page.getByRole("button", { name: "ล้างตัวกรอง" }).filter({ visible: true }).click();
+  await clear.click();
+  await expect(filters.getByRole("status")).toHaveText("พบ 1 รายการ");
+  await expect(clear).toHaveCount(0);
   await expect(search).toHaveValue("");
   await expect(incident).toBeVisible();
 });

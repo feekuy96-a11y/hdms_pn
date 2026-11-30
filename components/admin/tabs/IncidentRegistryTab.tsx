@@ -128,6 +128,9 @@ export function IncidentRegistryTab({
     showSuccessModal,
   });
 
+  const searchField = React.useRef<HTMLInputElement>(null);
+  const hasFilters = incidentFilter !== "ALL" || routeNoFilter !== "ALL" ||
+    trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL" || Boolean(incidentSearch.trim());
   const isMapRegistryNarrowed = Boolean(incidentSearch.trim()) || incidentFilter === "RESOLVED" ||
     routeNoFilter !== "ALL" || trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL";
   React.useEffect(() => {
@@ -177,7 +180,7 @@ export function IncidentRegistryTab({
       </div>
 
       {/* Filters & Search */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-panel p-3.5 rounded-2xl border border-surface">
+      <div role="group" aria-label="ตัวกรองเหตุการณ์น้ำท่วม" data-picker-frame className="flex flex-wrap items-center justify-between gap-3 bg-surface-panel p-3.5 rounded-2xl border border-surface">
         <div role="group" aria-label="กรองสถานะเหตุการณ์" className="flex flex-wrap gap-1.5">
           <button
             type="button"
@@ -218,6 +221,7 @@ export function IncidentRegistryTab({
           <div className="relative min-w-0 sm:min-w-48">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
+              ref={searchField}
               type="text"
               aria-label="ค้นหาเหตุการณ์น้ำท่วม"
               value={incidentSearch}
@@ -263,21 +267,26 @@ export function IncidentRegistryTab({
             <option value="UNASSIGNED">ไม่ระบุหมวดทางหลวง</option>
           </SearchableSelect>
 
-          {(incidentFilter !== "ALL" || routeNoFilter !== "ALL" || trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL" || incidentSearch.trim() !== "") && (
-            <button
-              type="button"
-              onClick={() => {
-                setIncidentFilter("ALL");
-                setRouteNoFilter("ALL");
-                setTrafficStatusFilter("ALL");
-                setSubdivisionFilter("ALL");
-                setIncidentSearch("");
-              }}
-              className="min-h-10 rounded-xl border border-surface bg-surface-card hover:bg-slate-800 px-3 text-xs text-slate-300 hover:text-white transition cursor-pointer"
-            >
-              ล้างตัวกรอง
-            </button>
-          )}
+        </div>
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 border-t border-surface pt-2">
+          <p role="status" aria-atomic="true" className="text-xs text-slate-300">
+            พบ <strong className="text-white">{parentEvents.length}</strong> เหตุการณ์ ({filteredIncidents.length} ช่วง)
+          </p>
+          <button
+            type="button"
+            disabled={!hasFilters}
+            onClick={() => {
+              setIncidentFilter("ALL");
+              setRouteNoFilter("ALL");
+              setTrafficStatusFilter("ALL");
+              setSubdivisionFilter("ALL");
+              setIncidentSearch("");
+              searchField.current?.focus();
+            }}
+            className="min-h-10 rounded-xl border border-surface bg-surface-card px-3 text-xs text-slate-300 transition enabled:cursor-pointer enabled:hover:bg-slate-800 enabled:hover:text-white disabled:opacity-50"
+          >
+            ล้างทั้งหมด
+          </button>
         </div>
       </div>
 
