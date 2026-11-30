@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 
 const base = process.env.BASE_PATH || "";
 const name = "ทางเลี่ยงอ้างอิงทดสอบ";
@@ -47,72 +48,57 @@ test("detour flood reference orders by highway, section and kilometer and keeps 
   await page.getByRole("button", { name: "แก้ไข", exact: true }).filter({ visible: true }).first().click();
   const edit = page.getByRole("dialog", { name: "แก้ไขข้อมูลเส้นทางเลี่ยง" });
   const field = edit.getByRole("combobox", { name: "ผูกกับจุดน้ำท่วมอ้างอิง" });
-  await expect(field).toHaveValue("F-A");
-  await expect.poll(() => field.evaluate((select: HTMLSelectElement) =>
+  const formValue = selectValue(edit, { name: "ผูกกับจุดน้ำท่วมอ้างอิง" });
+  const list = edit.getByRole("listbox");
+  await expect(field).toHaveValue(expected);
+  await expect(formValue).toHaveValue("F-A");
+  await expect.poll(() => formValue.evaluate((select: HTMLSelectElement) =>
     Array.from(select.options, (option) => option.value))).toEqual([
     "", "F-MISSING", "F-410", "F-SECTION", "F-EARLY", "F-B", "F-TIE", "F-A", "F-LATE", "F-NOKM", "F-LONG",
   ]);
-  await expect(field.getByRole("option", { name: expected, exact: true })).toHaveAttribute("value", "F-A");
-  await expect(field.getByRole("option", { name: "ทล.4061 - สะกำ - ปะนาเระ ระหว่าง กม.30+200 ถึง กม.30+600", exact: true })).toHaveAttribute("value", "F-B");
-  await expect(field.getByRole("option", { name: "ทล.42 - ช่วงไม่มี กม.", exact: true })).toHaveAttribute("value", "F-MISSING");
-
-  const searchButton = edit.getByRole("button", { name: "ค้นหาตัวเลือก: จุดน้ำท่วมอ้างอิง", exact: true });
-  await searchButton.click();
-  const search = edit.getByRole("searchbox", { name: "ค้นหาตัวเลือก: จุดน้ำท่วมอ้างอิง" });
-  await expect(search).toBeFocused();
-  await search.fill("ทล. ๔๐๖๑ สะกำ กม. ๓๐ + ๒๐๐");
-  await expect(edit.getByRole("status").filter({ hasText: "พบ 1 ตัวเลือก" })).toBeVisible();
-  await expect(field.getByRole("option", { name: /30\+200/ })).toHaveCount(1);
-  await expect(field).toHaveValue("F-A");
-  await search.fill("ไม่ตรงกับรายการใด");
-  await expect(edit.getByRole("status").filter({ hasText: "ไม่พบตัวเลือกที่ตรงกับคำค้นหา" })).toBeVisible();
-  await expect(field).toHaveValue("F-A");
-  await search.press("Escape");
-  await expect(search).toHaveCount(0);
-  await expect(searchButton).toBeFocused();
-  await expect(edit).toBeVisible();
-  await expect(field.getByRole("option", { name: expected, exact: true })).toHaveCount(1);
-
-  await searchButton.click();
-  await search.fill("30+200");
-  await search.press("ArrowDown");
+  await expect(edit.getByRole("button", { name: /ค้นหาตัวเลือก/ })).toHaveCount(0);
+  await expect(edit.getByRole("searchbox", { name: /ค้นหาตัวเลือก/ })).toHaveCount(0);
+  await expect(field.locator("xpath=ancestor::*[@data-hdms-select][1]").locator("svg.lucide-search")).toHaveCount(0);
+  await field.click();
   await expect(field).toBeFocused();
-  await field.selectOption("F-B");
-  await expect(field).toHaveValue("F-B");
-  await expect(search).toHaveCount(0);
+  await expect(list.getByRole("option", { name: expected, exact: true })).toHaveCount(1);
+  await expect(list.getByRole("option", { name: "ทล.42 - ช่วงไม่มี กม.", exact: true })).toHaveCount(1);
+  await field.fill("ทล. ๔๐๖๑ สะกำ กม. ๓๐ + ๒๐๐");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await expect(list.getByRole("option", { name: /30\+200/ })).toBeVisible();
+  await expect(formValue).toHaveValue("F-A");
+  await field.fill("ไม่ตรงกับรายการใด");
+  await expect(edit.getByRole("status").filter({ hasText: "ไม่พบตัวเลือกที่ตรงกับคำค้นหา" })).toBeVisible();
+  await expect(formValue).toHaveValue("F-A");
+  await field.press("Escape");
+  await expect(list).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(edit).toBeVisible();
+  await expect(field).toHaveValue(expected);
 
-  const styledPicker = await field.evaluate(select => CSS.supports("appearance: base-select") && getComputedStyle(select).appearance === "base-select");
-  if (styledPicker) {
-    await field.click();
-    await expect.poll(() => field.evaluate(select => select.matches(":open"))).toBe(true);
-    const menu = await field.evaluate(select => {
-      const longest = select.querySelector('option[value="F-LONG"]')!;
-      const optionBox = longest.getBoundingClientRect();
-      const fieldBox = select.getBoundingClientRect();
-      const picker = getComputedStyle(select, "::picker(select)");
-      return {
-        pickerWidth: parseFloat(picker.width), fieldWidth: fieldBox.width,
-        withinViewport: optionBox.left >= 0 && optionBox.right <= window.innerWidth + 1,
-        wraps: getComputedStyle(longest).whiteSpace === "normal" && optionBox.height >= 40,
-        scroll: picker.overflowY,
-      };
-    });
-    expect(menu.withinViewport).toBe(true);
-    expect(Math.abs(menu.pickerWidth - menu.fieldWidth)).toBeLessThan(2);
-    expect(menu.wraps).toBe(true);
-    expect(menu.scroll).toBe("auto");
-    if (!isMobile) {
-      await page.keyboard.press("Escape");
-      await expect(edit).toBeVisible();
-      await expect.poll(() => field.evaluate(select => select.matches(":open"))).toBe(false);
-      await expect(field).toBeFocused();
-      await field.click();
-    }
-    await field.getByRole("option", { name: /ทดสอบการขึ้นบรรทัดใหม่|สำหรับตรวจสอบการขึ้นบรรทัดใหม่/ }).click();
-  } else {
-    await field.selectOption("F-LONG");
-  }
-  await expect(field).toHaveValue("F-LONG");
+  await field.fill("30+200");
+  await field.press("ArrowDown");
+  await expect(field).toHaveAttribute("aria-activedescendant", /options-0$/);
+  await field.press("Enter");
+  await expect(formValue).toHaveValue("F-B");
+  await expect(field).toHaveValue(/30\+200/);
+  await expect(list).toHaveCount(0);
+
+  await field.click();
+  await expect(list).toBeVisible();
+  const longest = list.getByRole("option", { name: /สำหรับตรวจสอบการขึ้นบรรทัดใหม่/ });
+  const menu = await list.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    return { width: bounds.width, withinViewport: bounds.left >= 0 && bounds.right <= window.innerWidth + 1, scroll: getComputedStyle(el).overflowY };
+  });
+  const fieldBox = await field.boundingBox();
+  expect(menu.withinViewport).toBe(true);
+  expect(Math.abs(menu.width - fieldBox!.width)).toBeLessThan(2);
+  expect(menu.scroll).toBe("auto");
+  await expect(longest).toHaveCSS("white-space", "normal");
+  if (isMobile) await longest.tap();
+  else await longest.click();
+  await expect(formValue).toHaveValue("F-LONG");
   await edit.getByRole("button", { name: "ปิดหน้าต่างแก้ไขเส้นทางเลี่ยง", exact: true }).click();
   await expect(edit).toHaveCount(0);
   expect(writes).toBe(0);

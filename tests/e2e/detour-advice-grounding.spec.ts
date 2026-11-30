@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 
 test("detour advice uses the actual A/B boundary and never generates an unverified itinerary", async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
@@ -77,7 +78,7 @@ for (const detourLeavesDrawnRoute of [false, true]) {
       await field.fill(value);
       await field.blur();
     }
-    await page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
+    await selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
     await page.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
     await expect(page.getByText(/คำนวณทางเลี่ยงตามถนนสำเร็จ/)).toBeVisible();
     await page.getByRole("button", { name: "วิเคราะห์คำแนะนำ (ไป-กลับ)", exact: true }).click();

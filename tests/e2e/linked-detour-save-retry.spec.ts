@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 
 for (const firstReply of ["pending", "disconnected"] as const) {
   test(`linked detour retry preserves saved ID and both endpoint photos (${firstReply})`, async ({ page, baseURL, isMobile }) => {
@@ -55,7 +56,7 @@ for (const firstReply of ["pending", "disconnected"] as const) {
     await page.goto((process.env.BASE_PATH || "") + "/admin/");
     await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
     await page.getByPlaceholder(/เช่น ทางเลี่ยง ทล.4092/).fill("ทางเลี่ยงจำลอง 409");
-    await page.getByLabel("ผูกกับจุดน้ำท่วมอ้างอิง").selectOption("F-1");
+    await selectValue(page, { name: "ผูกกับจุดน้ำท่วมอ้างอิง", exact: true }).selectOption("F-1");
     const calculate = page.getByRole("button", { name: "คำนวณตามถนน", exact: true });
     await expect(calculate).toHaveCount(1);
     const afterAandB = await calculate.evaluate((button) => {
@@ -76,7 +77,7 @@ for (const firstReply of ["pending", "disconnected"] as const) {
       await field.fill(value);
       await field.blur();
     }
-    const carriageway = page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true });
+    const carriageway = selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true });
     await expect(carriageway).toHaveValue("");
     await expect(calculate).toBeDisabled();
     await expect(calculate).toHaveAccessibleDescription("เลือกรูปแบบถนน");

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef } from "react";
 
 const focusableSelector = [
-  'a[href]', 'button:not([disabled])', 'input:not([disabled])',
-  'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])',
+  'a[href]', 'button:not([disabled]):not([tabindex="-1"])', 'input:not([disabled])',
+  'select:not([disabled]):not([aria-hidden=true])', 'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
 function hasOpenNativePicker(dialog: HTMLElement | null): boolean {
@@ -23,8 +23,8 @@ export function useModalAccessibility(isOpen: boolean, onClose: () => void) {
     if (!isOpen) return;
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || hasOpenNativePicker(dialogRef.current)) return;
-      if (event.target instanceof HTMLElement && event.target.matches("[data-hdms-picker-search]") && dialogRef.current?.contains(event.target)) return;
+      if (event.key !== "Escape" || event.isComposing || hasOpenNativePicker(dialogRef.current)) return;
+      if (event.target instanceof HTMLElement && event.target.matches('[data-hdms-combobox][aria-expanded="true"]') && dialogRef.current?.contains(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onCloseRef.current();
@@ -45,7 +45,7 @@ export function useModalAccessibility(isOpen: boolean, onClose: () => void) {
 
   const onKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
-      if (hasOpenNativePicker(dialogRef.current)) return;
+      if (event.nativeEvent.isComposing || hasOpenNativePicker(dialogRef.current)) return;
       event.preventDefault();
       onCloseRef.current();
       return;

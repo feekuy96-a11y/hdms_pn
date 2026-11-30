@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 import JSZip from "jszip";
 import { restoreDraftLocation } from "../../components/admin/tabs/map-draft-storage";
 
@@ -265,7 +266,7 @@ test("detour routing can force a straight heading through a selected intersectio
   await page.goto(`${base}/admin/`);
   await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
-  await page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
+  await selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
   await page.getByLabel("พิกัดจุด A").fill("6.8340, 101.1860");
   await page.getByLabel("พิกัดจุด A").blur();
   await page.getByLabel("พิกัดจุด B").fill("6.8390, 101.1920");
@@ -300,6 +301,9 @@ test("map management exposes all approved traffic choices without color labels",
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Desktop sidebar navigation is covered here; mobile smoke is separate");
   await page.goto(`${base}/admin/`);
   await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  const traffic = page.getByRole("combobox", { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true });
+  await traffic.click();
+  const options = page.getByRole("listbox", { name: "ตัวเลือก: สถานะจราจร", exact: true });
   for (const label of [
     "ผ่านได้ปกติ",
     "รถทุกชนิดผ่านได้แต่ไม่สะดวก",
@@ -307,8 +311,9 @@ test("map management exposes all approved traffic choices without color labels",
     "รถเล็กผ่านไม่ได้",
     "ผ่านไม่ได้",
   ]) {
-    await expect(page.getByRole("option", { name: label, exact: true })).toHaveCount(1);
+    await expect(options.getByRole("option", { name: label, exact: true })).toHaveCount(1);
   }
+  await traffic.press("Escape");
   await expect(page.getByRole("button", { name: "เส้นน้ำท่วม", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "ทางเลี่ยง", exact: true })).toBeVisible();
 });
@@ -322,13 +327,13 @@ test("map workflows expose import, safe reset, and multi-format exports", async 
   await expect(page.getByRole("button", { name: "ล้างข้อมูลทั้งหมด" })).toBeVisible();
 
   await openMenu(page, "รายการเหตุการณ์");
-  await expect(page.getByRole("combobox", { name: "ขอบเขตส่งออกเหตุการณ์", exact: true })).toHaveValue("FILTERED");
-  const incidentExport = page.getByRole("combobox", { name: "รูปแบบส่งออกเหตุการณ์", exact: true });
+  await expect(selectValue(page, { name: "ขอบเขตส่งออกเหตุการณ์", exact: true })).toHaveValue("FILTERED");
+  const incidentExport = selectValue(page, { name: "รูปแบบส่งออกเหตุการณ์", exact: true });
   for (const value of ["csv", "geojson", "kml", "kmz", "shapefile"]) await expect(incidentExport.locator(`option[value="${value}"]`)).toHaveCount(1);
 
   await openMenu(page, "รายการทางเลี่ยง");
-  await expect(page.getByRole("combobox", { name: "ขอบเขตส่งออกทางเลี่ยง", exact: true })).toHaveValue("FILTERED");
-  const detourExport = page.getByRole("combobox", { name: "รูปแบบส่งออกทางเลี่ยง", exact: true });
+  await expect(selectValue(page, { name: "ขอบเขตส่งออกทางเลี่ยง", exact: true })).toHaveValue("FILTERED");
+  const detourExport = selectValue(page, { name: "รูปแบบส่งออกทางเลี่ยง", exact: true });
   for (const value of ["csv", "geojson", "kml", "kmz", "shapefile"]) await expect(detourExport.locator(`option[value="${value}"]`)).toHaveCount(1);
 });
 
@@ -678,8 +683,10 @@ test("incident registry hides event codes, verifies complete saves, uses map flo
   // 6. Quick update updates directionMeta.trafficStatusDetail and verifies status without รอตรวจสอบสถานะ option
   await completeCard.getByRole("button", { name: /อัปเดตด่วน/ }).click();
   const quickDialog = page.getByRole("dialog", { name: "อัปเดตระดับน้ำ" });
-  await expect(quickDialog.getByRole("option", { name: "รอตรวจสอบสถานะ" })).toHaveCount(0);
-  await quickDialog.locator("select").selectOption("PASSABLE");
+  await quickDialog.getByRole("combobox", { name: /สถานะการจราจร.*เจ้าหน้าที่ยืนยัน/ }).click();
+  const confirmedChoices = quickDialog.getByRole("listbox");
+  await expect(confirmedChoices.getByRole("option", { name: "รอตรวจสอบสถานะ" })).toHaveCount(0);
+  await confirmedChoices.getByRole("option", { name: "ผ่านได้ปกติ", exact: true }).click();
   await quickDialog.getByRole("button", { name: "บันทึกการอัปเดต" }).click();
   await page.keyboard.press("Escape");
   expect(savedPayloads[0]?.directionMeta?.trafficStatusDetail).toBe("PASSABLE");
@@ -818,7 +825,7 @@ test("two-way detour supports separate B->A pins and freeform endpoint/vertex cu
   await page.getByLabel("พิกัดจุด B").fill("6.8700, 101.3000");
   await page.getByLabel("พิกัดจุด B").blur();
 
-  await page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("DIVIDED");
+  await selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("DIVIDED");
   const revGroup = page.getByRole("group", { name: "หมุดเส้นทางขากลับ (B → A)" });
   await expect(revGroup).toBeVisible();
   await revGroup.getByLabel("พิกัดจุดเริ่มต้นขากลับ (B → A)").fill("6.8800, 101.3100");
@@ -957,7 +964,7 @@ test("incident registry supports quick inline water level edit without modal", a
   const input = page.getByLabel("ระดับน้ำใหม่ (ซม.)");
   await expect(input).toBeVisible();
   await input.fill("55");
-  const statusSelect = page.getByRole("combobox", { name: "สถานะจราจรใหม่", exact: true });
+  const statusSelect = selectValue(page, { name: "สถานะจราจรใหม่", exact: true });
   await expect(statusSelect).toHaveValue("CLOSED");
 
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();

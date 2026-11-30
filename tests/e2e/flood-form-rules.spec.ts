@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 import {
   deriveTrafficStatusFromWaterLevel,
   TRAFFIC_STATUS_OPTIONS,
@@ -313,7 +314,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
     // 2. Pick 2-lane highway -> verify auto-status rules + no dual line/water split when BOTH selected
     await highwayList.getByText("ทล.4061 - สายรองบ้านคลอง").click();
     const waterInputSingle = page.getByLabel("ระดับน้ำท่วมผิวทาง (ซม.) *");
-    const statusSelectSingle = page.getByRole("combobox", { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true });
+    const statusSelectSingle = selectValue(page, { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true });
 
     await waterInputSingle.fill("0");
     await expect(statusSelectSingle).toHaveValue("PASSABLE");
@@ -358,7 +359,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       expect(savedCalls).toHaveLength(0);
       await waterInputSingle.fill("0");
       await expect(waterInputSingle).not.toHaveAttribute("aria-invalid", "true");
-      const carriageway = page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true });
+      const carriageway = selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true });
       await expect(carriageway).toHaveValue("");
       await carriageway.selectOption("SHARED");
       await page.getByRole("button", { name: "หาแนวเส้นจากช่วง กม." }).click();
@@ -402,7 +403,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       await expect(fwdSection.getByRole("status")).toContainText("ทุกช่องจราจร / ไหล่ทางของทางขนานซ้ายทาง");
     }
     await fwdSection.getByLabel("ระดับน้ำขาไป (ซม.) *").fill("42");
-    await expect(fwdSection.getByRole("combobox", { name: "สถานะสภาพการจราจรขาไป (๕ สถานะ)", exact: true })).toHaveValue("CLOSED");
+    await expect(selectValue(fwdSection, { name: "สถานะสภาพการจราจรขาไป (๕ สถานะ)", exact: true })).toHaveValue("CLOSED");
 
     const revSection = page.getByRole("group", { name: "ข้อมูลฝั่งขากลับ B → A" });
     await revSection.getByRole("button", { name: "ช่องจราจรขวา", exact: true }).click();
@@ -413,7 +414,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       await expect(revSection.getByRole("status")).toContainText("ไหล่ทางของทางขนานขวาทาง");
     }
     await revSection.getByLabel("ระดับน้ำขากลับ (ซม.) *").fill("30");
-    await expect(revSection.getByRole("combobox", { name: "สถานะสภาพการจราจรขากลับ (๕ สถานะ)", exact: true })).toHaveValue("ONE_LANE");
+    await expect(selectValue(revSection, { name: "สถานะสภาพการจราจรขากลับ (๕ สถานะ)", exact: true })).toHaveValue("ONE_LANE");
 
     if (outcome === "right rejected then retried") {
       await revSection.getByRole("button", { name: /ใช้ส่วนที่ได้รับผลกระทบเหมือนขาไป/ }).click();

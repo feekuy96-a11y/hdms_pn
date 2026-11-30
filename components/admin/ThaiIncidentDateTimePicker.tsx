@@ -86,7 +86,7 @@ export function ThaiIncidentDateTimePicker({ id, value, onChange }: { id: string
           <h4 id={titleId} className="text-base font-bold">เลือกวันและเวลาเริ่มเกิดเหตุ</h4>
           <button className={icon} type="button" aria-label="ปิดปฏิทิน" onClick={() => dialog.current?.close()}><X size={18} aria-hidden="true" /></button>
         </header>
-        <div className="mb-2 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1">
+        <div className="mb-2 grid grid-cols-[auto_minmax(0,1fr)_minmax(0,5.25rem)_auto] items-center gap-1">
           <button className={icon} type="button" aria-label="เดือนก่อนหน้า" disabled={draft.month === 1 && draft.year === minYear} onClick={() => shiftMonth(-1)}><ChevronLeft size={17} aria-hidden="true" /></button>
           <SearchableSelect aria-label="เดือน" value={draft.month} className={control + " min-w-0"} onChange={e => setMonth(draft.year, Number(e.target.value))}>
             {MONTHS.map((m,i) => <option key={m} value={i + 1}>{m}</option>)}

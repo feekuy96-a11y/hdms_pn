@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
 
 const base = process.env.BASE_PATH || "";
 const date = "2026-11-27T01:10:00.000Z";
@@ -44,8 +45,8 @@ test("admin detour search and dropdowns show only matched detours and their dire
   await open(page);
   await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).click();
   const search = page.getByRole("textbox", { name: "ค้นหาเส้นทางเลี่ยง" });
-  const flood = page.getByRole("combobox", { name: "กรองตามจุดน้ำท่วม", exact: true });
-  const status = page.getByRole("combobox", { name: "กรองตามสถานะทางเลี่ยง", exact: true });
+  const flood = selectValue(page, { name: "กรองตามจุดน้ำท่วม", exact: true });
+  const status = selectValue(page, { name: "กรองตามสถานะทางเลี่ยง", exact: true });
   const allFloods = ["F-NORTH", "F-SOUTH"];
   await expectRoutes(page, isMobile, allFloods, ["D-2065", "D-2016"]);
   await search.fill("2065");
@@ -68,7 +69,7 @@ test("admin flood search and dropdowns show only matched floods and their direct
   await open(page);
   await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
   const search = page.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" });
-  const road = page.getByRole("combobox", { name: "กรองตามสายทางหลวง", exact: true });
+  const road = selectValue(page, { name: "กรองตามสายทางหลวง", exact: true });
   const detourIds = ["D-2065", "D-2016"];
   await expectRoutes(page, isMobile, ["F-NORTH", "F-SOUTH"], detourIds);
   await search.fill("ฝั่งเหนือ");
