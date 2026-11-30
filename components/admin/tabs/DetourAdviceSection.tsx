@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { ArrowRightLeft, Clock, Navigation, Route, Sparkles } from "lucide-react";
 import { AdviceText } from "@/components/AdviceText";
@@ -153,7 +154,7 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
           <label htmlFor="detour-advice-preset" className="text-xs text-slate-300">
             ใช้ข้อความตัวอย่างสไตล์มาตรฐาน
           </label>
-          <select
+          <SearchableSelect searchLabel="คำแนะนำสำเร็จรูป"
             id="detour-advice-preset"
             value=""
             onChange={(event) => handleApplyAdvicePreset(event.target.value)}
@@ -165,7 +166,7 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
                 {preset.title} — {preset.hint}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
           <p className="mt-1 text-[11px] text-slate-500">ตัวอย่างเป็นแนวทางรูปแบบ ต้องตรวจชื่อถนน ระยะทาง และเวลากับเส้นที่วาดจริงก่อนบันทึก</p>
         </div>
         <div className="space-y-1.5">

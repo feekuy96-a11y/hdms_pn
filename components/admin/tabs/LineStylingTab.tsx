@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import workspace from "../AdminWorkspace.module.css";
 
 import React, { useState } from "react";
@@ -301,7 +302,7 @@ export function LineStylingTab({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="line-style-pattern-select" className="text-xs text-slate-300 block mb-1.5 font-heading font-medium">ลวดลายเส้น (Line Pattern)</label>
-              <select
+              <SearchableSelect searchLabel="รูปแบบเส้น"
                 id="line-style-pattern-select"
                 value={currentItem.pattern}
                 onChange={(e: any) => handleUpdateCurrentStyle({ pattern: e.target.value })}
@@ -311,7 +312,7 @@ export function LineStylingTab({
                 <option value="dash">เส้นประ (Dashed Line)</option>
                 <option value="dot">เส้นจุดไข่ปลา (Dotted Line)</option>
                 <option value="long-dash-dot">เส้นประยาวสลับจุด (Long Dash Dot)</option>
-              </select>
+              </SearchableSelect>
             </div>
 
             <label className="flex items-center gap-2 text-xs text-slate-200">
@@ -324,7 +325,7 @@ export function LineStylingTab({
             </label>
             <div>
               <label htmlFor="line-style-animation-select" className="text-xs text-slate-300 block mb-1.5 font-heading font-medium">อนิเมชันลูกเล่น (Animation Effect)</label>
-              <select
+              <SearchableSelect searchLabel="แอนิเมชันเส้น"
                 id="line-style-animation-select"
                 value={currentItem.animation}
                 onChange={(e) => {
@@ -346,7 +347,7 @@ export function LineStylingTab({
                   <option value="spotlight">แบบ A: จุดเน้นสว่างขึ้นเป็นจังหวะ</option>}
                 {(incidentLayer === "detour" || currentItem.animation === "chevrons") &&
                   <option value="chevrons">แบบ A: ลูกศรเล็กเคลื่อนตามทาง</option>}
-              </select>
+              </SearchableSelect>
             </div>
 
             <div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 
@@ -87,12 +88,12 @@ export function ThaiIncidentDateTimePicker({ id, value, onChange }: { id: string
         </header>
         <div className="mb-2 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1">
           <button className={icon} type="button" aria-label="เดือนก่อนหน้า" disabled={draft.month === 1 && draft.year === minYear} onClick={() => shiftMonth(-1)}><ChevronLeft size={17} aria-hidden="true" /></button>
-          <select aria-label="เดือน" value={draft.month} className={control + " min-w-0"} onChange={e => setMonth(draft.year, Number(e.target.value))}>
+          <SearchableSelect aria-label="เดือน" value={draft.month} className={control + " min-w-0"} onChange={e => setMonth(draft.year, Number(e.target.value))}>
             {MONTHS.map((m,i) => <option key={m} value={i + 1}>{m}</option>)}
-          </select>
-          <select aria-label="ปี พ.ศ." value={draft.year} className={control} onChange={e => setMonth(Number(e.target.value), draft.month)}>
+          </SearchableSelect>
+          <SearchableSelect aria-label="ปี พ.ศ." value={draft.year} className={control} onChange={e => setMonth(Number(e.target.value), draft.month)}>
             {Array.from({ length: maxYear - minYear + 1 }, (_, i) => minYear + i).map(year => <option key={year} value={year}>{year + YEAR_OFFSET}</option>)}
-          </select>
+          </SearchableSelect>
           <button className={icon} type="button" aria-label="เดือนถัดไป" disabled={draft.month === 12 && draft.year === maxYear} onClick={() => shiftMonth(1)}><ChevronRight size={17} aria-hidden="true" /></button>
         </div>
         <div role="group" aria-label={`ปฏิทิน ${MONTHS[draft.month - 1]} ${draft.year + YEAR_OFFSET}`} className="grid grid-cols-7 text-center">
@@ -105,13 +106,13 @@ export function ThaiIncidentDateTimePicker({ id, value, onChange }: { id: string
         </div>
         <div className="my-3 flex flex-wrap items-center gap-2 border-t border-surface pt-3">
           <span className="text-sm font-semibold">เวลา (24 ชั่วโมง)</span>
-          <select aria-label="ชั่วโมง" className={control} value={draft.hour} onChange={e => setDraft({ ...draft, hour: Number(e.target.value) })}>
+          <SearchableSelect aria-label="ชั่วโมง" className={control} value={draft.hour} onChange={e => setDraft({ ...draft, hour: Number(e.target.value) })}>
             {Array.from({length:24},(_,i) => <option key={i} value={i}>{pad(i)}</option>)}
-          </select>
+          </SearchableSelect>
           <span aria-hidden="true">:</span>
-          <select aria-label="นาที" className={control} value={draft.minute} onChange={e => setDraft({ ...draft, minute: Number(e.target.value) })}>
+          <SearchableSelect aria-label="นาที" className={control} value={draft.minute} onChange={e => setDraft({ ...draft, minute: Number(e.target.value) })}>
             {Array.from({length:60},(_,i) => <option key={i} value={i}>{pad(i)}</option>)}
-          </select>
+          </SearchableSelect>
           <span className="text-sm">น.</span>
         </div>
         <footer className="flex flex-wrap justify-end gap-2">

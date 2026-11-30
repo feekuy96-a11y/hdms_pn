@@ -24,6 +24,7 @@ export function useModalAccessibility(isOpen: boolean, onClose: () => void) {
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || hasOpenNativePicker(dialogRef.current)) return;
+      if (event.target instanceof HTMLElement && event.target.matches("[data-hdms-picker-search]") && dialogRef.current?.contains(event.target)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onCloseRef.current();

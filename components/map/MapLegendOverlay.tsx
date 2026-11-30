@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { Layers, Plus, Minus, Building2, ChevronUp, LocateFixed, Info, X, PanelLeftOpen, PanelLeftClose, ArrowLeftRight, Check } from "lucide-react";
 import { SystemDataPayload } from "@/db/default-data";
@@ -561,28 +562,31 @@ export function MapLegendOverlay({
                   <div className="space-y-1.5 pb-2">
                     {administrativeBoundaries.index && (
                       <>
-                        <label className="block">จังหวัด
-                          <select className="hdms-map-control block min-h-10 w-full rounded-md border px-2" value={administrativeBoundaries.provinceCode}
+                        <div className="block">
+                          <label htmlFor={`${layerPanelId}-province`}>จังหวัด</label>
+                          <SearchableSelect id={`${layerPanelId}-province`} searchLabel="จังหวัด" className="hdms-map-control block min-h-10 w-full rounded-md border px-2" value={administrativeBoundaries.provinceCode}
                             onChange={event => administrativeBoundaries.onProvince(event.target.value)}>
                             {administrativeBoundaries.index.provinces.map(area => <option key={area.code} value={area.code}>{area.name}</option>)}
-                          </select>
-                        </label>
-                        <label className="block">อำเภอ/เขต
-                          <select className="hdms-map-control block min-h-10 w-full rounded-md border px-2" value={administrativeBoundaries.districtCode}
+                          </SearchableSelect>
+                        </div>
+                        <div className="block">
+                          <label htmlFor={`${layerPanelId}-district`}>อำเภอ/เขต</label>
+                          <SearchableSelect id={`${layerPanelId}-district`} searchLabel="อำเภอ/เขต" className="hdms-map-control block min-h-10 w-full rounded-md border px-2" value={administrativeBoundaries.districtCode}
                             disabled={!administrativeBoundaries.districts.length}
                             onChange={event => administrativeBoundaries.onDistrict(event.target.value)}>
                             <option value="">ทุกอำเภอ/เขต</option>
                             {administrativeBoundaries.districts.map(area => <option key={area.code} value={area.code}>{area.name}</option>)}
-                          </select>
-                        </label>
-                        <label className="block">ตำบล/แขวง
-                          <select className="hdms-map-control block min-h-10 w-full rounded-md border px-2" value={administrativeBoundaries.subdistrictCode}
+                          </SearchableSelect>
+                        </div>
+                        <div className="block">
+                          <label htmlFor={`${layerPanelId}-subdistrict`}>ตำบล/แขวง</label>
+                          <SearchableSelect id={`${layerPanelId}-subdistrict`} searchLabel="ตำบล/แขวง" className="hdms-map-control block min-h-10 w-full rounded-md border px-2" value={administrativeBoundaries.subdistrictCode}
                             disabled={!administrativeBoundaries.subdistricts.length}
                             onChange={event => administrativeBoundaries.onSubdistrict(event.target.value)}>
                             <option value="">ทุกตำบล/แขวง</option>
                             {administrativeBoundaries.subdistricts.map(area => <option key={area.code} value={area.code}>{area.name}</option>)}
-                          </select>
-                        </label>
+                          </SearchableSelect>
+                        </div>
                         <p className="break-words text-xs">
                           ที่มา: <a className="underline" href="https://github.com/GeoThai/boundaries/releases/tag/v2026.10.23">GeoThai / OCHA COD-AB / กรมแผนที่ทหาร</a>
                           {" · "}<a className="underline" href="https://creativecommons.org/licenses/by/3.0/igo/">CC BY 3.0 IGO</a>

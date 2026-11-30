@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { focusUtility } from "../utility-navigation";
 import workspace from "../AdminWorkspace.module.css";
 
@@ -310,7 +311,7 @@ export function SystemSettingsTab({
               </div>
               <div>
                 <label htmlFor="office-type-select" className="text-xs text-slate-300">ประเภทหน่วยงาน</label>
-                <select
+                <SearchableSelect searchLabel="ประเภทหน่วยงาน"
                   id="office-type-select"
                   value={officeType}
                   onChange={(e: any) => setOfficeType(e.target.value)}
@@ -319,7 +320,7 @@ export function SystemSettingsTab({
                   <option value="HEADQUARTERS">สำนักงานใหญ่แขวงทางหลวง</option>
                   <option value="SUBDIVISION">หมวดทางหลวง</option>
                   <option value="SERVICE_POINT">จุดบริการ / เต็นท์อำนวยการ</option>
-                </select>
+                </SearchableSelect>
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="office-address-input" className="text-xs text-slate-300">ที่ตั้งและสายทาง *</label>

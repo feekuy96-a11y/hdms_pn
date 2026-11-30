@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { Merge, Split } from "lucide-react";
 import type { FloodRoute } from "@/db/default-data";
@@ -134,7 +135,7 @@ export function IncidentActionModals({
                 <label htmlFor="quick-update-traffic-status" className="text-xs text-slate-300 block mb-1">
                   สถานะการจราจร (เจ้าหน้าที่ยืนยัน) *
                 </label>
-                <select
+                <SearchableSelect searchLabel="สถานะจราจรในการอัปเดตด่วน"
                   id="quick-update-traffic-status"
                   value={newTrafficStatus}
                   onChange={(e) => setNewTrafficStatus(e.target.value as FloodRoute["traffic_status"])}
@@ -145,7 +146,7 @@ export function IncidentActionModals({
                       {opt.label}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
               <div>
                 <label htmlFor="quick-update-note" className="text-xs text-slate-300">
@@ -248,7 +249,7 @@ export function IncidentActionModals({
                   <label htmlFor="split-traffic-status-select" className="text-slate-300 block mb-1">
                     สถานะจราจรช่วงที่ ๒
                   </label>
-                  <select
+                  <SearchableSelect searchLabel="สถานะจราจรของช่วงใหม่"
                     id="split-traffic-status-select"
                     value={splitNewTrafficStatus}
                     onChange={(e) => setSplitNewTrafficStatus(e.target.value as FloodRoute["traffic_status"])}
@@ -259,7 +260,7 @@ export function IncidentActionModals({
                         {opt.label}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
               </div>
             </div>

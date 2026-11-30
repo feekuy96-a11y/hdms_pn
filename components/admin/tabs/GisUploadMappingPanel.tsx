@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { Upload, MapPin, Tag, Building, Save } from "lucide-react";
 import { ExtractedGisFeature } from "@/lib/gis-utils";
@@ -138,7 +139,7 @@ export function GisUploadMappingPanel({
               {/* Field 1: Route Code */}
               <div>
                 <label className="text-slate-300 block mb-1">ฟิลด์รหัสสายทาง</label>
-                <select
+                <SearchableSelect aria-label="คอลัมน์รหัสสายทาง"
                   value={selectedRouteCodeField}
                   onChange={(e) => setSelectedRouteCodeField(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -149,7 +150,7 @@ export function GisUploadMappingPanel({
                       คอลัมน์: {f}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
                 {!selectedRouteCodeField && (
                   <input
                     type="text"
@@ -164,7 +165,7 @@ export function GisUploadMappingPanel({
               {/* Field 2: Route Name / Label */}
               <div>
                 <label className="text-slate-300 block mb-1">ฟิลด์ชื่อสายทาง / ป้ายกำกับ</label>
-                <select
+                <SearchableSelect aria-label="คอลัมน์ชื่อสายทาง"
                   value={selectedRouteNameField}
                   onChange={(e) => setSelectedRouteNameField(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -175,7 +176,7 @@ export function GisUploadMappingPanel({
                       คอลัมน์: {f}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
                 {!selectedRouteNameField && (
                   <input
                     type="text"
@@ -190,20 +191,20 @@ export function GisUploadMappingPanel({
               {/* Field 3: Classification */}
               <div>
                 <label className="text-slate-300 block mb-1">ประเภททางหลวง</label>
-                <select
+                <SearchableSelect aria-label="ประเภทสายทางสำหรับนำเข้า"
                   value={targetLayerCategory}
                   onChange={(e) => setTargetLayerCategory(e.target.value as "MAIN_HIGHWAY" | "SECOND_HIGHWAY")}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-heading font-medium"
                 >
                   <option value="MAIN_HIGHWAY">ทางหลวงสายหลัก</option>
                   <option value="SECOND_HIGHWAY">ทางหลวงสายรอง</option>
-                </select>
+                </SearchableSelect>
               </div>
 
               {/* Field 4: Label Display Mode */}
               <div>
                 <label className="text-slate-300 block mb-1">โหมดการแสดงป้ายชื่อบนแผนที่</label>
-                <select
+                <SearchableSelect aria-label="รูปแบบการแสดงป้าย"
                   value={labelDisplayMode}
                   onChange={(e) => setLabelDisplayMode(e.target.value as "hover" | "permanent" | "click")}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-heading font-medium"
@@ -211,7 +212,7 @@ export function GisUploadMappingPanel({
                   <option value="hover">แสดงเมื่อเลื่อนเมาส์ชี้</option>
                   <option value="permanent">แสดงตลอดเวลาบนแนวเส้น</option>
                   <option value="click">แสดงเมื่อคลิกดูรายละเอียด</option>
-                </select>
+                </SearchableSelect>
               </div>
             </div>
 
@@ -225,7 +226,7 @@ export function GisUploadMappingPanel({
                 {/* Lanes */}
                 <div>
                   <label className="text-slate-300 block mb-1">จำนวนช่องจราจร</label>
-                  <select
+                  <SearchableSelect aria-label="จำนวนช่องจราจร"
                     value={layerLanes}
                     onChange={(e) => setLayerLanes(e.target.value)}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -235,13 +236,13 @@ export function GisUploadMappingPanel({
                     <option value="4 ช่องจราจร">4 ช่องจราจร</option>
                     <option value="6 ช่องจราจร">6 ช่องจราจร</option>
                     <option value="8 ช่องจราจร">8 ช่องจราจร</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 {/* Surface Type */}
                 <div>
                   <label className="text-slate-300 block mb-1">ชนิดผิวจราจร</label>
-                  <select
+                  <SearchableSelect aria-label="ชนิดผิวทาง"
                     value={layerSurface}
                     onChange={(e) => setLayerSurface(e.target.value)}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -249,13 +250,13 @@ export function GisUploadMappingPanel({
                     <option value="AC.">AC.</option>
                     <option value="Conc.">Conc.</option>
                     <option value="DST.">DST.</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 {/* Responsible Subdivision */}
                 <div>
                   <label className="text-slate-300 block mb-1">หน่วยงานรับผิดชอบ</label>
-                  <select
+                  <SearchableSelect aria-label="หน่วยงานรับผิดชอบ"
                     value={layerResponsibleOffice}
                     onChange={(e) => setLayerResponsibleOffice(e.target.value)}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-amber-300 font-heading font-medium"
@@ -265,7 +266,7 @@ export function GisUploadMappingPanel({
                         {office.name}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
               </div>
             </div>

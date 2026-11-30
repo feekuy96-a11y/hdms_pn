@@ -65,7 +65,7 @@ test("freeform editor supports add, delete, split, join and multi-step undo redo
   await expect(page.getByText("ส่วนที่ 2 2 จุด", { exact: false })).toBeVisible();
   await undo.click();
 
-  const joinSelect = page.getByLabel("เลือกสายทางที่จะเชื่อม");
+  const joinSelect = page.getByRole("combobox", { name: "เลือกสายทางที่จะเชื่อม", exact: true });
   const joinOption = joinSelect.locator("option").filter({ hasText: "ทล.43 · ตอนทดสอบเชื่อม" });
   await expect(joinOption).toHaveCount(1);
   const joinValue = await joinOption.getAttribute("value");

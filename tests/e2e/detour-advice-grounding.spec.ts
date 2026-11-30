@@ -77,7 +77,7 @@ for (const detourLeavesDrawnRoute of [false, true]) {
       await field.fill(value);
       await field.blur();
     }
-    await page.getByLabel("โครงสร้างถนนสำหรับสองทิศทาง").selectOption("SHARED");
+    await page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
     await page.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
     await expect(page.getByText(/คำนวณทางเลี่ยงตามถนนสำเร็จ/)).toBeVisible();
     await page.getByRole("button", { name: "วิเคราะห์คำแนะนำ (ไป-กลับ)", exact: true }).click();

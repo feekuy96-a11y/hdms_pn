@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import {
   FileSpreadsheet,
@@ -88,9 +89,9 @@ export function HighwaySpecificationsTableSection({
           <span className="text-[11px] bg-slate-900 border border-slate-700 px-2.5 py-1.5 rounded-xl text-amber-300 font-mono">
             {highwaySectionGroups.length} ตอนควบคุม ({allHighwayFeatures.length} เส้นย่อย)
           </span>
-          <label className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2 text-xs text-slate-200 shadow-sm">
+          <div className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2 text-xs text-slate-200 shadow-sm">
             <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
-            <select
+            <SearchableSelect
               aria-label="ส่งออกโครงข่ายตามผลการค้นหา"
               defaultValue=""
               onChange={(e) => {
@@ -107,8 +108,8 @@ export function HighwaySpecificationsTableSection({
               <option value="kml">KML</option>
               <option value="kmz">KMZ</option>
               <option value="shapefile">Shapefile ZIP</option>
-            </select>
-          </label>
+            </SearchableSelect>
+          </div>
           <button
             type="button"
             onClick={() =>
@@ -149,9 +150,9 @@ export function HighwaySpecificationsTableSection({
               className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
             />
           </label>
-          <label className="block text-xs text-slate-300">
+          <div className="block text-xs text-slate-300">
             <span className="font-heading font-medium">สถานะแสดงผลบนแผนที่</span>
-            <select
+            <SearchableSelect
               aria-label="กรองสถานะแสดงผลบนแผนที่"
               value={highwayFilterVisibility}
               onChange={(e) => setHighwayFilterVisibility(e.target.value as "ALL" | "VISIBLE" | "HIDDEN")}
@@ -160,11 +161,11 @@ export function HighwaySpecificationsTableSection({
               <option value="ALL">ทั้งหมด (แสดงและซ่อน)</option>
               <option value="VISIBLE">เฉพาะที่แสดงบนแผนที่ (Eye)</option>
               <option value="HIDDEN">เฉพาะที่ซ่อนอยู่ (EyeOff)</option>
-            </select>
-          </label>
-          <label className="block text-xs text-slate-300">
+            </SearchableSelect>
+          </div>
+          <div className="block text-xs text-slate-300">
             <span className="font-heading font-medium">ประเภทสายทาง</span>
-            <select
+            <SearchableSelect
               aria-label="กรองประเภทสายทาง"
               value={highwayFilterType}
               onChange={(e) => setHighwayFilterType(e.target.value as "ALL" | "MAIN" | "SECONDARY")}
@@ -173,11 +174,11 @@ export function HighwaySpecificationsTableSection({
               <option value="ALL">ทุกประเภททางหลวง</option>
               <option value="MAIN">ทางหลวงสายหลัก</option>
               <option value="SECONDARY">ทางหลวงสายรอง</option>
-            </select>
-          </label>
-          <label className="block text-xs text-slate-300">
+            </SearchableSelect>
+          </div>
+          <div className="block text-xs text-slate-300">
             <span className="font-heading font-medium">หน่วยงานรับผิดชอบ</span>
-            <select
+            <SearchableSelect
               aria-label="กรองหน่วยงานรับผิดชอบ"
               value={highwayFilterOffice}
               onChange={(e) => setHighwayFilterOffice(e.target.value)}
@@ -189,8 +190,8 @@ export function HighwaySpecificationsTableSection({
                   {off}
                 </option>
               ))}
-            </select>
-          </label>
+            </SearchableSelect>
+          </div>
         </div>
       </div>
 

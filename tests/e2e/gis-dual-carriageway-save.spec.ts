@@ -35,8 +35,8 @@ test("dual-carriageway save persists both directional lines", async ({ page }) =
   await page.getByRole("complementary").getByRole("button", { name: /โครงข่ายสายทาง/ }).click();
   const routeRow = page.getByRole("row").filter({ hasText: "ตอนทดสอบคันทางคู่" }).first();
   await routeRow.getByRole("button", { name: "แนวถนน", exact: true }).click();
-  await page.getByLabel("โครงสร้างทางหลวงตามจริง").selectOption("DUAL_CARRIAGEWAY");
-  await expect(page.getByLabel("ทิศทางลูกศรจราจรบนเส้น")).toBeDisabled();
+  await page.getByRole("combobox", { name: "โครงสร้างทางหลวงตามจริง", exact: true }).selectOption("DUAL_CARRIAGEWAY");
+  await expect(page.getByRole("combobox", { name: "ทิศทางลูกศรจราจรบนเส้น", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "เกาะแนวถนน" }).click();
   await expect(page.getByText("แยก 2 คันทางจริง", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "บันทึกแนวถนน" }).click();

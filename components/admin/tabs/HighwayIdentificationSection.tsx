@@ -1,5 +1,7 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { compareFloodReferences, floodReferenceLabel } from "@/lib/flood-reference-options";
 import React from "react";
 import { FormSection } from "@/components/admin/ui";
 import { SystemDataPayload } from "@/db/default-data";
@@ -168,7 +170,7 @@ export function HighwayIdentificationSection({
           {parentEventMode === "EXISTING" && existingParentEvents.length > 0 && (
             <div>
               <label htmlFor="flood-parent-event-select" className="text-xs text-slate-300 block mb-1">เลือกเหตุการณ์หลักที่ต้องการเพิ่มช่วง กม. ย่อย</label>
-              <select
+              <SearchableSelect searchLabel="เหตุการณ์น้ำท่วมหลัก"
                 id="flood-parent-event-select"
                 value={selectedParentEventId}
                 onChange={(e) => {
@@ -193,7 +195,7 @@ export function HighwayIdentificationSection({
                     ทล.{ev.routeNo} ตอน{ev.sectionName} ({ev.segments.length} ช่วงย่อย)
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
           )}
 
@@ -462,14 +464,14 @@ export function HighwayIdentificationSection({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="detour-ref-flood-select" className="text-xs text-slate-300">ผูกกับจุดน้ำท่วมอ้างอิง</label>
-              <select
+              <SearchableSelect searchLabel="จุดน้ำท่วมอ้างอิง"
                 id="detour-ref-flood-select"
                 value={detourRefId}
                 onChange={(e) => setDetourRefId(e.target.value)}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
               >
                 <option value="">ไม่ผูกกับจุดน้ำท่วม</option>
-                {floodRoutes.map((f) => {
+                {[...floodRoutes].sort(compareFloodReferences).map((f) => {
                   const meta = parseFloodDirectionMeta(f.direction_meta, f);
                   const dirTag =
                     meta.directionCode === "A_TO_B"
@@ -481,11 +483,11 @@ export function HighwayIdentificationSection({
                           : "ไม่ระบุทิศ";
                   return (
                     <option key={f.id} value={f.id}>
-                      ทล.{f.route_no} กม.{f.km_start}–{f.km_end} ({dirTag}) · {f.section_name}
+                      {floodReferenceLabel(f)} ({dirTag})
                     </option>
                   );
                 })}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label htmlFor="detour-route-name-input" className="text-xs text-slate-300">ชื่อเส้นทางเลี่ยง *</label>

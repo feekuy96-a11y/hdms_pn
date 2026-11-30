@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { Trash2, X } from "lucide-react";
 import type { LonLat } from "@/lib/line-edit";
@@ -141,7 +142,7 @@ export function HighwayGeometryEditorPanel({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="text-slate-300 block mb-1">โครงสร้างทางหลวงตามจริง</label>
-              <select
+              <SearchableSelect
                 aria-label="โครงสร้างทางหลวงตามจริง"
                 value={carriagewayStructure}
                 onChange={(e) => {
@@ -162,11 +163,11 @@ export function HighwayGeometryEditorPanel({
                 <option value="SINGLE_CENTERLINE">ถนน 2 ทิศทาง (เส้นเดี่ยวกึ่งกลาง ⇄)</option>
                 <option value="DUAL_CARRIAGEWAY">ถนนมีเกาะกลาง (แยกเส้น A→B และ B→A ตามจริง)</option>
                 <option value="ONE_WAY">ถนนเดินรถทางเดียว (ลูกศรทิศทางเดียว →)</option>
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="text-slate-300 block mb-1">ทิศทางลูกศรจราจรบนเส้น</label>
-              <select
+              <SearchableSelect
                 aria-label="ทิศทางลูกศรจราจรบนเส้น"
                 value={arrowDirectionSetting}
                 disabled={carriagewayStructure === "DUAL_CARRIAGEWAY"}
@@ -177,7 +178,7 @@ export function HighwayGeometryEditorPanel({
                 <option value="FORWARD">→ ทิศทางเดียวตามแนว A → B</option>
                 <option value="REVERSE">← ทิศทางเดียวตามแนว B → A</option>
                 <option value="UNKNOWN">ไม่ระบุทิศทาง (ซ่อนลูกศรเพื่อป้องกันการเดาทิศทาง)</option>
-              </select>
+              </SearchableSelect>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
@@ -295,7 +296,7 @@ export function HighwayGeometryEditorPanel({
             <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
               <p className="text-xs font-semibold text-slate-200">เชื่อมกับสายทางอื่นในเลเยอร์เดียวกัน</p>
               <div className="flex flex-wrap gap-2">
-                <select
+                <SearchableSelect
                   aria-label="เลือกสายทางที่จะเชื่อม"
                   value={joinTargetIdx}
                   onChange={(event) => setJoinTargetIdx(event.target.value)}
@@ -307,7 +308,7 @@ export function HighwayGeometryEditorPanel({
                       {candidate.label} · ห่าง {candidate.gap < 1000 ? `${Math.round(candidate.gap)} ม.` : `${(candidate.gap / 1000).toFixed(1)} กม.`}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
                 <button
                   type="button"
                   disabled={!joinTargetIdx}
