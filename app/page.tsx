@@ -3,7 +3,7 @@
 import publicDisplayCopy from "@/config/public-display-copy.json";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LocalClosurePublicPage, useLocalClosureEvent } from "@/components/closure/LocalClosurePublicPage";
+import { PublicClosureNotices } from "@/components/closure/PublicClosureNotices";
 import Link from "next/link";
 import { websiteEmblemClip } from "@/lib/website-emblem";
 import "./citizen-theme.css";
@@ -115,7 +115,6 @@ function isFocusableAfterFocusExit(element: Element | null): element is HTMLElem
 }
 
 export default function HomePage() {
-  const localClosureEvent = useLocalClosureEvent();
   const adminUrl = process.env.NEXT_PUBLIC_ADMIN_URL?.startsWith("https://")
     ? process.env.NEXT_PUBLIC_ADMIN_URL
     : null;
@@ -602,7 +601,6 @@ export default function HomePage() {
   );
 
 
-  if (localClosureEvent) return <LocalClosurePublicPage key={localClosureEvent} eventId={localClosureEvent} data={systemData}/>;
 
   return (
     <div data-citizen-theme={citizenTheme} className="citizen-ui doh-readable min-h-dvh flex flex-col bg-surface-canvas text-slate-100 font-body"
@@ -661,6 +659,7 @@ export default function HomePage() {
         {/* Right Actions: Theme and Contact */}
         <div className="flex items-center gap-1.5 shrink-0">
           {!testPreview && fetchedAtLabel && <span className="citizen-traffic-time hidden xl:inline">ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น.</span>}
+          <PublicClosureNotices data={systemData} />
           <button type="button" className="citizen-theme-button citizen-theme-switch" onClick={toggleCitizenTheme}
             aria-label={citizenTheme === "light" ? "เปิดธีมมืด" : "เปิดธีมสว่าง"} aria-pressed={citizenTheme === "dark"}>
             <CitizenThemeSymbol day={citizenTheme === "dark"} />

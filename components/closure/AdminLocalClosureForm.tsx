@@ -101,13 +101,11 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
     catch {setFeedback("บันทึกไม่ได้ พื้นที่จัดเก็บของเบราว์เซอร์อาจเต็มหรือถูกปิด");}
   }
 
-  const viewHref=`${process.env.NEXT_PUBLIC_BASE_PATH||""}/?closure-view=${encodeURIComponent(eventId)}`;
   return <section aria-label="ข้อมูลปิดการจราจร" className="mt-4 grid gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-[var(--text-primary)]">
     <h4 className="flex items-center gap-2 text-sm font-bold"><Construction size={18} aria-hidden="true"/>ข้อมูลปิดการจราจร</h4>
     <p className="text-xs text-[var(--text-secondary)]">ปิดทั้งสองทิศทาง · ข้อมูลอยู่ในเบราว์เซอร์นี้ ไม่เปลี่ยนแผนที่ของผู้ใช้คนอื่น</p>
     {!open ? <div className="flex flex-wrap gap-2">
       <button className={button} type="button" onClick={()=>setOpen(true)}>{saved?"แก้ไขข้อมูลปิดการจราจร":"กรอกข้อมูลปิดการจราจร"}</button>
-      {saved&&<a className={button} href={viewHref} target="_blank" rel="noopener">ดูบนแผนที่หน้าประชาชน</a>}
     </div> : <form className="grid gap-4" onSubmit={save}>
       <div className="flex flex-wrap gap-2">
         {(["A","B"] as const).map(side=><button type="button" key={side} className={button} aria-pressed={pick===side} disabled={busy}
@@ -147,7 +145,6 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
       <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-3">
         <button disabled={busy} className={button+" bg-[var(--bg-input)]"}><Save size={16} aria-hidden="true"/>บันทึกข้อมูลปิดการจราจร</button>
         <button type="button" className={button} disabled={busy} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
-        {saved&&<a className={button} href={viewHref} target="_blank" rel="noopener">ดูบนแผนที่หน้าประชาชน</a>}
       </div>
       {feedback&&<p role="status" className="text-sm">{feedback}</p>}
     </form>}
