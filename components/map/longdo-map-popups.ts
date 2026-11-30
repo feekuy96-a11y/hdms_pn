@@ -649,7 +649,7 @@ export function buildDetourPopupHtml(
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
             </div>
             <div class="text-left min-w-0">
-              <div class="doh-detour-nav-label font-black text-xs leading-tight">${publicMode ? "นำทางจากฝั่งนี้" : "ดูบน Google Maps"}</div>
+              <div class="doh-detour-nav-label font-black text-xs leading-tight">${publicMode ? "ดูบน Google Map" : "ดูบน Google Maps"}</div>
               <div id="detour-nav-subtext-${safeId}" class="doh-detour-nav-sub text-[11px] font-bold leading-tight mt-0.5">
                 ${publicMode ? escapeHtml(isRev ? reverseLabel : forwardLabel) : isRev ? "(ขากลับ B ➔ A)" : "(ขาไป A ➔ B)"}
               </div>

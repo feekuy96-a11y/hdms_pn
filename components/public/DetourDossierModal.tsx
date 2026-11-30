@@ -407,7 +407,7 @@ export function DetourDossierModal({
                         </div>
                         <div className="text-left min-w-0">
                           <div className="font-heading text-xs sm:text-sm font-bold text-white leading-tight break-words">
-                            นำทางจากฝั่งนี้
+                            ดูบน Google Map
                           </div>
                           <div className="text-[0.75rem]/[1.1rem] font-medium text-emerald-100 mt-0.5 break-words">
                             {publicDetourDirectionText(viewingDetourModal, modalDetourDirection).label}

@@ -91,7 +91,7 @@ test("detour outline stays readable when background tiles fail and reverse path 
 test("citizen detail defaults to forward navigation and omits unsupported step lengths", async ({ page }) => {
   await mockRoutes(page);
   const dialog = await openDetails(page, false);
-  const maps = dialog.getByRole("link", { name: /^นำทางจากฝั่งนี้(?: |$)/ });
+  const maps = dialog.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
   const forward = dialog.getByRole("button", { name: "จาก ทล.42 ไป ทล.4061", exact: true });
   const reverse = dialog.getByRole("button", { name: "จาก ทล.4061 ไป ทล.42", exact: true });
   await expect(forward).toHaveAttribute("aria-pressed", "true");
@@ -131,7 +131,7 @@ test("citizen map popup opens forward Google Maps before any direction click", a
   await page.goto(`${base}/`);
   await page.locator(".doh-detour-symbol").first().press("Enter");
   const popup = page.locator(".doh-detour-popup");
-  const maps = popup.getByRole("button", { name: /^นำทางจากฝั่งนี้(?: |$)/ });
+  const maps = popup.getByRole("button", { name: /^ดูบน Google Map(?: |$)/ });
   for (const [label, origin, destination, selectDirection] of [
     ["จาก ทล.42 ไป ทล.4061", "6.86,101.237", "6.86,101.279", false],
     ["จาก ทล.4061 ไป ทล.42", "6.86,101.279", "6.86,101.237", true],

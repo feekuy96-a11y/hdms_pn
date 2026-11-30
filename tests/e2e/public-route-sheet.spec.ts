@@ -368,7 +368,7 @@ test("citizen map popups fit 360x640 mobile viewport without overflow or changin
   }).toEqual({ okWidth: true, okHeight: true, okLeft: true, okRight: true });
   await expect(detourPopup.locator('button[id^="detour-btn-fwd-"]')).toBeVisible();
   await expect(detourPopup.locator('button[id^="detour-btn-rev-"]')).toBeVisible();
-  await expect(detourPopup.getByRole("button", { name: /^นำทางจากฝั่งนี้(?: |$)/ })).toBeVisible();
+  await expect(detourPopup.getByRole("button", { name: /^ดูบน Google Map(?: |$)/ })).toBeVisible();
   await expect(detourPopup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   // Close button must not be obscured by top overlays or Leaflet zoom controls
