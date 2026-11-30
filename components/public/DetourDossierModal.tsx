@@ -101,7 +101,10 @@ export function DetourDossierModal({
   const hasChosenDirection = confirmedDirection?.id === viewingDetourModal.id && confirmedDirection.direction === modalDetourDirection;
   const startsAtUnavailableEnd = Boolean(endpointDirection && isRecordedDetourDirection(viewingDetourModal.direction_mode) &&
     !isDetourDirectionAllowed(viewingDetourModal.direction_mode, endpointDirection));
-  const requiresDirectionChoice = !hasChosenDirection && startsAtUnavailableEnd;
+  const chosenByEndpoint = endpointDirection === modalDetourDirection &&
+    isDetourDirectionAllowed(viewingDetourModal.direction_mode, modalDetourDirection);
+  const requiresDirectionChoice = !hasChosenDirection && !chosenByEndpoint &&
+    (viewingDetourModal.direction_mode === "TWO_WAY" || startsAtUnavailableEnd);
   return (
     <div
       className="citizen-detour-dossier fixed inset-0 z-[700] hdms-detail-popup-layout bg-slate-950/80 backdrop-blur-xs animate-fade-in sm:p-4"
@@ -332,7 +335,7 @@ export function DetourDossierModal({
                     <div className="min-w-0">
                       <div className="text-[0.75rem]/[1.1rem] text-slate-400">เวลาเดินทาง</div>
                       <strong className="font-heading font-bold text-xs sm:text-sm text-white block break-words">
-                        {timeline.estimatedDurationText.replace(/^เวลา(?=ประมาณ)/, "")}
+                        {timeline.estimatedMinutes !== null ? `ประมาณ ${timeline.estimatedMinutes} นาที` : timeline.estimatedDurationText}
                       </strong>
                     </div>
                   </div>

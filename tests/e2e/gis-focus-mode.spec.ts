@@ -1433,7 +1433,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   await expect(popup).toHaveCount(0);
 });
 
-test("public recommendation defaults forward and both endpoints remain actionable", async ({ page, isMobile }) => {
+test("public recommendation requires a direction choice and both endpoints link to that choice", async ({ page, isMobile }) => {
   const data = createMockPayload();
   await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: data }));
   await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
@@ -1447,7 +1447,7 @@ test("public recommendation defaults forward and both endpoints remain actionabl
     await list.getByRole("button", { name: /เส้นทางเลี่ยง ปน\.2043/ }).click();
     const detail = page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
     const maps = (container: typeof detail) => container.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
-    await expect(maps(detail)).toHaveCount(1);
+    await expect(maps(detail)).toHaveCount(0);
     await detail.locator(`[data-public-detour-direction="${reverse ? "REVERSE" : "FORWARD"}"]`).click();
     const url = await maps(detail).getAttribute("href");
     expect(url).toBeTruthy();
@@ -1517,7 +1517,7 @@ for (const mode of ["TWO_WAY", "FORWARD_ONLY", "REVERSE_ONLY"] as const) {
       await activate(popup.getByRole("button", { name: `${startsHere ? "เลือกนำทาง" : "ดูทิศทางที่เปิด"} ${directionArrow}`, exact: true }));
       await expect(popup).toHaveCount(0);
       await expect(detail).toBeVisible();
-      const navigation = detail.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
+      const navigation = detail.getByRole("link", { name: "นำทางจากฝั่งนี้" });
       const directionButton = (direction: string) => detail.locator(`[data-public-detour-direction="${direction}"]`);
       if (mode !== "TWO_WAY") {
         const invalid = mode === "FORWARD_ONLY" ? "REVERSE" : "FORWARD";

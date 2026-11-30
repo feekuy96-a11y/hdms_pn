@@ -560,6 +560,7 @@ export default function HomePage() {
       <h3 className="px-1 text-xs font-heading font-bold text-amber-300">ทางเลี่ยง ({filteredDetours.length} เส้นทาง)</h3>
       {filteredDetours.map((route) => {
         const linkedEvents = getLinkedEventsForDetour(route, systemData);
+        const primaryLinked = linkedEvents[0]?.primaryFlood ?? null;
         return (
           <button
             key={route.id}
@@ -569,7 +570,13 @@ export default function HomePage() {
               setReturnToDetourList(isMobileDrawerOpen);
               setIsMobileDrawerOpen(false);
               setDetourModal({ route });
-              setModalDetourDirection(defaultDetourDirection(route.direction_mode) || "FORWARD");
+              const linkedMeta = primaryLinked ? parseFloodDirectionMeta(primaryLinked.direction_meta, primaryLinked) : null;
+              const linkedDir = linkedEvents[0]?.links[0]?.detourDirection;
+              setModalDetourDirection(
+                linkedDir === "REVERSE" || linkedMeta?.directionCode === "B_TO_A" || route.direction_mode === "REVERSE_ONLY"
+                  ? "REVERSE"
+                  : "FORWARD"
+              );
             }}
           >
             <span className="flex min-w-0 items-start justify-between gap-2">
