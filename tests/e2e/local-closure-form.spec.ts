@@ -37,7 +37,7 @@ async function open(page:Page,isMobile:boolean) {
   return page.getByRole("region",{name:"ข้อมูลปิดการจราจร"});
 }
 
-test("closure details, map and photo persist locally and appear on both pages only in the recording browser",async({ page,context,browser,isMobile,baseURL })=>{
+test("closure draft remains private to the Admin recording browser",async({ page,context,isMobile,baseURL })=>{
   const unexpected:string[]=[],origin=new URL(baseURL!).origin;
   await fixture(page,origin,unexpected);
   const section=await open(page,isMobile);
@@ -68,39 +68,16 @@ test("closure details, map and photo persist locally and appear on both pages on
   await expect(section.getByRole("img",{name:"รูปจุดปิด A"})).toBeVisible();
   await save.click();
   await expect(section.getByRole("status")).toContainText("บันทึกข้อมูลในเบราว์เซอร์นี้แล้ว");
-  const link=section.getByRole("link",{name:"ดูบนแผนที่หน้าประชาชน"});
-  const href=await link.getAttribute("href");
-  expect(href).toContain("?closure-view=");
-  const publicPage=await context.newPage();
-  await fixture(publicPage,origin,unexpected);
-  await publicPage.goto(href!);
-  await expect(publicPage.getByRole("heading",{name:"ข้อมูลปิดการจราจร"})).toBeVisible();
-  await expect(publicPage.getByText("ปิดทั้งสองทิศทาง · กม. 0+000 ถึง กม. 12+000")).toBeVisible();
-  const savedMap=publicPage.getByTestId("local-closure-map").locator(".leaflet-container");
-  await expect(savedMap).toBeVisible();
-  await expect(savedMap.locator(".doh-draft-endpoint")).toHaveCount(2);
-  await expect(savedMap.locator(".doh-draft-endpoint.leaflet-marker-draggable")).toHaveCount(0);
-  await expect.poll(()=>savedMap.evaluate(el=>{
-    const map=el.getBoundingClientRect();
-    return [...el.querySelectorAll(".doh-draft-endpoint")].every(pin=>{
-      const box=pin.getBoundingClientRect(),x=box.x+box.width/2,y=box.y+box.height/2;
-      return x>=map.left&&x<=map.right&&y>=map.top&&y<=map.bottom;
-    });
-  })).toBe(true);
-  await expect(publicPage.getByRole("img",{name:"รูปจุดปิด A"})).toBeVisible();
-  await expect(publicPage.getByText("ทางเลี่ยงประกอบข้อมูล",{exact:true})).toBeVisible();
+  await expect(section.getByRole("link",{name:"ดูบนแผนที่หน้าประชาชน"})).toHaveCount(0);
   const reread=await open(page,isMobile);
   await reread.getByRole("button",{name:"แก้ไขข้อมูลปิดการจราจร"}).click();
   await expect(reread.getByLabel("เหตุผลที่ปิด")).toHaveValue("ระดับน้ำสูง");
   await expect(reread.getByLabel("หลัก กม. B")).toHaveValue("12+000");
-  await publicPage.goto(base+"/");
+  const publicPage=await context.newPage();
+  await fixture(publicPage,origin,unexpected);
+  await publicPage.goto(base+"/?closure-view="+encodeURIComponent("EV-"+flood.id));
+  await expect(publicPage.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true})).toBeVisible();
   await expect(publicPage.getByRole("heading",{name:"ข้อมูลปิดการจราจร"})).toHaveCount(0);
-  const other=await browser.newContext();
-  try {
-    const outside=await other.newPage();await fixture(outside,origin,unexpected);
-    await outside.goto(new URL(href!,origin).toString());
-    await expect(outside.getByText("ไม่พบข้อมูลในเบราว์เซอร์นี้", {exact:false})).toBeVisible();
-    await expect(outside.getByText("ระดับน้ำสูง",{exact:true})).toHaveCount(0);
-  } finally {await other.close();}
+  await expect(publicPage.getByText("ข้อสังเกตจากพื้นที่",{exact:true})).toHaveCount(0);
   expect(unexpected).toEqual([]);
 });

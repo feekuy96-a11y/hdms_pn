@@ -3,7 +3,7 @@
 import publicDisplayCopy from "@/config/public-display-copy.json";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LocalClosurePublicPage, useLocalClosureEvent } from "@/components/closure/LocalClosurePublicPage";
+import { PublicClosureNotices } from "@/components/closure/PublicClosureNotices";
 import Link from "next/link";
 import { websiteEmblemClip } from "@/lib/website-emblem";
 import "./citizen-theme.css";
@@ -115,7 +115,6 @@ function isFocusableAfterFocusExit(element: Element | null): element is HTMLElem
 }
 
 export default function HomePage() {
-  const localClosureEvent = useLocalClosureEvent();
   const adminUrl = process.env.NEXT_PUBLIC_ADMIN_URL?.startsWith("https://")
     ? process.env.NEXT_PUBLIC_ADMIN_URL
     : null;
@@ -602,7 +601,6 @@ export default function HomePage() {
   );
 
 
-  if (localClosureEvent) return <LocalClosurePublicPage key={localClosureEvent} eventId={localClosureEvent} data={systemData}/>;
 
   return (
     <div data-citizen-theme={citizenTheme} className="citizen-ui doh-readable min-h-dvh flex flex-col bg-surface-canvas text-slate-100 font-body"
@@ -918,7 +916,9 @@ export default function HomePage() {
             publicStatusSummary={!showDossier && !viewingDetourModal && !isContactOpen ? (
               <div className={isMobileDrawerOpen ? "hidden lg:block" : undefined}>
                 <CitizenMapStatus systemData={systemData} selected={mapPassability}
-                  onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState} />
+                  onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState}>
+                  <PublicClosureNotices data={systemData} />
+                </CitizenMapStatus>
               </div>
             ) : undefined}
             isSidebarCollapsed={isSidebarCollapsed}

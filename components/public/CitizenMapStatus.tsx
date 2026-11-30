@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { TrafficStatusGlyph } from "./TrafficStatusGlyph";
 import "./CitizenStatusSurfaces.css";
 import type { FloodRoute, SystemDataPayload } from "@/db/default-data";
@@ -21,12 +21,13 @@ export function recordedPassability(route: FloodRoute): MapPassability {
   return status === "CAUTION" ? "NO_SMALL_VEHICLES" : status;
 }
 
-export function CitizenMapStatus({ systemData, selected, onFilter, onDetours, readState }: {
+export function CitizenMapStatus({ systemData, selected, onFilter, onDetours, readState, children }: {
   systemData: SystemDataPayload;
   selected: MapPassability | "ALL";
   onFilter: (value: MapPassability | "ALL") => void;
   onDetours: () => void;
   readState: PublicReadState;
+  children?: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { count, detours, totals } = useMemo(() => {
@@ -56,6 +57,7 @@ export function CitizenMapStatus({ systemData, selected, onFilter, onDetours, re
           {readState === "stale" && <p className="citizen-map-status-note">{PUBLIC_READ_MESSAGES.stale}</p>}
         </>
       )}
+      {children}
       {selected !== "ALL" && (
         <button type="button" className="citizen-clear-status" onClick={() => onFilter("ALL")} aria-label="ล้างตัวกรองสถานะ">
           {mapPassabilityLabel(selected)}<span aria-hidden="true">×</span>
