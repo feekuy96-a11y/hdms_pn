@@ -77,7 +77,7 @@ export function CitizenOfficeDirectory({ offices, hotlinePhone, onClose }: { off
         </header>
         <div className="citizen-office-scroll">
           <a href={`tel:${hotlinePhone}`} aria-label={`โทรสายด่วน ${hotlinePhone}`}
-            className="citizen-mobile-hotline mb-3 min-h-11 items-center gap-2 rounded-lg border border-surface px-3 font-bold">
+            className="citizen-office-hotline mb-3 min-h-11 items-center gap-2 rounded-lg border border-surface px-3 font-bold">
             <Phone size={16} aria-hidden="true" /> สายด่วน {hotlinePhone}
           </a>
           <h3 className="mb-2 text-sm font-bold">สำนักงานใหญ่</h3>

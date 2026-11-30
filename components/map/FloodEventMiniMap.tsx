@@ -38,6 +38,7 @@ export function FloodEventMiniMap({ flood }: { flood: FloodRoute }) {
   useEffect(() => {
     let cancelled = false;
     let map: any = null;
+    let resizeObserver: ResizeObserver | undefined;
 
     async function initMiniMap() {
       if (!containerRef.current) return;
@@ -73,12 +74,26 @@ export function FloodEventMiniMap({ flood }: { flood: FloodRoute }) {
         : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
       L.tileLayer(tileUrl, { maxZoom: 18 }).addTo(map);
 
-      if (latLngs.length >= 2) {
-        const line = L.polyline(latLngs, { color: "#ef4444", weight: 5, opacity: 0.92 }).addTo(map);
-        map.fitBounds(line.getBounds(), { padding: [18, 18], maxZoom: 15, animate: false });
-      } else {
-        map.setView(midPoint, 14, { animate: false });
-      }
+      const line = latLngs.length >= 2
+        ? L.polyline(latLngs, { color: "#ef4444", weight: 5, opacity: 0.92 }).addTo(map)
+        : null;
+      const mapElement = containerRef.current;
+      let previousSize = "";
+      const fitLocation = () => {
+        const { clientWidth, clientHeight } = mapElement;
+        const size = `${clientWidth}x${clientHeight}`;
+        if (!clientWidth || !clientHeight || size === previousSize) return;
+        previousSize = size;
+        map.invalidateSize({ pan: false, animate: false });
+        if (line) {
+          map.fitBounds(line.getBounds(), { paddingTopLeft: [18, 42], paddingBottomRight: [18, 18], maxZoom: 15, animate: false });
+        } else {
+          map.setView(midPoint, 14, { animate: false });
+        }
+      };
+      fitLocation();
+      resizeObserver = new ResizeObserver(fitLocation);
+      resizeObserver.observe(mapElement);
 
       const cleanRoute = String(flood.route_no || "").replace(/^(?:ทล|ปน)\.?\s*/i, "").trim();
       const pinIcon = L.divIcon({
@@ -94,13 +109,14 @@ export function FloodEventMiniMap({ flood }: { flood: FloodRoute }) {
         iconSize: [0, 0],
         iconAnchor: [0, 0],
       });
-      L.marker(midPoint, { icon: pinIcon, interactive: false }).addTo(map);
+      L.marker(midPoint, { icon: pinIcon, interactive: false, keyboard: false }).addTo(map);
     }
 
     void initMiniMap();
 
     return () => {
       cancelled = true;
+      resizeObserver?.disconnect();
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -114,7 +130,7 @@ export function FloodEventMiniMap({ flood }: { flood: FloodRoute }) {
     <div
       ref={containerRef}
       aria-label={`แผนที่แสดงตำแหน่งเหตุการณ์ ทล.${flood.route_no}`}
-      className="h-32 w-full overflow-hidden rounded-xl border border-slate-700/80 bg-[#0b1528]"
+      className="h-full w-full overflow-hidden rounded-xl border border-slate-700/80 bg-[#0b1528]"
     />
   );
 }

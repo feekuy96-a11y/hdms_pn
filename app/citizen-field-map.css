@@ -1,6 +1,6 @@
 /* Public mobile field atlas. Only paint the working shell; Leaflet, the
    status grid, panel lifecycles and their stacking stay with their owners. */
-.citizen-field-sign,.citizen-themed-symbol,.citizen-mobile-hotline { display: none; }
+.citizen-field-sign,.citizen-themed-symbol { display: none; }
 .citizen-traffic-card-value { display: contents; }
 
 @media (max-width: 1023px) {
@@ -88,7 +88,6 @@
   }
   .citizen-ui .citizen-brand-existing { display: none; }
 
-  .citizen-ui .citizen-header .citizen-hotline,
   .citizen-ui .citizen-theme-switch .citizen-theme-legacy { display: none; }
 
   .citizen-ui .citizen-header .citizen-theme-switch {
@@ -120,7 +119,7 @@
   }
   .citizen-ui .citizen-theme-symbol-rim { stop-color: var(--symbol-rim); }
   .citizen-ui .citizen-theme-symbol-shadow { stop-color: var(--symbol-shadow); }
-  .citizen-ui .citizen-mobile-hotline {
+  .citizen-ui .citizen-office-hotline {
     display: inline-flex;
     color: var(--cit-action);
     background: var(--atlas-detail);

@@ -94,7 +94,13 @@ test("mobile shortcuts fit with 44px hit regions and desktop keeps the existing 
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(nav).toBeHidden();
   await expect(page.getByPlaceholder(/ค้นหาสายทาง.*ทล[.]43/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "โทรสายด่วน 1586", exact: true })).toBeVisible();
+  const header = page.getByRole("banner");
+  const contact = header.getByRole("button", { name: "ติดต่อ", exact: true });
+  await expect(contact).toBeVisible();
+  await expect(header.getByRole("link", { name: "โทรสายด่วน 1586", exact: true })).toHaveCount(0);
+  const themeBox = (await header.getByRole("button", { name: /เปิดธีม/ }).boundingBox())!;
+  const contactBox = (await contact.boundingBox())!;
+  expect(contactBox.x).toBeGreaterThanOrEqual(themeBox.x + themeBox.width);
 });
 
 test("citizen theme inverts active filters without dimming the basemap or overlays", async ({ page }) => {
@@ -277,11 +283,13 @@ test("citizen directory lists six offices in order and enables only verified sto
   const opener = isMobile
     ? page.getByRole("navigation", { name: "เมนูประชาชน" }).getByRole("button", { name: "ติดต่อ", exact: true })
     : page.getByRole("button", { name: "ติดต่อ", exact: true });
-  if (!isMobile) await expect(page.getByRole("link", { name: "โทรสายด่วน 1586", exact: true })).toHaveAttribute("href","tel:1586");
+  await expect(page.getByRole("banner").getByRole("link", { name: "โทรสายด่วน 1586", exact: true })).toHaveCount(0);
   await opener.click();
   const directory = page.getByRole("dialog", { name: "ติดต่อหน่วยงาน" });
   await expect(directory).toBeVisible();
-  if (isMobile) await expect(directory.getByRole("link", { name: "โทรสายด่วน 1586", exact: true })).toHaveAttribute("href","tel:1586");
+  const hotline = directory.getByRole("link", { name: "โทรสายด่วน 1586", exact: true });
+  await expect(hotline).toBeVisible();
+  await expect(hotline).toHaveAttribute("href","tel:1586");
   await expect(page.getByRole("dialog")).toHaveCount(1);
   expect(await directory.locator("article h3").allTextContents()).toEqual(officeNames);
   const hq = directory.locator("article").filter({ hasText: officeNames[0] });

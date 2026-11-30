@@ -44,6 +44,9 @@ test("mobile flood essentials remain above scroll with compact loaded photo or n
     await expect(body.locator(":scope > *").nth(0)).toHaveClass(/citizen-incident-photo/);
     await expect(body.locator(":scope > *").nth(1)).toHaveClass(/citizen-incident-details/);
     await expect(body.locator(":scope > *").nth(2)).toHaveClass(/citizen-incident-facts/);
+    const facts = body.getByRole("group", { name: "ระดับน้ำและส่วนถนนที่ได้รับผลกระทบ" });
+    await expect(facts.locator(".citizen-water-value")).toHaveText("30");
+    await expect(facts.getByText(/แนวโน้ม/)).toHaveCount(0);
     await expect(dialog.locator("time")).toHaveCount(1);
     if (hasPhoto === true) {
       await expect.poll(() => capture.locator("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
@@ -69,6 +72,17 @@ test("mobile flood essentials remain above scroll with compact loaded photo or n
     }, { message: `All essentials initially in view at ${width}×${height}/${scale}%` }).toBe(true);
     await source.scrollIntoViewIfNeeded();
     await expect(source).toBeInViewport();
+    if (width === 390) {
+      const frame = dialog.locator("[data-flood-dossier-map-frame]");
+      const map = frame.getByLabel(/แผนที่แสดงตำแหน่งเหตุการณ์/);
+      await map.scrollIntoViewIfNeeded();
+      await expect(map.locator(".doh-flood-minimap-pin > div > div")).toBeVisible();
+      await expect.poll(async () => {
+        const [frameBox, mapBox] = await Promise.all([frame.boundingBox(), map.boundingBox()]);
+        return !!frameBox && !!mapBox && frameBox.height >= 128 &&
+          Math.abs(frameBox.height - mapBox.height) <= 1 && Math.abs(frameBox.width - mapBox.width) <= 1;
+      }).toBe(true);
+    }
     const close = dialog.getByRole("button", { name: "ปิดรายละเอียด", exact: true });
     const closeBox = (await close.boundingBox())!;
     expect(closeBox.height).toBeGreaterThanOrEqual(43.99);

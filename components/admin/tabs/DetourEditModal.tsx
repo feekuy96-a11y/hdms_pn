@@ -1,5 +1,6 @@
 "use client";
 
+import { DetourFloodReferenceSelect } from "./DetourFloodReferenceSelect";
 import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
 
 import React from "react";
@@ -527,7 +528,7 @@ export function DetourEditModal({
         {/* Modal Body */}
         <div className="space-y-3.5 text-xs">
           {/* Row 1: Name & Linked Flood */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid gap-3">
             <div>
               <label htmlFor="edit-detour-name-input" className="text-slate-300 block mb-1">
                 ชื่อเส้นทางเลี่ยง *
@@ -542,27 +543,11 @@ export function DetourEditModal({
               />
             </div>
 
-            <div>
-              <label htmlFor="edit-detour-ref-select" className="text-slate-300 block mb-1">
-                ผูกกับจุดน้ำท่วมอ้างอิง
-              </label>
-              <select
-                id="edit-detour-ref-select"
-                value={editDetourRefId}
-                onChange={(e) => setEditDetourRefId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white"
-              >
-                <option value="">-- ไม่ระบุ --</option>
-                {floodList.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    ทล.{f.route_no} - {f.section_name}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1 text-[11px] text-sky-300/90 leading-snug">
-                ช่องนี้เป็นจุดน้ำท่วมอ้างอิงเดิม (Legacy) การผูกหลายเหตุการณ์สามารถจัดการได้อย่างปลอดภัยผ่านปุ่ม &quot;จัดการความสัมพันธ์ (หลายจุด)&quot; โดยไม่ถูกหน้านี้เขียนทับ
-              </p>
-            </div>
+            <DetourFloodReferenceSelect
+              records={floodList}
+              value={editDetourRefId}
+              onChange={setEditDetourRefId}
+            />
           </div>
 
           {/* Row 2: Directional Advice Header & Switch Tabs */}

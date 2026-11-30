@@ -57,7 +57,12 @@ test("public geolocation grant recenters and denial keeps the same map and zoom 
 test("configured public hotline and desktop staff destinations are valid links without launching them", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(base + "/");
-  await expect(page.getByRole("link", { name: `โทรสายด่วน ${mockPhone}` })).toHaveAttribute("href", `tel:${mockPhone}`);
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("link", { name: `โทรสายด่วน ${mockPhone}` })).toHaveCount(0);
+  await header.getByRole("button", { name: "ติดต่อ", exact: true }).click();
+  const directory = page.getByRole("dialog", { name: "ติดต่อหน่วยงาน" });
+  await expect(directory.getByRole("link", { name: `โทรสายด่วน ${mockPhone}` })).toHaveAttribute("href", `tel:${mockPhone}`);
+  await directory.getByRole("button", { name: "ปิดหน้าติดต่อ" }).click();
   await expect(page.getByText(`ติดต่อศูนย์ความปลอดภัย: ${mockPhone}`, { exact: true })).toBeVisible();
   const staff = page.getByRole("link", { name: "สำหรับเจ้าหน้าที่", exact: true });
   if (configuredStaffUrl) await expect(staff).toHaveAttribute("href", configuredStaffUrl);

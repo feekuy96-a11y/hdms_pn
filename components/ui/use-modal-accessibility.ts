@@ -7,6 +7,11 @@ const focusableSelector = [
   'select:not([disabled])', 'textarea:not([disabled])', '[tabindex]:not([tabindex="-1"])',
 ].join(",");
 
+function hasOpenNativePicker(dialog: HTMLElement | null): boolean {
+  return !!dialog && CSS.supports("selector(select:open)") &&
+    !!dialog.querySelector("select[data-hdms-native-picker]:open");
+}
+
 /** Focus, Escape and Tab containment shared by every Admin dialog. */
 export function useModalAccessibility(isOpen: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -18,7 +23,7 @@ export function useModalAccessibility(isOpen: boolean, onClose: () => void) {
     if (!isOpen) return;
     returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || hasOpenNativePicker(dialogRef.current)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onCloseRef.current();
@@ -39,6 +44,7 @@ export function useModalAccessibility(isOpen: boolean, onClose: () => void) {
 
   const onKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
+      if (hasOpenNativePicker(dialogRef.current)) return;
       event.preventDefault();
       onCloseRef.current();
       return;

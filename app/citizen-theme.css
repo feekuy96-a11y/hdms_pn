@@ -41,13 +41,12 @@
 .citizen-ui .citizen-logo svg { color: inherit; }
 .citizen-ui .citizen-brand-name { color: var(--cit-ink); font-weight: 800; }
 .citizen-ui .citizen-header h1 { color: var(--cit-sub); }
-.citizen-ui .citizen-header .citizen-hotline,
 .citizen-ui .citizen-theme-button {
   display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
   min-width: 44px; min-height: 44px; padding-inline: .55rem; border-radius: 12px;
   color: var(--cit-action); background: var(--surface-card); border: 1px solid var(--surface-border); box-shadow: none;
 }
-.citizen-ui .citizen-header .citizen-hotline:hover,.citizen-ui .citizen-theme-button:hover { background: var(--cit-selected); }
+.citizen-ui .citizen-theme-button:hover { background: var(--cit-selected); }
 .citizen-ui :where(button, a, input, select, [tabindex]):focus-visible { outline: 2px solid var(--focus-ring) !important; outline-offset: 2px; }
 .citizen-ui .citizen-sidebar { width: min(34%, 25.5rem); }
 .citizen-ui .citizen-nav,
@@ -134,8 +133,6 @@
 @media (max-width: 360px) {
   .citizen-ui .citizen-header { gap: .375rem; }
   .citizen-ui .citizen-header .citizen-logo { width: 30px; height: 34px; }
-  .citizen-ui .citizen-header .citizen-hotline { padding-inline: .375rem; font-size: .75rem; }
-  .citizen-ui .citizen-header .citizen-hotline svg { display: none; }
 }
 .citizen-ui .leaflet-popup-tip { box-shadow:none!important }
 .citizen-ui .citizen-map-focus { background:var(--surface-panel);border-color:var(--surface-border);box-shadow:var(--cit-shadow);backdrop-filter:none; }
@@ -158,6 +155,7 @@
 .citizen-ui .citizen-office-sheet { display:flex; flex-direction:column; max-height: min(85dvh,52rem); }
 .citizen-ui .citizen-office-head { display:flex; gap:.6rem; justify-content:space-between; align-items:center; padding:.75rem 1rem; border-bottom:1px solid var(--surface-border); }
 .citizen-ui .citizen-office-head p,.citizen-ui .citizen-office-card p { color:var(--cit-sub); font-size:.82rem; line-height:1.45; overflow-wrap:anywhere; }
+.citizen-ui .citizen-office-hotline { display:inline-flex; color:var(--cit-action); background:var(--surface-panel); }
 .citizen-ui .citizen-office-scroll { min-height:0; overflow:auto; overscroll-behavior:contain; padding: .85rem 1rem max(1rem,env(safe-area-inset-bottom)); scrollbar-color:var(--cit-sub) var(--surface-panel); }
 .citizen-ui .citizen-office-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:.65rem; }
 .citizen-ui .citizen-office-card { background:var(--surface-card); border:1px solid var(--surface-border); border-radius:12px; padding:.7rem; display:flex; flex-direction:column; justify-content:space-between; gap:.55rem; min-width:0; }
@@ -286,7 +284,8 @@
   .citizen-ui .citizen-brand-name { font-size:.78rem;line-height:1.35; }
   .citizen-ui .citizen-header h1 { font-size:.72rem;line-height:1.35; }
   .citizen-ui .citizen-office-head { padding:.55rem .8rem; }
-  .citizen-ui .citizen-office-scroll { padding-inline:.8rem; }
+  .citizen-ui .citizen-office-hotline { display:inline-flex; color:var(--cit-action); background:var(--surface-panel); }
+.citizen-ui .citizen-office-scroll { padding-inline:.8rem; }
 }
 /* A tablet may have a wide viewport and still use a finger instead of a mouse. */
 @media (pointer:coarse) {
