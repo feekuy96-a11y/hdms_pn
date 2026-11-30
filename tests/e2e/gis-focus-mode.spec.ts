@@ -1233,15 +1233,15 @@ test("public focus endpoint markers inspect A and B without changing travel dire
   await pointA.press("Enter");
   const popup = page.locator("[data-detour-endpoint]");
   const leafletPopup = page.locator(".leaflet-popup");
-  await expect(popup.getByRole("heading", { name: "A · จุดเริ่มต้น" })).toBeVisible();
-  await expect(pointA).toHaveAccessibleName("A · จุดเริ่มต้น (ปลายทางของขากลับ B → A)");
+  await expect(popup.getByRole("heading", { name: "จุด A" })).toBeVisible();
+  await expect(pointA).toHaveAccessibleName("จุด A (จุดสิ้นสุดขากลับ (B → A))");
   await expect(popup.locator(".citizen-endpoint-caption")).toHaveText("ทะเบียนภาพจุด A");
   const guide = popup.locator("[data-endpoint-guide]");
   await expect(guide).toContainText("สะพานขากลับ");
   await expect(guide).not.toContainText("สะพานกลางทาง");
   await expect(guide.getByRole("listitem")).toHaveCount(3);
   await expect(popup.locator("[data-endpoint-locality]")).toContainText("ต.ตัวอย่าง ก");
-  const endpointPhoto = popup.getByRole("button", { name: "เปิดภาพขนาดเต็ม A · จุดเริ่มต้น" });
+  const endpointPhoto = popup.getByRole("button", { name: "เปิดภาพขนาดเต็ม จุด A" });
   const photoBox = await endpointPhoto.locator("img").boundingBox();
   expect(photoBox!.width / photoBox!.height).toBeCloseTo(16 / 9, 1);
   await endpointPhoto.click();
@@ -1255,10 +1255,10 @@ test("public focus endpoint markers inspect A and B without changing travel dire
   await expect(popup).toHaveCount(0);
   await expect(pointA).toBeFocused();
 
-  await expect(pointB).toHaveAccessibleName("B · จุดสิ้นสุด (ต้นทางของขากลับ B → A)");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขากลับ (B → A))");
   await pointB.press("Enter");
   await expect(leafletPopup).toHaveCount(1);
-  await expect(popup.getByRole("heading", { name: "B · จุดสิ้นสุด" })).toBeVisible();
+  await expect(popup.getByRole("heading", { name: "จุด B" })).toBeVisible();
   await expect(popup.locator("[data-endpoint-locality]")).toContainText("ต.ตัวอย่าง ข");
   await expect(popup.getByRole("img")).toHaveCount(0);
   await expect(focusBar).toContainText("ขากลับ (B → A)");
@@ -1383,17 +1383,17 @@ test("public overview A and B use the same anchored inspector, retaining the cho
     await zoomIn.click();
     await expect.poll(zoomLevel).toBeGreaterThan(previous);
   }
-  await expect(pointB).toHaveAccessibleName("B · จุดสิ้นสุด (ปลายทางของขาไป A → B)");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดสิ้นสุดขาไป (A → B))");
   await symbol.press("Enter");
   await page.locator(".doh-detour-popup").getByRole("button", { name: "ขากลับ B → A" }).click();
   await page.locator(".leaflet-popup-close-button").click();
-  await expect(pointB).toHaveAccessibleName("B · จุดสิ้นสุด (ต้นทางของขากลับ B → A)");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขากลับ (B → A))");
   await zoomIn.click();
-  await expect(pointB).toHaveAccessibleName("B · จุดสิ้นสุด (ต้นทางของขากลับ B → A)");
+  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขากลับ (B → A))");
   await pointB.press("Enter");
   const popup = page.locator("[data-detour-endpoint]");
-  await expect(popup.getByRole("heading", { name: "B · จุดสิ้นสุด" })).toBeVisible();
-  const photoB = popup.getByRole("button", { name: "เปิดภาพขนาดเต็ม B · จุดสิ้นสุด" });
+  await expect(popup.getByRole("heading", { name: "จุด B" })).toBeVisible();
+  const photoB = popup.getByRole("button", { name: "เปิดภาพขนาดเต็ม จุด B" });
   await photoB.click();
   const viewer = page.getByRole("dialog", { name: "ภาพถ่ายสถานการณ์ขนาดเต็ม" });
   await expect(viewer.getByRole("img")).toBeVisible();
@@ -1403,13 +1403,13 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
 
-  await expect(pointA).toHaveAccessibleName("A · จุดเริ่มต้น (ปลายทางของขากลับ B → A)");
+  await expect(pointA).toHaveAccessibleName("จุด A (จุดสิ้นสุดขากลับ (B → A))");
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
   }
   await pointA.press("Enter");
-  await expect(popup.getByRole("heading", { name: "A · จุดเริ่มต้น" })).toBeVisible();
+  await expect(popup.getByRole("heading", { name: "จุด A" })).toBeVisible();
   await expect(popup).toContainText("ข้อมูลปลาย A ในแผนที่รวม");
   const advice = popup.locator("[data-endpoint-guide]");
   await expect(advice).toContainText("ผ่านแยกกลับ");
