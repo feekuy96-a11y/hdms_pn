@@ -915,11 +915,17 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
     const publicMobileEndpoint = window.innerWidth < 640 &&
       Boolean(popupElement.closest(".citizen-ui") && popupElement.querySelector("[data-detour-endpoint]"));
     const mapContainer = map.getContainer() as HTMLElement;
+    if (publicMobileEndpoint) {
+      popupElement.style.removeProperty("translate");
+      delete popupElement.dataset.hdmsEndpointViewportShift;
+    }
+    let remeasureFrame = 0;
     const cancelForZoomKey = (event: KeyboardEvent) => {
       if (event.key === "+" || event.key === "-" || event.key === "=") cancelReveal();
     };
     const cancelReveal = () => {
       clearTimeout(revealTimer);
+      if (remeasureFrame) cancelAnimationFrame(remeasureFrame);
       map.off("dragstart zoomstart", cancelReveal);
       layer.off("popupclose", cancelReveal);
       popupElement.removeEventListener("pointerdown", cancelReveal, true);
@@ -928,8 +934,7 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
       mapContainer.removeEventListener("keydown", cancelForZoomKey, true);
     };
     const revealTimer = setTimeout(() => {
-      cancelReveal();
-      if (!popupElement.isConnected) return;
+      if (!popupElement.isConnected) { cancelReveal(); return; }
       if (publicMobileEndpoint) map.stop();
       const bounds = mapContainer.getBoundingClientRect();
       const inset = 12;
@@ -960,7 +965,7 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
         // both the popup footer and the separate exit/return controls stay usable.
         popupElement.style.setProperty("--hdms-endpoint-visible-height", `${Math.max(118, bottom - top - 18)}px`);
       }
-      if (right <= left || bottom <= top) return;
+      if (right <= left || bottom <= top) { cancelReveal(); return; }
       const frame = popupElement.getBoundingClientRect();
       // If a popup cannot all fit, keep the heading and close control in view.
       const offset = (start: number, end: number, min: number, max: number) => {
@@ -972,6 +977,22 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
       const x = Math.round(offset(frame.left, frame.right, left, right));
       const y = Math.round(offset(frame.top, frame.bottom, top, bottom));
       if (x || y) map.panBy([x, y], { animate: false });
+      if (!publicMobileEndpoint) { cancelReveal(); return; }
+      // Leaflet can discard a pan while a marker click and focus refresh
+      // overlap. If the settled frame is still clipped, shift just this
+      // card once; do not pull the map again or point its tip at another pin.
+      remeasureFrame = requestAnimationFrame(() => {
+        if (popupElement.isConnected) {
+          const visible = popupElement.getBoundingClientRect();
+          const rx = Math.round(offset(visible.left, visible.right, left, right));
+          const ry = Math.round(offset(visible.top, visible.bottom, top, bottom));
+          if (rx || ry) {
+            popupElement.style.translate = `${-rx}px ${-ry}px`;
+            popupElement.dataset.hdmsEndpointViewportShift = "true";
+          }
+        }
+        cancelReveal();
+      });
     }, 450);
     // An in-flight programmatic focus fit must not cancel the first reveal.
     // A fresh touch, wheel or keyboard zoom still wins on the mobile map.
