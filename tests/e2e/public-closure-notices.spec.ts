@@ -37,7 +37,7 @@ test("citizen lists only live public closures and opens their read-only map",asy
   await page.goto(base+"/?closure-view=EV-LOCAL");
   const trigger=page.getByRole("complementary",{name:"สรุปสถานการณ์บนแผนที่"}).getByRole("button",{name:"ประกาศปิดการจราจร",exact:true});
   await expect(trigger).toBeVisible();
-  expect(traffic).toEqual([]);
+  expect(traffic).toEqual(["GET"]);
   await trigger.click();
   const dialog=page.getByRole("dialog",{name:"ประกาศปิดการจราจร"});
   await expect(dialog).toBeVisible();
@@ -59,15 +59,62 @@ test("citizen lists only live public closures and opens their read-only map",asy
   expect(traffic).toEqual(["GET"]);
 });
 
-test("citizen distinguishes an unavailable feed from an empty published list",async({page})=>{
+test("closure button appears on publication and disappears after withdrawal without a reload",async({page})=>{
   await page.route("**/functions/v1/hdms-api",route=>route.fulfill({json:system}));
+  let notices:unknown[]=[];
   let attempts=0;
-  await page.route(endpoint,route=>++attempts===1?route.fulfill({status:503,json:{}}):route.fulfill({json:[]}));
+  await page.route(endpoint,route=>{ attempts++;return route.fulfill({json:notices}); });
+  await page.clock.install({time:new Date()});
   await page.goto(base+"/");
-  await page.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true}).click();
+  const trigger=page.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true});
+  await expect.poll(()=>attempts).toBe(1);
+  await expect(trigger).toHaveCount(0);
+  notices=[active];
+  await page.clock.fastForward(31_000);
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"ประกาศปิดการจราจร"});
+  await expect(dialog.getByRole("heading",{name:active.route_label})).toBeVisible();
+  notices=[];
+  await page.clock.fastForward(31_000);
+  await expect(dialog.getByRole("status")).toContainText("ไม่พบประกาศปิดการจราจรที่กำลังมีผล");
+  await dialog.getByRole("button",{name:"ปิดประกาศปิดการจราจร",exact:true}).click();
+  await expect(trigger).toHaveCount(0);
+});
+
+test("closure button hides when the last notice expires even if the feed is unavailable",async({page})=>{
+  await page.route("**/functions/v1/hdms-api",route=>route.fulfill({json:system}));
+  let unavailable=false;
+  await page.route(endpoint,route=>unavailable
+    ?route.fulfill({status:503,json:{}})
+    :route.fulfill({json:[{...active,expires_at:new Date(Date.now()+90_000).toISOString()}]}));
+  await page.clock.install({time:new Date()});
+  await page.goto(base+"/");
+  const trigger=page.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true});
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  unavailable=true;
+  await page.clock.fastForward(31_000);
   const dialog=page.getByRole("dialog",{name:"ประกาศปิดการจราจร"});
   await expect(dialog.getByRole("alert")).toContainText("ตรวจสอบประกาศล่าสุดไม่ได้");
-  await dialog.getByRole("button",{name:"ลองอีกครั้ง"}).click();
-  await expect(dialog.getByRole("status")).toContainText("ไม่พบประกาศปิดการจราจรที่กำลังมีผล");
-  await expect(dialog.getByTestId("local-closure-map")).toHaveCount(0);
+  await expect(dialog.getByRole("heading",{name:active.route_label})).toBeVisible();
+  await page.clock.fastForward(65_000);
+  await expect(dialog.getByRole("heading",{name:active.route_label})).toHaveCount(0);
+  await dialog.getByRole("button",{name:"ปิดประกาศปิดการจราจร",exact:true}).click();
+  await expect(trigger).toHaveCount(0);
+});
+
+test("closure button is not shown until a live notice can be verified",async({page})=>{
+  await page.route("**/functions/v1/hdms-api",route=>route.fulfill({json:system}));
+  let attempts=0;
+  await page.route(endpoint,route=>++attempts===1
+    ?route.fulfill({status:503,json:{}})
+    :route.fulfill({json:[active]}));
+  await page.clock.install({time:new Date()});
+  await page.goto(base+"/");
+  const trigger=page.getByRole("button",{name:"ประกาศปิดการจราจร",exact:true});
+  await expect.poll(()=>attempts).toBe(1);
+  await expect(trigger).toHaveCount(0);
+  await page.clock.fastForward(31_000);
+  await expect(trigger).toBeVisible();
 });
