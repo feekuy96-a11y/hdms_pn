@@ -206,29 +206,29 @@ test("admin links multiple detours to one event using two-way defaults, KM range
   await expect(dialog.getByText("เวอร์ชันข้อมูล v0")).toBeVisible();
 
   // Verify KM range is visible in flood event selector
-  const eventSelect = dialog.getByLabel("เลือกเหตุการณ์น้ำท่วม");
+  const eventSelect = dialog.getByRole("combobox", { name: "เลือกเหตุการณ์น้ำท่วม", exact: true });
   await expect(eventSelect.locator("option", { hasText: "กม.10+000 - 11+000" })).toHaveCount(1);
-  await expect(dialog.getByLabel("ทิศทางเหตุการณ์ที่จะเพิ่ม")).toHaveValue("BOTH");
+  await expect(dialog.getByRole("combobox", { name: "ทิศทางเหตุการณ์ที่จะเพิ่ม", exact: true })).toHaveValue("BOTH");
 
   await dialog.getByRole("button", { name: "เพิ่มทางเลี่ยง ทางเลี่ยงสาย 418" }).click();
   await dialog.getByRole("button", { name: "เพิ่มทางเลี่ยง ทางเลี่ยงสาย 4092" }).click();
 
   // Verify defaults come from flood & detour records: BOTH/TWO_WAY and status=ACTIVE
-  await expect(dialog.getByLabel("ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 418")).toHaveValue("BOTH");
-  await expect(dialog.getByLabel("ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 418")).toHaveValue("TWO_WAY");
-  await expect(dialog.getByLabel("สถานะของ ทางเลี่ยงสาย 418")).toHaveValue("ACTIVE");
-  await expect(dialog.getByLabel("ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092")).toHaveValue("FORWARD");
+  await expect(dialog.getByRole("combobox", { name: "ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("BOTH");
+  await expect(dialog.getByRole("combobox", { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("TWO_WAY");
+  await expect(dialog.getByRole("combobox", { name: "สถานะของ ทางเลี่ยงสาย 418", exact: true })).toHaveValue("ACTIVE");
+  await expect(dialog.getByRole("combobox", { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092", exact: true })).toHaveValue("FORWARD");
 
   // Two-way detour direction is disabled on FORWARD_ONLY detour
   const twoWayOptOnForwardOnly = dialog
-    .getByLabel("ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092")
+    .getByRole("combobox", { name: "ทิศทางทางเลี่ยงของ ทางเลี่ยงสาย 4092", exact: true })
     .locator('option[value="TWO_WAY"]');
   await expect(twoWayOptOnForwardOnly).toBeDisabled();
 
-  await dialog.getByLabel("ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 4092").selectOption("A_TO_B");
+  await dialog.getByRole("combobox", { name: "ทิศทางเหตุการณ์ของ ทางเลี่ยงสาย 4092", exact: true }).selectOption("A_TO_B");
   await dialog.getByRole("button", { name: "เลื่อนลำดับ ทางเลี่ยงสาย 4092 ขึ้น" }).click();
   // Test toggling status to INACTIVE on one link, then keeping the other ACTIVE
-  await dialog.getByLabel("สถานะของ ทางเลี่ยงสาย 4092").selectOption("INACTIVE");
+  await dialog.getByRole("combobox", { name: "สถานะของ ทางเลี่ยงสาย 4092", exact: true }).selectOption("INACTIVE");
 
   const saveIdxBefore = callLog.length;
   await dialog.getByRole("button", { name: "บันทึกความสัมพันธ์" }).click();
@@ -366,10 +366,10 @@ test("admin links one detour to multiple events with KM ranges and recovers from
   await ev2Check.check();
 
   // Verify event & detour directions pulled from saved data
-  await expect(dialog.getByLabel(/ทิศทางเหตุการณ์สำหรับ ทล\.42 ตอนคลองแงะ/)).toHaveValue("BOTH");
-  await expect(dialog.getByLabel(/ทิศทางทางเลี่ยงสำหรับ ทล\.42 ตอนคลองแงะ/)).toHaveValue("TWO_WAY");
-  await expect(dialog.getByLabel(/ทิศทางเหตุการณ์สำหรับ ทล\.43 ตอนหนองจิก/)).toHaveValue("B_TO_A");
-  await expect(dialog.getByLabel(/สถานะสำหรับ ทล\.42 ตอนคลองแงะ/)).toHaveValue("ACTIVE");
+  await expect(dialog.getByRole("combobox", { name: /ทิศทางเหตุการณ์สำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("BOTH");
+  await expect(dialog.getByRole("combobox", { name: /ทิศทางทางเลี่ยงสำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("TWO_WAY");
+  await expect(dialog.getByRole("combobox", { name: /ทิศทางเหตุการณ์สำหรับ ทล\.43 ตอนหนองจิก/ })).toHaveValue("B_TO_A");
+  await expect(dialog.getByRole("combobox", { name: /สถานะสำหรับ ทล\.42 ตอนคลองแงะ/ })).toHaveValue("ACTIVE");
 
   const beforeSaveIdx = callLog.length;
   await dialog.getByRole("button", { name: "บันทึกความสัมพันธ์" }).click();

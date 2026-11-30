@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import publicDisplayCopy from "@/config/public-display-copy.json";
 
 import React, { useEffect, useRef } from "react";
@@ -258,14 +259,14 @@ export function MobileCitizenDrawer({
                   </div>
                   <div className="flex items-center gap-2">
                     <label htmlFor="citizen-highway-filter" className="shrink-0 text-xs font-semibold text-slate-300">สายทาง</label>
-                    <select
+                    <SearchableSelect searchLabel="สายทาง"
                       id="citizen-highway-filter"
                       value={selectedRouteFilter}
                       onChange={(event) => setSelectedRouteFilter(event.target.value)}
                       className="min-h-11 min-w-0 flex-1 rounded-lg border border-surface bg-slate-900 px-3 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                     >
                       {routeChips.map((chip) => <option key={chip.id} value={chip.id}>{chip.label}</option>)}
-                    </select>
+                    </SearchableSelect>
                     {(searchQuery || selectedRouteFilter !== "ALL") && ((sidebarTab === "FLOOD" ? filteredFloods.length : filteredDetours.length) > 0) && (
                       <button type="button" onClick={() => { setSearchQuery(""); setSelectedRouteFilter("ALL"); }} className="min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">ล้างตัวกรอง</button>
                     )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
 
 import React from "react";
@@ -427,6 +428,7 @@ export function RouteGeometryEditorSection({
   detourDirectionMode,
   detourDistanceMeters,
 }: RouteGeometryEditorSectionProps) {
+  const carriagewayStructureId = React.useId();
   const [activeDetourPointTab, setActiveDetourPointTab] = React.useState<"START" | "END">("START");
   const activePointConfig =
     activeDetourPointTab === "START"
@@ -550,9 +552,9 @@ export function RouteGeometryEditorSection({
       </div>
 
       {bothDirections && (
-        <label className="block space-y-1 text-xs text-slate-300">
-          <span className="block font-semibold">โครงสร้างถนนสำหรับสองทิศทาง</span>
-          <select
+        <div className="block space-y-1 text-xs text-slate-300">
+          <label htmlFor={carriagewayStructureId} className="block font-semibold">โครงสร้างถนนสำหรับสองทิศทาง</label>
+          <SearchableSelect id={carriagewayStructureId} searchLabel="โครงสร้างถนนสำหรับสองทิศทาง"
             value={effectiveCarriageway}
             onChange={(e) => onCarriagewayChange(e.target.value as "" | "SHARED" | "DIVIDED")}
             className="min-h-10 w-full rounded-lg border border-surface bg-surface-panel px-2.5 text-slate-100"
@@ -560,8 +562,8 @@ export function RouteGeometryEditorSection({
             <option value="" disabled>เลือกตามสภาพถนนจริง</option>
             <option value="SHARED">คันทางเดียว รถสวนกัน (เส้นเดียว มีลูกศรสองทิศ)</option>
             <option value="DIVIDED">แยกคันทางซ้าย–ขวา (สองเส้น แยกหมุด)</option>
-          </select>
-        </label>
+          </SearchableSelect>
+        </div>
       )}
 
       {/* Separate B -> A Endpoints Card when 2-way editing is active */}

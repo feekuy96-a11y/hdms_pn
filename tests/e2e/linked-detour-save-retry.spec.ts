@@ -76,7 +76,7 @@ for (const firstReply of ["pending", "disconnected"] as const) {
       await field.fill(value);
       await field.blur();
     }
-    const carriageway = page.getByLabel("โครงสร้างถนนสำหรับสองทิศทาง");
+    const carriageway = page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true });
     await expect(carriageway).toHaveValue("");
     await expect(calculate).toBeDisabled();
     await expect(calculate).toHaveAccessibleDescription("เลือกรูปแบบถนน");

@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { FormSection } from "@/components/admin/ui";
 import { ThaiIncidentDateTimePicker } from "@/components/admin/ThaiIncidentDateTimePicker";
@@ -289,7 +290,7 @@ export function FloodSituationSection({
                 </div>
                 <div>
                   <label htmlFor={side.statusSelectId} className="text-[11px] text-slate-300 block mb-1">{side.statusLabel}</label>
-                  <select
+                  <SearchableSelect searchLabel={side.statusLabel}
                     id={side.statusSelectId}
                     value={side.status}
                     onChange={(e: any) => side.setStatus(e.target.value)}
@@ -298,7 +299,7 @@ export function FloodSituationSection({
                     {TRAFFIC_STATUS_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
               </div>
               {side.waterKnown && Number(side.waterLevel) === 0 && side.waterLevel !== "" && (
@@ -350,7 +351,7 @@ export function FloodSituationSection({
           </div>
           <div>
             <label htmlFor="flood-traffic-status-single" className="text-xs text-slate-300 block mb-1">สถานะสภาพการจราจร (๕ สถานะ)</label>
-            <select
+            <SearchableSelect searchLabel="สถานะจราจร"
               id="flood-traffic-status-single"
               value={routeStatus}
               onChange={(e: any) => setRouteStatus(e.target.value)}
@@ -359,7 +360,7 @@ export function FloodSituationSection({
               {TRAFFIC_STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
         </div>
       )}
@@ -372,7 +373,7 @@ export function FloodSituationSection({
         </div>
         <div>
           <label htmlFor="flood-safety-measure-select" className="text-xs text-slate-300 block mb-1">มาตรการอำนวยความปลอดภัย</label>
-          <select
+          <SearchableSelect searchLabel="มาตรการความปลอดภัย"
             id="flood-safety-measure-select"
             value={selectedMeasure}
             onChange={(e) => setSelectedMeasure(e.target.value)}
@@ -383,7 +384,7 @@ export function FloodSituationSection({
                 {m}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
         <div>
           <label htmlFor="flood-reporter-name-input" className="text-xs text-slate-300 block mb-1">ผู้รายงาน / หมวดทางหลวง</label>

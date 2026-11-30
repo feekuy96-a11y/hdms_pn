@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React, { useEffect, useMemo, useState } from "react";
 import { MitigationProject, SystemDataPayload } from "@/db/default-data";
 import { getAvailableHighwayRoutes } from "@/lib/highway-schema";
@@ -211,7 +212,7 @@ export function GovernorProjectsTab({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="text-xs text-slate-300 block mb-1">หมายเลขทางหลวง (ทล.) *</label>
-              <select
+              <SearchableSelect aria-label="หมายเลขทางหลวงของโครงการ"
                 value={projRouteNo}
                 onChange={(e) => setProjRouteNo(e.target.value)}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
@@ -227,7 +228,7 @@ export function GovernorProjectsTab({
                     {h.name}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="text-xs text-slate-300 block mb-1">ช่วง กม. *</label>
@@ -241,14 +242,14 @@ export function GovernorProjectsTab({
             </div>
             <div>
               <label className="text-xs text-slate-300 block mb-1">สถานะโครงการ *</label>
-              <select
+              <SearchableSelect aria-label="สถานะโครงการ"
                 value={projStatus}
                 onChange={(e: any) => setProjStatus(e.target.value)}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-heading font-medium"
               >
                 <option value="COMPLETED">แก้ไขแล้วเสร็จ (Completed)</option>
                 <option value="PENDING_BUDGET">รอรับงบประมาณ (Pending Budget)</option>
-              </select>
+              </SearchableSelect>
             </div>
           </div>
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { Save, Sliders, X } from "lucide-react";
 import { useModalAccessibility } from "@/components/ui/use-modal-accessibility";
@@ -190,7 +191,7 @@ export function HighwaySpecsEditModal({
               <label htmlFor="specs-lanes" className="text-slate-300 block mb-1">
                 จำนวนช่องจราจร (มีผลต่อความหนาเส้นบนแผนที่) *
               </label>
-              <select
+              <SearchableSelect searchLabel="จำนวนช่องจราจร"
                 id="specs-lanes"
                 value={editingRouteSpecs.lanes}
                 onChange={(e) => setEditingRouteSpecs({ ...editingRouteSpecs, lanes: e.target.value })}
@@ -201,11 +202,11 @@ export function HighwaySpecsEditModal({
                 <option value="4 ช่องจราจร">4 ช่องจราจร</option>
                 <option value="6 ช่องจราจร">6 ช่องจราจร</option>
                 <option value="8 ช่องจราจร">8 ช่องจราจร</option>
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label htmlFor="specs-surface" className="text-slate-300 block mb-1">ชนิดผิวจราจร</label>
-              <select
+              <SearchableSelect searchLabel="ชนิดผิวทาง"
                 id="specs-surface"
                 value={editingRouteSpecs.surface}
                 onChange={(e) => setEditingRouteSpecs({ ...editingRouteSpecs, surface: e.target.value })}
@@ -214,14 +215,14 @@ export function HighwaySpecsEditModal({
                 <option value="AC.">AC.</option>
                 <option value="Conc.">Conc.</option>
                 <option value="DST.">DST.</option>
-              </select>
+              </SearchableSelect>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="specs-office" className="text-slate-300 block mb-1">หน่วยงานที่รับผิดชอบ *</label>
-              <select
+              <SearchableSelect searchLabel="หน่วยงานรับผิดชอบ"
                 id="specs-office"
                 value={editingRouteSpecs.responsibleOffice}
                 onChange={(e) => setEditingRouteSpecs({ ...editingRouteSpecs, responsibleOffice: e.target.value })}
@@ -232,11 +233,11 @@ export function HighwaySpecsEditModal({
                     {office.name}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label htmlFor="specs-highway-type" className="text-slate-300 block mb-1">ประเภททางหลวง</label>
-              <select
+              <SearchableSelect searchLabel="ประเภททางหลวง"
                 id="specs-highway-type"
                 value={editingRouteSpecs.highwayType}
                 onChange={(e: any) => setEditingRouteSpecs({ ...editingRouteSpecs, highwayType: e.target.value })}
@@ -244,7 +245,7 @@ export function HighwaySpecsEditModal({
               >
                 <option value="MAIN_HIGHWAY">ทางหลวงสายหลัก</option>
                 <option value="SECOND_HIGHWAY">ทางหลวงสายรอง</option>
-              </select>
+              </SearchableSelect>
             </div>
           </div>
 

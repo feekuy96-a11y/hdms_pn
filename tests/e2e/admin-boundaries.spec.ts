@@ -81,7 +81,14 @@ for (const address of ["/", "/admin/"]) {
     await expect(subdistrict.locator("option[value='940101']")).toHaveText(/สะบารัง/);
     await subdistrict.selectOption("940101");
     await expect(page.locator(outline)).toHaveCount(1);
+    await page.getByRole("button", { name: "ค้นหาตัวเลือก: จังหวัด", exact: true }).click();
+    const provinceSearch = page.getByRole("searchbox", { name: "ค้นหาตัวเลือก: จังหวัด", exact: true });
+    await provinceSearch.fill("ยะลา");
+    await expect(province).toHaveValue("94");
+    await expect(province.getByRole("option", { name: "ยะลา", exact: true })).toHaveCount(1);
+    await expect(province.locator('option:not([hidden])')).toHaveCount(1);
     await province.selectOption("95");
+    await expect(provinceSearch).toHaveCount(0);
     await expect(district).toHaveValue("");
     await expect(subdistrict).toBeDisabled();
     await expect(district.locator("option")).toHaveCount(9);

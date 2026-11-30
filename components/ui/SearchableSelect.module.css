@@ -1,0 +1,90 @@
+.select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  background: var(--bg-input);
+  border-color: var(--hdms-control-edge);
+  color: var(--text-primary);
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@supports (appearance: base-select) {
+  .select,
+  .select::picker(select) {
+    appearance: base-select;
+  }
+
+  .select {
+    align-items: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .select::picker(select) {
+    box-sizing: border-box;
+    inline-size: anchor-size(width);
+    min-inline-size: 0;
+    max-inline-size: calc(100vw - 24px);
+    max-block-size: min(18rem, 42dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--hdms-control-edge);
+    border-radius: .75rem;
+    background: var(--bg-card);
+    color: var(--text-primary);
+    box-shadow: var(--hdms-shadow);
+  }
+
+  .select option {
+    min-block-size: 44px;
+    padding: .55rem .75rem;
+    align-items: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .select option:is(:hover, :focus-visible) {
+    background: var(--state-hover);
+  }
+
+  .select option:checked {
+    background: var(--state-selected);
+  }
+
+}
+
+
+.root, .searchPanel { display: block; min-inline-size: 0; max-inline-size: 100%; }
+.row { display: flex; align-items: center; gap: .25rem; min-inline-size: 0; }
+.toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+  border-radius: .5rem;
+  border: 1px solid var(--hdms-control-edge);
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+.toggle:disabled { opacity: .5; }
+.toggle:not(:disabled):hover { background: var(--state-hover); cursor: pointer; }
+.toggle:focus-visible, .search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.searchPanel { margin-block-start: .25rem; }
+.search {
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: .4rem .55rem;
+  border: 1px solid var(--hdms-control-edge);
+  border-radius: .5rem;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: max(1rem, 16px);
+}
+.status { display: block; padding-block-start: .25rem; color: var(--text-secondary); font-size: .75rem; }
+@media (pointer: coarse) {
+  .toggle { inline-size: 2.75rem; min-block-size: 2.75rem; }
+}

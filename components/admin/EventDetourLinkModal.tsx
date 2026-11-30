@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import workspace from "./AdminWorkspace.module.css";
 import { useAdminMotionPresence } from "./useAdminMotionPresence";
 
@@ -259,7 +260,7 @@ export function EventDetourLinkModal({
                   <label htmlFor="select-flood-event" className="block text-slate-300 font-heading font-bold">
                     เลือกเหตุการณ์น้ำท่วมหลัก
                   </label>
-                  <select
+                  <SearchableSelect
                     id="select-flood-event"
                     aria-label="เลือกเหตุการณ์น้ำท่วม"
                     value={selectedEventId}
@@ -279,7 +280,7 @@ export function EventDetourLinkModal({
                         </option>
                       ))
                     )}
-                  </select>
+                  </SearchableSelect>
                   {selectedEvent?.kmRangeLabel && (
                     <p className="text-[11px] text-amber-300/90 font-mono">
                       ช่วงหลักกิโลเมตร: {selectedEvent.kmRangeLabel} ({selectedEvent.segments.length} ช่วง)
@@ -409,7 +410,7 @@ export function EventDetourLinkModal({
                                 <label className="block text-slate-400 mb-1">
                                   ทิศทางเหตุการณ์
                                 </label>
-                                <select
+                                <SearchableSelect
                                   aria-label={`ทิศทางเหตุการณ์ของ ${detourName}`}
                                   value={link.eventDirection}
                                   onChange={(e) =>
@@ -424,14 +425,14 @@ export function EventDetourLinkModal({
                                       {EVENT_DIRECTION_LABELS[dir]}
                                     </option>
                                   ))}
-                                </select>
+                                </SearchableSelect>
                               </div>
 
                               <div>
                                 <label className="block text-slate-400 mb-1">
                                   ทิศทางทางเลี่ยง
                                 </label>
-                                <select
+                                <SearchableSelect
                                   aria-label={`ทิศทางทางเลี่ยงของ ${detourName}`}
                                   value={link.detourDirection}
                                   onChange={(e) =>
@@ -454,14 +455,14 @@ export function EventDetourLinkModal({
                                       {DETOUR_DIRECTION_LABELS[dir]}
                                     </option>
                                   ))}
-                                </select>
+                                </SearchableSelect>
                               </div>
 
                               <div>
                                 <label className="block text-slate-400 mb-1">
                                   สถานะ
                                 </label>
-                                <select
+                                <SearchableSelect
                                   aria-label={`สถานะของ ${detourName}`}
                                   value={statusMode}
                                   onChange={(e) =>
@@ -476,7 +477,7 @@ export function EventDetourLinkModal({
                                       {STATUS_MODE_LABELS[modeOpt]}
                                     </option>
                                   ))}
-                                </select>
+                                </SearchableSelect>
                               </div>
                             </div>
 
@@ -508,7 +509,7 @@ export function EventDetourLinkModal({
                           className="w-full min-h-10 bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 text-sm text-white placeholder:text-slate-500"
                         />
                       </div>
-                      <select
+                      <SearchableSelect
                         aria-label="ทิศทางเหตุการณ์ที่จะเพิ่ม"
                         value={addEventDirection}
                         onChange={(e) =>
@@ -521,7 +522,7 @@ export function EventDetourLinkModal({
                             เพิ่มสำหรับ {EVENT_DIRECTION_LABELS[dir]}
                           </option>
                         ))}
-                      </select>
+                      </SearchableSelect>
                     </div>
 
                     <div className="space-y-1.5 sm:max-h-52 sm:overflow-y-auto sm:pr-1 [@media(max-height:540px)]:max-h-none [@media(max-height:540px)]:overflow-visible">
@@ -572,7 +573,7 @@ export function EventDetourLinkModal({
                 <label htmlFor="select-detour-route" className="block text-slate-300 font-heading font-bold">
                   เลือกเส้นทางเลี่ยงที่ต้องการผูกกับหลายเหตุการณ์
                 </label>
-                <select
+                <SearchableSelect
                   id="select-detour-route"
                   aria-label="เลือกเส้นทางเลี่ยง"
                   value={selectedDetourId}
@@ -592,7 +593,7 @@ export function EventDetourLinkModal({
                       </option>
                     ))
                   )}
-                </select>
+                </SearchableSelect>
                 {selectedDetour && (
                   <p className="text-slate-400">
                     โหมดเดินรถ: <strong className="text-sky-300">{getDetourModeLabel(selectedDetour.direction_mode)}</strong>
@@ -708,7 +709,7 @@ export function EventDetourLinkModal({
                                 <label className="block text-slate-400 mb-1">
                                   ทิศทางเหตุการณ์
                                 </label>
-                                <select
+                                <SearchableSelect
                                   aria-label={`ทิศทางเหตุการณ์สำหรับ ${eventTitle}`}
                                   value={draft.eventDirection}
                                   onChange={(e) => {
@@ -727,14 +728,14 @@ export function EventDetourLinkModal({
                                       {EVENT_DIRECTION_LABELS[dir]}
                                     </option>
                                   ))}
-                                </select>
+                                </SearchableSelect>
                               </div>
 
                               <div>
                                 <label className="block text-slate-400 mb-1">
                                   ทิศทางทางเลี่ยง
                                 </label>
-                                <select
+                                <SearchableSelect
                                   aria-label={`ทิศทางทางเลี่ยงสำหรับ ${eventTitle}`}
                                   value={draft.detourDirection}
                                   onChange={(e) => {
@@ -764,14 +765,14 @@ export function EventDetourLinkModal({
                                       {DETOUR_DIRECTION_LABELS[dir]}
                                     </option>
                                   ))}
-                                </select>
+                                </SearchableSelect>
                               </div>
 
                               <div>
                                 <label className="block text-slate-400 mb-1">
                                   สถานะ
                                 </label>
-                                <select
+                                <SearchableSelect
                                   aria-label={`สถานะสำหรับ ${eventTitle}`}
                                   value={draft.status}
                                   onChange={(e) => {
@@ -792,7 +793,7 @@ export function EventDetourLinkModal({
                                       {STATUS_MODE_LABELS[modeOpt]}
                                     </option>
                                   ))}
-                                </select>
+                                </SearchableSelect>
                               </div>
 
                               {draft.status === "ACTIVE" && blockers.length > 0 && (

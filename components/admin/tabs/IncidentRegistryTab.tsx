@@ -1,5 +1,6 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import type { AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 
 import React from "react";
@@ -155,16 +156,16 @@ export function IncidentRegistryTab({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="min-h-10 rounded-xl border border-surface bg-surface-card px-3 text-xs font-heading font-bold tracking-normal text-sky-300 transition hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 cursor-pointer" onClick={async () => { try { setDeleted(await getDeletedRoutesAction()); } catch { onToast("โหลดรายการที่ลบไม่สำเร็จ"); } }}>รายการที่ลบ / กู้คืน</button>
-          <label className="flex items-center gap-1.5 rounded-xl border border-surface bg-surface-card px-2 text-xs text-amber-300">
+          <div className="flex items-center gap-1.5 rounded-xl border border-surface bg-surface-card px-2 text-xs text-amber-300">
             <FileText className="w-4 h-4" />
-            <select aria-label="ขอบเขตส่งออกเหตุการณ์" value={exportScope} onChange={(e) => setExportScope(e.target.value as typeof exportScope)} className="min-h-10 max-w-28 bg-transparent font-heading outline-none">
+            <SearchableSelect aria-label="ขอบเขตส่งออกเหตุการณ์" value={exportScope} onChange={(e) => setExportScope(e.target.value as typeof exportScope)} className="min-h-10 max-w-28 bg-transparent font-heading outline-none">
               <option value="FILTERED">ตามตัวกรอง</option><option value="ALL">ทั้งหมด</option><option value="SELECTED">ที่เลือก</option>
-            </select>
-            <select aria-label="รูปแบบส่งออกเหตุการณ์" defaultValue="" onChange={(e) => { if (e.target.value) void handleExport(e.target.value as GisExportFormat); e.target.value = ""; }} className="min-h-10 bg-transparent font-heading font-semibold outline-none">
+            </SearchableSelect>
+            <SearchableSelect aria-label="รูปแบบส่งออกเหตุการณ์" defaultValue="" onChange={(e) => { if (e.target.value) void handleExport(e.target.value as GisExportFormat); e.target.value = ""; }} className="min-h-10 bg-transparent font-heading font-semibold outline-none">
               <option value="" disabled>ส่งออก…</option>
               <option value="csv">CSV</option><option value="geojson">GeoJSON</option><option value="kml">KML</option><option value="kmz">KMZ</option><option value="shapefile">Shapefile ZIP</option>
-            </select>
-          </label>
+            </SearchableSelect>
+          </div>
           <button
             type="button"
             onClick={() => onAddFlood()}
@@ -226,7 +227,7 @@ export function IncidentRegistryTab({
             />
           </div>
 
-          <select
+          <SearchableSelect
             aria-label="กรองตามสายทางหลวง"
             value={routeNoFilter}
             onChange={(e) => setRouteNoFilter(e.target.value)}
@@ -238,9 +239,9 @@ export function IncidentRegistryTab({
                 ทล.{rn}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
 
-          <select
+          <SearchableSelect
             aria-label="กรองตามสถานะจราจร"
             value={trafficStatusFilter}
             onChange={(e) => setTrafficStatusFilter(e.target.value)}
@@ -252,15 +253,15 @@ export function IncidentRegistryTab({
                 {opt.label}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
 
-          <select aria-label="กรองตามหมวดทางหลวง" value={subdivisionFilter}
+          <SearchableSelect aria-label="กรองตามหมวดทางหลวง" value={subdivisionFilter}
             onChange={(event) => setSubdivisionFilter(event.currentTarget.value)}
             className="min-h-10 min-w-0 max-w-full rounded-xl border border-surface bg-surface-card px-3 py-1.5 text-xs text-white">
             <option value="ALL">ทุกหมวดทางหลวง</option>
             {subdivisionOptions.map((name) => <option key={name} value={`office:${name}`}>{name}</option>)}
             <option value="UNASSIGNED">ไม่ระบุหมวดทางหลวง</option>
-          </select>
+          </SearchableSelect>
 
           {(incidentFilter !== "ALL" || routeNoFilter !== "ALL" || trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL" || incidentSearch.trim() !== "") && (
             <button
@@ -494,7 +495,7 @@ export function IncidentRegistryTab({
                                     aria-label="ระดับน้ำใหม่ (ซม.)"
                                     className="h-7 w-16 rounded border border-slate-600 bg-slate-950 px-1.5 text-center font-mono text-xs font-bold text-white focus:border-amber-400 focus:outline-none"
                                   />
-                                  <select
+                                  <SearchableSelect
                                     aria-label="สถานะจราจรใหม่"
                                     value={inlineTrafficStatus}
                                     onChange={(e) =>
@@ -507,7 +508,7 @@ export function IncidentRegistryTab({
                                         {opt.label}
                                       </option>
                                     ))}
-                                  </select>
+                                  </SearchableSelect>
                                   <button
                                     type="submit"
                                     disabled={inlineSavingId === r.id}

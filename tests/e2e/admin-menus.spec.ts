@@ -265,7 +265,7 @@ test("detour routing can force a straight heading through a selected intersectio
   await page.goto(`${base}/admin/`);
   await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
-  await page.getByLabel("โครงสร้างถนนสำหรับสองทิศทาง").selectOption("SHARED");
+  await page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
   await page.getByLabel("พิกัดจุด A").fill("6.8340, 101.1860");
   await page.getByLabel("พิกัดจุด A").blur();
   await page.getByLabel("พิกัดจุด B").fill("6.8390, 101.1920");
@@ -322,13 +322,13 @@ test("map workflows expose import, safe reset, and multi-format exports", async 
   await expect(page.getByRole("button", { name: "ล้างข้อมูลทั้งหมด" })).toBeVisible();
 
   await openMenu(page, "รายการเหตุการณ์");
-  await expect(page.getByLabel("ขอบเขตส่งออกเหตุการณ์")).toHaveValue("FILTERED");
-  const incidentExport = page.getByLabel("รูปแบบส่งออกเหตุการณ์");
+  await expect(page.getByRole("combobox", { name: "ขอบเขตส่งออกเหตุการณ์", exact: true })).toHaveValue("FILTERED");
+  const incidentExport = page.getByRole("combobox", { name: "รูปแบบส่งออกเหตุการณ์", exact: true });
   for (const value of ["csv", "geojson", "kml", "kmz", "shapefile"]) await expect(incidentExport.locator(`option[value="${value}"]`)).toHaveCount(1);
 
   await openMenu(page, "รายการทางเลี่ยง");
-  await expect(page.getByLabel("ขอบเขตส่งออกทางเลี่ยง")).toHaveValue("FILTERED");
-  const detourExport = page.getByLabel("รูปแบบส่งออกทางเลี่ยง");
+  await expect(page.getByRole("combobox", { name: "ขอบเขตส่งออกทางเลี่ยง", exact: true })).toHaveValue("FILTERED");
+  const detourExport = page.getByRole("combobox", { name: "รูปแบบส่งออกทางเลี่ยง", exact: true });
   for (const value of ["csv", "geojson", "kml", "kmz", "shapefile"]) await expect(detourExport.locator(`option[value="${value}"]`)).toHaveCount(1);
 });
 
@@ -818,7 +818,7 @@ test("two-way detour supports separate B->A pins and freeform endpoint/vertex cu
   await page.getByLabel("พิกัดจุด B").fill("6.8700, 101.3000");
   await page.getByLabel("พิกัดจุด B").blur();
 
-  await page.getByLabel("โครงสร้างถนนสำหรับสองทิศทาง").selectOption("DIVIDED");
+  await page.getByRole("combobox", { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("DIVIDED");
   const revGroup = page.getByRole("group", { name: "หมุดเส้นทางขากลับ (B → A)" });
   await expect(revGroup).toBeVisible();
   await revGroup.getByLabel("พิกัดจุดเริ่มต้นขากลับ (B → A)").fill("6.8800, 101.3100");
@@ -950,14 +950,14 @@ test("incident registry supports quick inline water level edit without modal", a
 
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
 
-  await expect(page.getByLabel("กรองตามสายทางหลวง")).toBeVisible();
-  await expect(page.getByLabel("กรองตามสถานะจราจร")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "กรองตามสายทางหลวง", exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "กรองตามสถานะจราจร", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: /แก้ไขระดับน้ำด่วน ทล\.42 กม\.103\+200/ }).click();
   const input = page.getByLabel("ระดับน้ำใหม่ (ซม.)");
   await expect(input).toBeVisible();
   await input.fill("55");
-  const statusSelect = page.getByLabel("สถานะจราจรใหม่");
+  const statusSelect = page.getByRole("combobox", { name: "สถานะจราจรใหม่", exact: true });
   await expect(statusSelect).toHaveValue("CLOSED");
 
   await page.getByRole("button", { name: "บันทึก", exact: true }).click();

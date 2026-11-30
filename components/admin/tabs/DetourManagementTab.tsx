@@ -1,5 +1,7 @@
 "use client";
 
+import { SearchableSelect } from "@/components/ui/SearchableSelect";
+import { compareFloodReferences, floodReferenceLabel } from "@/lib/flood-reference-options";
 import type { AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 
 import React from "react";
@@ -166,7 +168,7 @@ export function DetourManagementTab({
           </div>
 
           {/* Status Filter */}
-          <select
+          <SearchableSelect
             aria-label="กรองตามสถานะทางเลี่ยง"
             value={detourFilter}
             onChange={(e: any) => setDetourFilter(e.target.value)}
@@ -175,22 +177,22 @@ export function DetourManagementTab({
             <option value="ALL">สถานะทั้งหมด ({totalCount})</option>
             <option value="ACTIVE">เปิดใช้งาน ({activeCount})</option>
             <option value="INACTIVE">ปิดชั่วคราว ({inactiveCount})</option>
-          </select>
+          </SearchableSelect>
 
           {/* Linked Flood Filter */}
-          <select
+          <SearchableSelect
             aria-label="กรองตามจุดน้ำท่วม"
             value={floodFilter}
             onChange={(e) => setFloodFilter(e.target.value)}
             className="min-h-10 bg-surface-card border border-surface text-slate-200 text-xs rounded-xl px-2.5 py-1.5 focus:outline-none focus:border-amber-400 font-heading tracking-normal max-w-[200px] truncate"
           >
             <option value="ALL">จุดน้ำท่วมทั้งหมด</option>
-            {floodList.map((f) => (
+            {[...floodList].sort(compareFloodReferences).map((f) => (
               <option key={f.id} value={f.id}>
-                ทล.{f.route_no} - {f.section_name} {f.is_active ? "(กำลังเกิดเหตุ)" : "(ปกติแล้ว)"}
+                {floodReferenceLabel(f)} {f.is_active ? "(กำลังเกิดเหตุ)" : "(ปกติแล้ว)"}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
           {isMapRegistryNarrowed && (
             <button
               type="button"
@@ -216,16 +218,16 @@ export function DetourManagementTab({
             <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span>จัดการความสัมพันธ์ (หลายจุด)</span>
           </button>
-          <label className="flex items-center gap-1.5 rounded-xl border border-surface bg-surface-card px-2 text-xs text-slate-200">
+          <div className="flex items-center gap-1.5 rounded-xl border border-surface bg-surface-card px-2 text-xs text-slate-200">
             <FileText className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
-            <select aria-label="ขอบเขตส่งออกทางเลี่ยง" value={exportScope} onChange={(e) => setExportScope(e.target.value as typeof exportScope)} className="min-h-10 max-w-28 bg-transparent font-heading outline-none">
+            <SearchableSelect aria-label="ขอบเขตส่งออกทางเลี่ยง" value={exportScope} onChange={(e) => setExportScope(e.target.value as typeof exportScope)} className="min-h-10 max-w-28 bg-transparent font-heading outline-none">
               <option value="FILTERED">ตามตัวกรอง</option><option value="ALL">ทั้งหมด</option><option value="SELECTED">ที่เลือก</option>
-            </select>
-            <select aria-label="รูปแบบส่งออกทางเลี่ยง" defaultValue="" onChange={(e) => { if (e.target.value) void handleExport(e.target.value as GisExportFormat); e.target.value = ""; }} className="min-h-10 bg-transparent font-heading outline-none">
+            </SearchableSelect>
+            <SearchableSelect aria-label="รูปแบบส่งออกทางเลี่ยง" defaultValue="" onChange={(e) => { if (e.target.value) void handleExport(e.target.value as GisExportFormat); e.target.value = ""; }} className="min-h-10 bg-transparent font-heading outline-none">
               <option value="" disabled>ส่งออก…</option>
               <option value="csv">CSV</option><option value="geojson">GeoJSON</option><option value="kml">KML</option><option value="kmz">KMZ</option><option value="shapefile">Shapefile ZIP</option>
-            </select>
-          </label>
+            </SearchableSelect>
+          </div>
 
         </div>
       </div>
