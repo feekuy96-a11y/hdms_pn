@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import "./globals.css";
 import "./hdms-theme.css";
 import "./hdms-popup.css";
+import "./detour-map-popup.css";
 import "./hdms-map-controls.css";
 import "./map-type-markers.css";
 import { QueryProvider } from "@/components/providers/QueryProvider";

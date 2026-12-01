@@ -412,11 +412,6 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
 .hdms-detour-density {
   container-type: inline-size;
 }
-.hdms-popup-map .leaflet-popup-content > .doh-detour-popup {
-  inline-size: min(calc(100vw - 2.5rem), clamp(16rem, 15.5rem + 10vw, 22rem));
-  padding: clamp(.45rem, .35rem + .5vw, .75rem);
-  gap: .5rem;
-}
 .doh-detour-metrics {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

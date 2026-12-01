@@ -109,9 +109,34 @@ export interface DetourTimelinePresentation {
   directionNotice?: string;
 }
 
-function extractStartStepBadge(stepText: string): string {
-  const kmMatch = stepText.match(/กม\.?\s*(\d+\+\d{1,3})/);
-  return kmMatch ? `กม. ${kmMatch[1]}` : "0 กม.";
+/**
+ * Move an explicitly recorded highway station out of an endpoint caption.
+ * A route length (e.g. "2.50 กม.") and other instructions are not stations.
+ */
+function presentDetourEndpointStation(detail: string): { detail: string; badge: string } {
+  const stations = [...detail.matchAll(/กม\.?[ \t]*([0-9๐-๙]+)[ \t]*\+[ \t]*([0-9๐-๙]{1,3})(?![0-9๐-๙]|\.[0-9๐-๙])/g)];
+  const labels = new Set(stations.map(([, km, meters]) => `กม. ${km}+${meters}`));
+  // More than one distinct station is ambiguous for one endpoint: keep the prose intact.
+  if (labels.size !== 1) return { detail, badge: "" };
+
+  let caption = detail;
+  for (const station of stations.reverse()) {
+    let start = station.index;
+    let end = start + station[0].length;
+    const open = caption.slice(0, start).match(/\([ \t]*$/);
+    const close = caption.slice(end).match(/^[ \t]*\)/);
+    if (open && close) {
+      start -= open[0].length;
+      end += close[0].length;
+    }
+    const before = caption.slice(0, start);
+    const after = caption.slice(end);
+    // "ทล.42 ที่ กม.103+200" → "ทล.42", without leaving a hanging connector.
+    const cleanBefore = before.replace(/(?:^|[ \t])(?:ที่|ณ)[ \t]*$/, "");
+    caption = cleanBefore.replace(/[ \t]+$/, "") +
+      (cleanBefore.trim() && after.trim() ? " " : "") + after.trimStart();
+  }
+  return { detail: caption.trim(), badge: [...labels][0] };
 }
 
 // Classify the leading instruction, not a road name or another maneuver mentioned later.
@@ -140,14 +165,10 @@ export function presentSavedDetourStep(raw: string, stepNumber: number): DetourT
     if (iconType === "start" && distance) detail = [detail, distance[0].trim()].filter(Boolean).join(" ");
     // For a legacy arrival phrase, keep the original meaning underneath the common title.
     if (iconType === "end" && /^(?:ถึงจุดบรรจบ|ถึงจุดหมาย)/.test(lead)) detail = text;
-    return {
-      stepNumber,
-      iconType,
-      title: title || lead,
-      detail,
-      badge: iconType === "start" ? extractStartStepBadge(raw) :
-        iconType === "end" ? "" : distance?.[1] || "",
-    };
+    const content = iconType === "start" || iconType === "end"
+      ? presentDetourEndpointStation(detail)
+      : { detail, badge: distance?.[1] || "" };
+    return { stepNumber, iconType, title: title || lead, ...content };
   }
   const labelled = text.match(/^(คำแนะนำ|ใช้ทางออก|ใช้ทางเชื่อม|เลี้ยว)\s*[:：]\s*(.+)$/);
   return { stepNumber, iconType: "instruction", title: labelled?.[1] || text, detail: labelled?.[2] || "", badge: distance?.[1] || "" };
@@ -302,7 +323,7 @@ export function getDetourTimelinePresentation(
 
   if (rawSteps.length === 0) {
     steps.push(
-      { stepNumber: 1, iconType: "start", title: "จุดเริ่มต้น", detail: startLocationHint, badge: "0 กม." },
+      { stepNumber: 1, iconType: "start", title: "จุดเริ่มต้น", detail: startLocationHint, badge: "" },
       { stepNumber: 2, iconType: "end", title: "จุดสิ้นสุด", detail: endLocationHint, badge: "" }
     );
   } else if (rawSteps.length === 1 && /^(?:เส้นทางเลี่ยงนี้เปิดใช้งานเฉพาะ|ยังไม่มีคำแนะนำ)/.test(rawSteps[0])) {
@@ -314,7 +335,7 @@ export function getDetourTimelinePresentation(
       const isEnd = index === rawSteps.length - 1;
       if (rawSteps.length > 1 && (index === 0 || isEnd) && /^จุด\s*[AB]$/i.test(step)) {
         steps.push({ stepNumber: index + 1, iconType: isEnd ? "end" : "start",
-          title: isEnd ? "จุดสิ้นสุด" : "จุดเริ่มต้น", detail: step, badge: isEnd ? "" : "0 กม." });
+          title: isEnd ? "จุดสิ้นสุด" : "จุดเริ่มต้น", detail: step, badge: "" });
       } else {
         steps.push(presentSavedDetourStep(step, index + 1));
       }

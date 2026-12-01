@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import type { Marker } from "leaflet";
 import { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
+import { buildDetourPopupHtml, detourMapNavigationCaption, detourMapNavigationLabel } from "./detour-map-popup";
 import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
 import { defaultDetourDirection, isDetourDirectionAllowed, type DetourDirection } from "@/lib/detour-presentation";
 import { getLinkedDetoursForFlood } from "@/lib/event-detour-links";
@@ -17,7 +18,6 @@ import {
   bindSharedMapPopup,
   buildMapDetourEndpointPopup,
   buildDetourFallbackPinSpec,
-  buildDetourPopupHtml,
   hasSeparateDetourLines,
   bindFloodMapPopup,
   dashArrayFor,
@@ -167,6 +167,9 @@ export function useLongdoPopupBridge({
       const navBtn = document.getElementById(`detour-nav-btn-${id}`) as HTMLAnchorElement | null;
       const navSub = navBtn?.querySelector(".doh-detour-nav-sub");
       if (navBtn && route && confirmed) {
+        const caption = detourMapNavigationCaption(dir);
+        if (navSub) navSub.textContent = caption;
+        navBtn.setAttribute("aria-label", detourMapNavigationLabel(caption, dir === "FORWARD" ? navBtn.dataset.fwd : navBtn.dataset.rev));
         const navigation = resolveDetourGoogleMapsNavigation(route, dir, systemDataRef.current.floodRoutes || []);
         navBtn.dataset.direction = dir;
         if (navigation.url) {
@@ -189,7 +192,6 @@ export function useLongdoPopupBridge({
         fwdDesc.classList.add("block");
         revDesc.classList.remove("block");
         revDesc.classList.add("hidden");
-        if (navSub) navSub.textContent = navBtn?.dataset.fwd || "(ขาไป A ➔ B)";
       } else {
         revBtn.setAttribute("aria-pressed", "true");
         fwdBtn.setAttribute("aria-pressed", "false");
@@ -197,7 +199,6 @@ export function useLongdoPopupBridge({
         revDesc.classList.add("block");
         fwdDesc.classList.remove("block");
         fwdDesc.classList.add("hidden");
-        if (navSub) navSub.textContent = navBtn?.dataset.rev || "(ขากลับ B ➔ A)";
       }
     };
 
