@@ -166,6 +166,8 @@ test("citizen generic detour marker and line both start with active A to B navig
 
   // Leaflet renders detour polylines on Canvas. Target a point on the real
   // line away from its marker, using the public map's initial zoom projection.
+  // Near the common endpoint both strokes are inside Leaflet's hit tolerance.
+  // The last-drawn reverse stroke must not decide navigation for this common hit.
   if (!isMobile) {
     const mapBounds = (await page.locator("[data-hdms-map]").first().boundingBox())!;
     await page.mouse.move(mapBounds.x + mapBounds.width / 2, mapBounds.y + mapBounds.height / 2);

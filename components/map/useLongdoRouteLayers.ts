@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import type { Marker } from "leaflet";
+import type { LatLng, Marker, Polyline } from "leaflet";
 import { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
 import { buildDetourPopupHtml, detourMapNavigationCaption, detourMapNavigationLabel } from "./detour-map-popup";
@@ -371,7 +371,7 @@ export function useLongdoRouteLayers({
       const defaultDir = resolveDetourDefaultDirection(detour, systemData);
       const paired = dirMode === "TWO_WAY" && hasSeparateDetourLines(detour, fwdCoords, revCoords);
       const grouped = paired && detourDisplayMode === "GROUPED";
-      const forwardPopupDir = paired && !grouped ? "FORWARD" : defaultDir;
+      const forwardPopupDir = paired ? "FORWARD" : defaultDir;
       const safeDetourId = String(detour.id).replace(/[^a-zA-Z0-9_-]/g, "_");
       const popupFor = (direction: "FORWARD" | "REVERSE", split: boolean) => {
         const remembered = split ? direction : (window as any).__getDetourCurrentDir?.(safeDetourId, direction) || direction;
@@ -411,6 +411,8 @@ export function useLongdoRouteLayers({
         });
       };
 
+      let forwardLine: Polyline | undefined;
+
       // Draw forward A->B line if mode is TWO_WAY or FORWARD_ONLY
       if (dirMode !== "REVERSE_ONLY" && fwdCoords.length >= 2) {
         const latLngs = fwdCoords.map(toLeafletLatLng);
@@ -427,27 +429,29 @@ export function useLongdoRouteLayers({
           opacity: detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity,
           renderer,
         }).addTo(group);
+        forwardLine = polyline;
         polyline.__dohFilterId = detour.id;
         polyline.__dohBaseOpacity = detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity;
         detourLinesRef.current.push({
           id: detour.id,
           line: polyline,
-          motionDirection: dirMode === "TWO_WAY" && (!paired || grouped) ? "both" : "forward",
+          motionDirection: dirMode === "TWO_WAY" && !paired ? "both" : "forward",
           baseWeight: detourStyle?.weight || LAYER_CONFIG.DETOUR_YELLOW_LINE.weight,
           baseOpacity: detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity,
           filterOpacity: 1,
         });
-        bindSharedMapPopup(L, map, polyline, "detour", publicMode, () => popupFor(forwardPopupDir, paired && !grouped));
-        polyline.on("popupopen", () => activateDirection(forwardPopupDir, paired && !grouped));
+        bindSharedMapPopup(L, map, polyline, "detour", publicMode, () => popupFor(forwardPopupDir, paired));
+        polyline.on("popupopen", () => activateDirection(forwardPopupDir, paired));
         polyline.on("click", (e: any) => {
           L.DomEvent.stopPropagation(e);
           polyline.openPopup(e.latlng);
         });
-        addDirectionMarker(latLngs, forwardPopupDir, paired && !grouped);
+        // Grouping is a marker choice, never a change to travel geometry.
+        addDirectionMarker(latLngs, grouped ? defaultDir : forwardPopupDir, paired && !grouped);
       }
 
       // Draw reverse B->A line if present and distinct (or when REVERSE_ONLY)
-      if (dirMode === "REVERSE_ONLY" || (dirMode === "TWO_WAY" && (fwdCoords.length < 2 || (paired && !grouped)))) {
+      if (dirMode === "REVERSE_ONLY" || (dirMode === "TWO_WAY" && (fwdCoords.length < 2 || paired))) {
         const effectiveRev = revCoords.length >= 2 ? revCoords : dirMode === "REVERSE_ONLY" ? fwdCoords : [];
         if (effectiveRev.length >= 2) {
           const revLatLngs = effectiveRev.map(toLeafletLatLng);
@@ -475,9 +479,24 @@ export function useLongdoRouteLayers({
             baseOpacity: detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity,
             filterOpacity: 1,
           });
-          bindSharedMapPopup(L, map, revPolyline, "detour", publicMode, () => popupFor("REVERSE", true));
-          addDirectionMarker(revLatLngs, "REVERSE", true);
-          revPolyline.on("popupopen", () => activateDirection("REVERSE", true));
+          const reversePopupIsExplicit = (anchor?: LatLng) => {
+            if (!grouped || !forwardLine?.options.interactive || !anchor) return true;
+            // Canvas gives the topmost (reverse) stroke the click when both
+            // directions are hit at this zoom. Keep that common hit generic.
+            const point = map.latLngToLayerPoint(anchor);
+            const nearest = forwardLine.closestLayerPoint(point);
+            const hitRadius = forwardWeightForHit + (renderer?.options.tolerance ?? 0);
+            return !nearest || point.distanceTo(nearest) > hitRadius;
+          };
+          const forwardWeightForHit = (forwardLine?.options.weight ?? 0) / 2;
+          bindSharedMapPopup(L, map, revPolyline, "detour", publicMode, () =>
+            reversePopupIsExplicit(revPolyline.getPopup()?.getLatLng()) ? popupFor("REVERSE", true) : popupFor("FORWARD", false)
+          );
+          if (!grouped) addDirectionMarker(revLatLngs, "REVERSE", true);
+          revPolyline.on("popupopen", () => {
+            const explicit = reversePopupIsExplicit(revPolyline.getPopup()?.getLatLng());
+            activateDirection(explicit ? "REVERSE" : "FORWARD", explicit);
+          });
           revPolyline.on("click", (e: any) => {
             L.DomEvent.stopPropagation(e);
             revPolyline.openPopup(e.latlng);
