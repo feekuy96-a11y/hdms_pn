@@ -65,3 +65,9 @@
 @media (min-width: 64rem) {
   .anchor { inset-inline-end: .75rem; inset-block-end: 1rem; }
 }
+
+/* A short map cannot fit both 44px rows below the vertical tool stack.
+   Use the adjacent right-side lane without moving the lower-edge anchor. */
+@media (max-height: 28rem) {
+  .anchor { inset-inline-end: calc(4rem + env(safe-area-inset-right)); }
+}

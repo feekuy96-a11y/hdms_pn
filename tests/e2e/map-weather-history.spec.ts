@@ -24,16 +24,22 @@ test("weather history is lazy, stays clear of smaller map controls, and shows Th
   await expect(button).toHaveText("สภาพอากาศ");
   await expect(button.locator("svg")).toHaveCount(1);
   await expect(controls).toBeVisible();
-  for (const width of isMobile ? [320, 390] : [1440]) {
-    await page.setViewportSize({ width, height: isMobile ? 568 : 900 });
+  for (const [width, height] of isMobile ? [[320, 568], [390, 568], [568, 320]] : [[1440, 900], [568, 320]]) {
+    await page.setViewportSize({ width, height });
     const [b, m, c] = await Promise.all([button.boundingBox(), map.boundingBox(), controls.boundingBox()]);
     if (!b || !m || !c) throw new Error("Expected visible history button and map controls");
     expect(b.height).toBeGreaterThanOrEqual(44);
     expect(b.width).toBeLessThan(135);
-    expect(m.x + m.width - b.x - b.width).toBeLessThanOrEqual(12);
-    expect(b.y).toBeGreaterThan(m.y + m.height * .65);
-    expect(b.y).toBeGreaterThanOrEqual(c.y + c.height);
-    if (isMobile) {
+    const distanceFromRight = m.x + m.width - b.x - b.width;
+    if (height === 320) {
+      expect(distanceFromRight).toBeGreaterThanOrEqual(60);
+      expect(b.x + b.width).toBeLessThanOrEqual(c.x);
+    } else {
+      expect(distanceFromRight).toBeLessThanOrEqual(12);
+      expect(b.y).toBeGreaterThan(m.y + m.height * .65);
+      expect(b.y).toBeGreaterThanOrEqual(c.y + c.height);
+    }
+    if (isMobile || width === 568) {
       const nav = await page.getByRole("navigation", { name: "เมนูประชาชน" }).boundingBox();
       if (!nav) throw new Error("Expected visible mobile navigation");
       expect(b.y + b.height).toBeLessThanOrEqual(nav.y);
