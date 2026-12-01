@@ -11,10 +11,23 @@ export function pattaniHistoryDays(now: Date) {
   return Array.from({ length: 7 }, (_, i) => new Date(today - (7 - i) * DAY_MS).toISOString().slice(0, 10));
 }
 
-export function pattaniHistoryUrl(days: readonly string[]) {
+export type WeatherHistoryCoordinates = { latitude: number; longitude: number };
+
+export function coarseWeatherCoordinates(position: WeatherHistoryCoordinates): WeatherHistoryCoordinates | null {
+  const { latitude, longitude } = position;
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+      !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
+  return { latitude: Number(latitude.toFixed(2)), longitude: Number(longitude.toFixed(2)) };
+}
+
+export function pattaniHistoryUrl(
+  days: readonly string[], position: WeatherHistoryCoordinates = WEATHER_HISTORY_PLACE,
+) {
+  const approximate = coarseWeatherCoordinates(position);
+  if (!approximate) throw new Error("Invalid weather archive coordinates");
   const params = new URLSearchParams({
-    latitude: String(WEATHER_HISTORY_PLACE.latitude),
-    longitude: String(WEATHER_HISTORY_PLACE.longitude),
+    latitude: String(approximate.latitude),
+    longitude: String(approximate.longitude),
     start_date: days[0],
     end_date: days[days.length - 1],
     daily: "precipitation_sum,temperature_2m_min,temperature_2m_max",
