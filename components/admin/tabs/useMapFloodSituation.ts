@@ -1,12 +1,8 @@
 "use client";
 
 import { toggleFloodImpactPart } from "@/lib/flood-event-schema";
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { SystemDataPayload } from "@/db/default-data";
-import {
-  findBestHighwayGroupForSelection,
-  sliceBranchByKmRange,
-} from "@/components/admin/tabs/map-management-helpers";
 import {
   AFFECTED_LANES_OPTIONS,
   AffectedShoulderType,
@@ -34,39 +30,34 @@ export type TrafficStatusValue =
 export interface UseMapFloodSituationParams {
   systemData: SystemDataPayload;
   routeMode: "FLOOD" | "DETOUR";
+  routeEditId: string;
   carriagewayChoice: "" | "SHARED" | "DIVIDED";
   routeNo: string;
   selectedHighwayName: string;
   sectionName: string;
   kmStart: string;
   kmEnd: string;
-  draftReverseCoordinates: [number, number][];
-  setDraftReverseCoordinates?: (coords: [number, number][]) => void;
-  originalReverseRouteCoordinatesRef: React.MutableRefObject<[number, number][]>;
 }
 
 /**
  * Manages flood severity, traffic status auto-derivation, dual-carriageway division checks,
- * highway selection lookup, reverse flood geometry slicing, and flood state reset.
+ * highway selection lookup and flood state reset.
  */
 export function useMapFloodSituation({
   systemData,
   routeMode,
+  routeEditId,
   carriagewayChoice,
   routeNo,
   selectedHighwayName,
   sectionName,
   kmStart,
   kmEnd,
-  draftReverseCoordinates,
-  setDraftReverseCoordinates,
-  originalReverseRouteCoordinatesRef,
 }: UseMapFloodSituationParams) {
   // Directional & Lane-Specific Flood Attributes
   const [roadSide, setRoadSide] = useState<RoadSideType>("UNKNOWN");
   const [affectedLanes, setAffectedLanes] = useState<string>(AFFECTED_LANES_OPTIONS[0]);
   const [affectedShoulder, setAffectedShoulder] = useState<AffectedShoulderType>("NONE");
-  const [waterLevelKnown, setWaterLevelKnown] = useState<boolean>(true);
   const [useCarriagewaySnapping, setUseCarriagewaySnapping] = useState<boolean>(false);
 
   // Flood Severity & Traffic Status + Dual Carriageway Support
@@ -77,7 +68,8 @@ export function useMapFloodSituation({
   const [affectedParts, setAffectedParts] = useState<AffectedRoadPart[]>(["ALL_LANES"]);
   const [reverseRouteWaterLevel, setReverseRouteWaterLevel] = useState<number | string>("");
   const [reverseRouteStatus, setReverseRouteStatus] = useState<TrafficStatusValue>("WARNING");
-  const [reverseWaterLevelKnown, setReverseWaterLevelKnown] = useState<boolean>(true);
+  const waterLevelKnown = routeWaterLevel !== "";
+  const reverseWaterLevelKnown = reverseRouteWaterLevel !== "";
   const [reverseAffectedParts, setReverseAffectedParts] = useState<AffectedRoadPart[]>(["ALL_LANES"]);
 
   // Dynamic Highway Routes strictly from highwayLayers database
@@ -130,23 +122,34 @@ export function useMapFloodSituation({
     return Array.from(names).sort((a, b) => a.localeCompare(b, "th"));
   }, [systemData.offices, availableHighways]);
 
-  // Water-level & affected road parts -> auto-derive suggested traffic status (editable manually afterward)
-  const handleWaterLevelInputChange = (rawValue: string) => {
-    const nextVal: number | string = rawValue === "" ? "" : Number(rawValue);
-    setRouteWaterLevel(nextVal);
-    if (nextVal !== "" && waterLevelKnown) {
-      const suggested = deriveTrafficStatusFromWaterLevel(nextVal, affectedParts);
-      if (suggested) setRouteStatus(suggested);
+  // Keep track of provenance: clearing an edited reading must not leave an
+  // automatic PASSABLE suggestion behind on a historical unknown report.
+  type SuggestedStatus = { editId: string; previous: TrafficStatusValue; suggested: TrafficStatusValue };
+  const forwardAutoStatus = useRef<SuggestedStatus | null>(null);
+  const reverseAutoStatus = useRef<SuggestedStatus | null>(null);
+  const applyReadingStatus = (
+    nextVal: string | number, status: TrafficStatusValue, parts: AffectedRoadPart[],
+    captured: React.RefObject<SuggestedStatus | null>, setStatus: (value: TrafficStatusValue) => void,
+  ) => {
+    const last = captured.current?.editId === routeEditId ? captured.current : null;
+    const suggested = nextVal === "" ? null : deriveTrafficStatusFromWaterLevel(nextVal, parts);
+    if (!suggested) {
+      if (last && status === last.suggested) setStatus(last.previous);
+      captured.current = null;
+      return;
     }
+    captured.current = { editId: routeEditId, previous: last && status === last.suggested ? last.previous : status, suggested };
+    setStatus(suggested);
   };
-
+  const handleWaterLevelInputChange = (rawValue: string) => {
+    const nextVal = rawValue === "" ? "" : Number(rawValue);
+    setRouteWaterLevel(nextVal);
+    applyReadingStatus(nextVal, routeStatus, affectedParts, forwardAutoStatus, setRouteStatus);
+  };
   const handleReverseWaterLevelInputChange = (rawValue: string) => {
-    const nextVal: number | string = rawValue === "" ? "" : Number(rawValue);
+    const nextVal = rawValue === "" ? "" : Number(rawValue);
     setReverseRouteWaterLevel(nextVal);
-    if (nextVal !== "" && reverseWaterLevelKnown) {
-      const suggested = deriveTrafficStatusFromWaterLevel(nextVal, reverseAffectedParts);
-      if (suggested) setReverseRouteStatus(suggested);
-    }
+    applyReadingStatus(nextVal, reverseRouteStatus, reverseAffectedParts, reverseAutoStatus, setReverseRouteStatus);
   };
 
   const toggleAffectedPartWithAutoStatus = (
@@ -165,55 +168,19 @@ export function useMapFloodSituation({
     }
   };
 
-  // Seed or slice reverse carriageway geometry when "ท่วมทั้งสองฝั่งจราจร" is chosen on a >= 4-lane highway
-  const ensureReverseFloodGeometry = () => {
-    if (floodCarriageway !== "DIVIDED" || draftReverseCoordinates.length >= 2) return;
-    if (routeNo && kmStart && kmEnd) {
-      const bestGroup = findBestHighwayGroupForSelection(
-        systemData.highwayLayers,
-        routeNo,
-        sectionName,
-        kmStart,
-        kmEnd
-      );
-      const fwdBranch =
-        bestGroup?.branches.find((b) => b.directionCode === "A_TO_B" && b.coordinates.length >= 2) ||
-        bestGroup?.primaryBranch;
-      const revBranch = bestGroup?.branches.find(
-        (b) => b.directionCode === "B_TO_A" && b.coordinates.length >= 2
-      );
-      if (bestGroup && revBranch) {
-        const slicedRev = sliceBranchByKmRange(
-          revBranch,
-          fwdBranch,
-          bestGroup.kmStart,
-          bestGroup.kmEnd,
-          kmStart,
-          kmEnd,
-          true
-        );
-        if (slicedRev.length >= 2) {
-          setDraftReverseCoordinates?.(slicedRev);
-          originalReverseRouteCoordinatesRef.current = slicedRev.map((p) => [...p] as [number, number]);
-          return;
-        }
-      }
-    }
-  };
-
   const resetFloodSituationState = () => {
+    forwardAutoStatus.current = null;
+    reverseAutoStatus.current = null;
     setRouteWaterLevel("");
     setRoadSide("UNKNOWN");
     setAffectedLanes(AFFECTED_LANES_OPTIONS[0]);
     setAffectedShoulder("NONE");
-    setWaterLevelKnown(true);
     setUseCarriagewaySnapping(false);
     setDirectionCode("UNKNOWN");
     setAffectedParts(["ALL_LANES"]);
     setRouteStatus("WARNING");
     setReverseRouteWaterLevel("");
     setReverseRouteStatus("WARNING");
-    setReverseWaterLevelKnown(true);
     setReverseAffectedParts(["ALL_LANES"]);
   };
 
@@ -225,7 +192,6 @@ export function useMapFloodSituation({
     affectedShoulder,
     setAffectedShoulder,
     waterLevelKnown,
-    setWaterLevelKnown,
     useCarriagewaySnapping,
     setUseCarriagewaySnapping,
     routeWaterLevel,
@@ -243,7 +209,6 @@ export function useMapFloodSituation({
     reverseRouteStatus,
     setReverseRouteStatus,
     reverseWaterLevelKnown,
-    setReverseWaterLevelKnown,
     reverseAffectedParts,
     setReverseAffectedParts,
     availableHighways,
@@ -256,7 +221,6 @@ export function useMapFloodSituation({
     handleWaterLevelInputChange,
     handleReverseWaterLevelInputChange,
     toggleAffectedPartWithAutoStatus,
-    ensureReverseFloodGeometry,
     resetFloodSituationState,
   };
 }

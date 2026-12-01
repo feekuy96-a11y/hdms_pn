@@ -6,6 +6,7 @@ import {
   getTrafficPresentation,
 } from "../../lib/traffic-presentation";
 import { decodeFloodImpactParts, encodeFloodImpactParts, formatFloodImpactParts, mirrorFloodImpactForReverse, parseFloodDirectionMeta, toggleFloodImpactPart } from "../../lib/flood-event-schema";
+import { resolveFloodRecordedKmGeometry } from "../../components/admin/tabs/flood-recorded-km-geometry";
 import { getAvailableHighwayRoutes } from "../../lib/highway-schema";
 import { detectClosedRoadConflicts, detectPassabilityFloodWarnings } from "../../lib/gis-utils";
 
@@ -120,6 +121,29 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
     expect(routes[1].hasDualCarriageway).toBe(false);
   });
 
+  test("recorded KM lookup is route, section, side and range bound", () => {
+    const make = (direction: string, coordinates: number[][], additional = {}) => ({
+      type: "Feature", properties: { route_no: "0042", section_group_id: "FIXTURE", section_name: "ดอนยาง - บ้านดี",
+        direction_code: direction, lane_count: 4, km_start: "103+200", km_end: "104+850", ...additional },
+      geometry: { type: "LineString", coordinates },
+    });
+    const forward = make("A_TO_B", [[101.18, 6.83], [101.185, 6.835], [101.19, 6.84]]);
+    const reverse = make("B_TO_A", [[101.1906, 6.8396], [101.1856, 6.8346], [101.1806, 6.8296]]);
+    const from = (features: ReturnType<typeof make>[]) => {
+      return [{ layer_id: "MAIN_HIGHWAY", layer_name: "ทะเบียนทดสอบ", geojson_data: { type: "FeatureCollection", features } }] as Parameters<typeof resolveFloodRecordedKmGeometry>[0]["highwayLayers"];
+    };
+    const input = { highwayLayers: from([forward, reverse]), routeNo: "42", sectionName: "ตอน ดอนยาง - บ้านดี",
+      kmStart: "103+200", kmEnd: "104+850", divided: true, carriagewayResolved: true, roadSide: "BOTH", directionCode: "BOTH" };
+    expect(resolveFloodRecordedKmGeometry(input)).toEqual({ forward: forward.geometry.coordinates, reverse: reverse.geometry.coordinates });
+    expect(resolveFloodRecordedKmGeometry({ ...input, roadSide: "RIGHT", directionCode: "B_TO_A" })?.forward).toEqual(reverse.geometry.coordinates);
+    for (const change of [{ kmStart: "103+199" }, { kmEnd: "105+000" }, { routeNo: "43" }, { sectionName: "คนละตอน" },
+      { highwayLayers: from([forward]) }, { highwayLayers: from([forward, reverse, reverse]) },
+      { highwayLayers: from([forward, make("B_TO_A", reverse.geometry.coordinates, { direction_verified: false })]) },
+      { directionCode: "A_TO_B" }, { carriagewayResolved: false }]) {
+      expect(resolveFloodRecordedKmGeometry({ ...input, ...change })).toBeNull();
+    }
+  });
+
   for (const outcome of ["shared carriageway", "both saved", "right rejected then retried", "right response lost", "right verification rejected", "left rejected"] as const) {
   test(`admin flood form saves split 4-lane records: ${outcome}`, async ({ page, isMobile }) => {
     test.skip(isMobile && !["shared carriageway", "both saved", "right rejected then retried"].includes(outcome), "Remaining transport variants are covered on desktop.");
@@ -131,6 +155,13 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
     let releaseFloodForward!: () => void;
     const floodForwardGate = new Promise<void>(resolve => { releaseFloodForward = resolve; });
     const requestedDirections: string[] = [];
+    const longdoAreas: URL[] = [];
+    await page.route("https://api.longdo.com/map/services/address?**", route => {
+      longdoAreas.push(new URL(route.request().url()));
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: {
+        province: "จ.ปัตตานี", district: "อ.หนองจิก", subdistrict: "ต.บ่อทอง",
+      } });
+    });
     let rejectFloodReverse = true;
     if (outcome === "both saved") {
       await page.route("**/route/v1/driving/**", route => route.fulfill({ json: { code: "NoRoute", routes: [] } }));
@@ -316,6 +347,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
     const waterInputSingle = page.getByLabel("ระดับน้ำท่วมผิวทาง (ซม.) *");
     const statusSelectSingle = selectValue(page, { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true });
 
+    await expect(page.getByText(/ยังไม่ทราบค่าระดับน้ำ|ไม่ทราบค่า/)).toHaveCount(0);
     await waterInputSingle.fill("0");
     await expect(statusSelectSingle).toHaveValue("PASSABLE");
 
@@ -362,7 +394,30 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       const carriageway = selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true });
       await expect(carriageway).toHaveValue("");
       await carriageway.selectOption("SHARED");
-      await page.getByRole("button", { name: "หาแนวเส้นจากช่วง กม." }).click();
+      const kmLookup = page.getByRole("button", { name: "หาแนวเส้นจากช่วง กม." });
+      await kmLookup.click();
+      const pointA = page.getByLabel("พิกัดจุด A", { exact: true });
+      await expect(pointA).toHaveValue("6.75, 101.4");
+      expect(longdoAreas).toHaveLength(0);
+      if (process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY) {
+        const landmark = page.locator("#flood-village-landmark-input");
+        await landmark.fill("จุดสังเกตกรอกเอง");
+        await page.getByRole("button", { name: "ค้นหาตำบล อำเภอ และจังหวัดจากพิกัดจุดเริ่มต้น" }).click();
+        await expect(page.getByText("ต.บ่อทอง อ.หนองจิก จ.ปัตตานี · จาก Longdo Map")).toBeVisible();
+        expect(longdoAreas.map(url => [url.searchParams.get("lat"), url.searchParams.get("lon")])).toEqual([["6.750000", "101.400000"]]);
+        await expect(landmark).toHaveValue("จุดสังเกตกรอกเอง");
+      }
+      await page.getByLabel("กม. สิ้นสุด", { exact: true }).fill("8+000");
+      await expect(pointA).toHaveValue("");
+      await kmLookup.click();
+      await expect(pointA).toHaveValue("");
+      await pointA.fill("6.76, 101.41");
+      await pointA.blur();
+      await kmLookup.click();
+      await expect(pointA).toHaveValue("6.76, 101.41");
+      await page.getByLabel("กม. สิ้นสุด", { exact: true }).fill("5+500");
+      await kmLookup.click();
+      await expect(pointA).toHaveValue("6.75, 101.4");
       await page.getByRole("button", { name: "คำนวณเส้นเกาะถนน" }).click();
       await expect(page.getByText(/คำนวณเส้นทางเกาะโครงข่ายถนนสำเร็จ/)).toBeVisible();
       expect(requestedDirections).toEqual(["A→B"]);
@@ -420,7 +475,12 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       await revSection.getByRole("button", { name: /ใช้ส่วนที่ได้รับผลกระทบเหมือนขาไป/ }).click();
       await expect(revSection.getByRole("button", { name: "ทุกช่องจราจร", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(revSection.getByRole("button", { name: "ช่องจราจรขวา", exact: true })).toHaveAttribute("aria-pressed", "false");
-      await revSection.getByText("ไม่ทราบค่า", { exact: true }).click();
+      const measuredReverse = revSection.getByLabel("ระดับน้ำขากลับ (ซม.) *");
+      await measuredReverse.fill("");
+      await page.getByRole("button", { name: "บันทึกเหตุการณ์", exact: true }).click();
+      await expect(measuredReverse).toHaveAttribute("aria-invalid", "true");
+      expect(savedCalls).toHaveLength(0);
+      await measuredReverse.fill("30");
     }
 
     if (outcome === "both saved") {
@@ -483,10 +543,10 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
     expect(fwdPayload.waterLevelCm).toBe(42);
     expect(fwdPayload.trafficStatus).toBe("CLOSED");
     expect(fwdPayload.directionMeta.directionCode).toBe("A_TO_B");
-    expect(revPayload.waterLevelCm).toBe(outcome === "both saved" ? 30 : 0);
+    expect(revPayload.waterLevelCm).toBe(30);
     if (outcome === "both saved") expect(revPayload.trafficStatus).toBe("ONE_LANE");
-    expect(revPayload.directionMeta.waterLevelKnown).toBe(outcome === "both saved");
-    expect(revPayload.directionMeta.water_level_known).toBe(outcome === "both saved");
+    expect(revPayload.directionMeta.waterLevelKnown).toBe(true);
+    expect(revPayload.directionMeta.water_level_known).toBe(true);
     expect(revPayload.directionMeta.eventId).toBe(fwdPayload.directionMeta.eventId);
     expect(revPayload.directionMeta.directionCode).toBe("B_TO_A");
     expect(fwdPayload.directionMeta.affectedParts).toEqual(outcome === "both saved" ? ["ALL_LANES", "LEFT_FRONTAGE"] : ["ALL_LANES"]);
@@ -541,6 +601,10 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       // Older saved events with no stated impact still reopen as "unspecified", even with the new-form default.
       legacy.direction_meta.affectedParts = [];
       legacy.affected_lanes = "";
+      legacy.water_level_cm = 0; // old transport sentinel, not a measured zero
+      legacy.direction_meta.waterLevelKnown = false;
+      legacy.direction_meta.water_level_known = false;
+      legacy.direction_meta.zeroConfirmedAt = null;
       publishedRows = [legacy];
       const savesBeforeLegacyEdit = savedCalls.length;
       await page.goto(`${base}/admin/`);
@@ -550,8 +614,20 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       await expect(page.getByRole("button", { name: "ไม่ระบุ", exact: true })).toHaveAttribute("aria-pressed", "true");
       await expect(allLanes).toHaveAttribute("aria-pressed", "false");
       expect(savedCalls).toHaveLength(savesBeforeLegacyEdit);
-
-
+      const legacyWater = page.getByLabel("ระดับน้ำท่วมผิวทาง (ซม.) *");
+      await expect(legacyWater).toHaveValue("");
+      await legacyWater.fill("0");
+      await expect(selectValue(page, { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true })).toHaveValue("PASSABLE");
+      await legacyWater.fill("");
+      await expect(selectValue(page, { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true })).toHaveValue(legacy.traffic_status);
+      await page.locator("#flood-village-landmark-input").fill("แก้ชื่อจุดสังเกตเท่านั้น");
+      await page.getByRole("button", { name: "บันทึกการแก้ไขเหตุการณ์", exact: true }).click();
+      await expect.poll(() => savedCalls.length).toBe(savesBeforeLegacyEdit + 1);
+      expect(savedCalls.at(-1)).not.toHaveProperty("waterLevelCm");
+      expect(savedCalls.at(-1)).toMatchObject({
+        id: legacy.id, trafficStatus: legacy.traffic_status,
+        directionMeta: { waterLevelKnown: false, water_level_known: false, zeroConfirmedAt: null },
+      });
     }
   });
   }

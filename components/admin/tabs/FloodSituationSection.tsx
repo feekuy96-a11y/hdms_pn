@@ -32,13 +32,9 @@ interface FloodSituationSectionProps {
   reverseAffectedParts: AffectedRoadPart[];
   setReverseAffectedParts: React.Dispatch<React.SetStateAction<AffectedRoadPart[]>>;
   routeWaterLevel: number | string;
-  setRouteWaterLevel: (val: number | string) => void;
   reverseRouteWaterLevel: number | string;
-  setReverseRouteWaterLevel: (val: number | string) => void;
   waterLevelKnown: boolean;
-  setWaterLevelKnown: (known: boolean) => void;
   reverseWaterLevelKnown: boolean;
-  setReverseWaterLevelKnown: (known: boolean) => void;
   routeStatus: TrafficStatusValue;
   setRouteStatus: React.Dispatch<React.SetStateAction<TrafficStatusValue>>;
   reverseRouteStatus: TrafficStatusValue;
@@ -77,13 +73,9 @@ export function FloodSituationSection({
   reverseAffectedParts,
   setReverseAffectedParts,
   routeWaterLevel,
-  setRouteWaterLevel,
   reverseRouteWaterLevel,
-  setReverseRouteWaterLevel,
   waterLevelKnown,
-  setWaterLevelKnown,
   reverseWaterLevelKnown,
-  setReverseWaterLevelKnown,
   routeStatus,
   setRouteStatus,
   reverseRouteStatus,
@@ -186,6 +178,9 @@ export function FloodSituationSection({
         )}
       </div>
 
+      <p id="flood-water-reading-help" className="text-xs text-slate-300">
+        รายงานใหม่ต้องระบุระดับน้ำที่วัดได้ ระบุ 0 เฉพาะเมื่อยืนยันแล้วว่าไม่มีน้ำบนผิวทาง
+      </p>
       {isDividedBothFlood ? (
         <div className="space-y-3">
           {[
@@ -195,15 +190,11 @@ export function FloodSituationSection({
               sideHint: "ฝั่งซ้ายของทางหลวง",
               borderClass: "border-amber-500/40 bg-amber-950/20",
               headingClass: "text-amber-300",
-              knownLabelClass: "text-amber-300",
-              checkboxAccent: "accent-amber-400",
               parts: affectedParts,
               setParts: setAffectedParts,
               waterLevel: routeWaterLevel,
               onWaterLevelChange: handleWaterLevelInputChange,
               waterKnown: waterLevelKnown,
-              setWaterKnown: setWaterLevelKnown,
-              clearWaterLevel: () => setRouteWaterLevel(""),
               status: routeStatus,
               setStatus: setRouteStatus,
               levelInputId: "flood-water-level-forward" as const,
@@ -218,15 +209,11 @@ export function FloodSituationSection({
               sideHint: "ฝั่งขวาของทางหลวง",
               borderClass: "border-sky-500/40 bg-sky-950/20",
               headingClass: "text-sky-300",
-              knownLabelClass: "text-sky-300",
-              checkboxAccent: "accent-sky-400",
               parts: reverseAffectedParts,
               setParts: setReverseAffectedParts,
               waterLevel: reverseRouteWaterLevel,
               onWaterLevelChange: handleReverseWaterLevelInputChange,
               waterKnown: reverseWaterLevelKnown,
-              setWaterKnown: setReverseWaterLevelKnown,
-              clearWaterLevel: () => setReverseRouteWaterLevel(""),
               status: reverseRouteStatus,
               setStatus: setReverseRouteStatus,
               levelInputId: "flood-water-level-reverse" as const,
@@ -259,31 +246,17 @@ export function FloodSituationSection({
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <label htmlFor={side.levelInputId} className="text-[11px] text-slate-300">{side.levelLabel}</label>
-                    <label className={`flex items-center gap-1 text-[10px] ${side.knownLabelClass} cursor-pointer`}>
-                      <input
-                        type="checkbox"
-                        checked={!side.waterKnown}
-                        onChange={(e) => {
-                          const unknown = e.target.checked;
-                          side.setWaterKnown(!unknown);
-                          if (unknown) side.clearWaterLevel();
-                        }}
-                        className={`h-3 w-3 ${side.checkboxAccent}`}
-                      />
-                      <span>ไม่ทราบค่า</span>
-                    </label>
                   </div>
                   <input
                     id={side.levelInputId}
-                    aria-required={side.waterKnown}
                     aria-invalid={validation?.target === side.levelInputId ? true : undefined}
-                    aria-describedby={validation?.target === side.levelInputId ? "flood-save-validation-message" : undefined}
+                    aria-describedby={validation?.target === side.levelInputId ? "flood-water-reading-help flood-save-validation-message" : "flood-water-reading-help"}
                     type="number"
                     min={0}
-                    disabled={!side.waterKnown}
-                    value={side.waterLevel}
+              max={10000}
+                    value={side.waterKnown ? side.waterLevel : ""}
                     onChange={(e) => side.onWaterLevelChange(e.target.value)}
-                    placeholder={side.waterKnown ? side.placeholder : "ยังไม่ทราบระดับน้ำ"}
+                    placeholder={side.placeholder}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-mono disabled:opacity-50"
                   />
                   <FloodSaveError validation={validation} target={side.levelInputId} />
@@ -315,31 +288,17 @@ export function FloodSituationSection({
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <label htmlFor="flood-water-level-single" className="text-xs text-slate-300">ระดับน้ำท่วมผิวทาง (ซม.) *</label>
-              <label className="flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={!waterLevelKnown}
-                  onChange={(e) => {
-                    const unknown = e.target.checked;
-                    setWaterLevelKnown(!unknown);
-                    if (unknown) setRouteWaterLevel("");
-                  }}
-                  className="h-3.5 w-3.5 accent-amber-400"
-                />
-                <span>ยังไม่ทราบค่าระดับน้ำ</span>
-              </label>
             </div>
             <input
               id="flood-water-level-single"
-              aria-required={waterLevelKnown}
               aria-invalid={validation?.target === "flood-water-level-single" ? true : undefined}
-              aria-describedby={validation?.target === "flood-water-level-single" ? "flood-save-validation-message" : undefined}
+              aria-describedby={validation?.target === "flood-water-level-single" ? "flood-water-reading-help flood-save-validation-message" : "flood-water-reading-help"}
               type="number"
               min={0}
-              disabled={!waterLevelKnown}
-              value={routeWaterLevel}
+              max={10000}
+              value={waterLevelKnown ? routeWaterLevel : ""}
               onChange={(e) => handleWaterLevelInputChange(e.target.value)}
-              placeholder={waterLevelKnown ? "เช่น 35 (ระบุ 0 เมื่อน้ำแห้งแต่คงประวัติ)" : "ยังไม่ทราบระดับน้ำ (รอวัดหน้างาน)"}
+              placeholder="เช่น 35"
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-600 font-mono disabled:opacity-50"
             />
             <FloodSaveError validation={validation} target="flood-water-level-single" />
