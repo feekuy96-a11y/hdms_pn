@@ -6,7 +6,9 @@ type XY = [number, number];
 type Mode = "TWO_WAY" | "FORWARD_ONLY" | "REVERSE_ONLY";
 type Side = "forward" | "reverse";
 type Point = "" | string;
-type Draft = { start: Point; end: Point; path: string };
+type Endpoint = "start" | "end";
+type EndpointInfo = { photo?: File; note?: string };
+type Draft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string };
 type Active = { side: Side; value: Draft };
 type MapState = {
   detourDirectionMode: Mode;
@@ -88,6 +90,48 @@ export function updateLocalDraftPin(value: Draft, key: "start" | "end", lat: num
 const inputStyle = "w-full min-h-11 min-w-0 rounded-md border border-surface bg-surface-card px-2 py-1.5 text-sm text-slate-100";
 const buttonStyle = "min-h-11 rounded-md border border-surface px-2.5 py-1.5 text-left text-sm font-bold text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
 
+function LocalEndpointPhoto({ file, label }: { file: File; label: string }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = ref.current;
+    if (!img) return;
+    const url = URL.createObjectURL(file);
+    img.src = url;
+    return () => { img.removeAttribute("src"); URL.revokeObjectURL(url); };
+  }, [file]);
+  // A local Blob is never sent to a server optimizer.
+  return <img ref={ref} alt={`พรีวิวรูป ${label}`} className="max-h-24 max-w-full rounded object-contain" />;
+}
+
+function LocalEndpointInfo({ label, value, update }: { label: string; value: EndpointInfo; update: (patch: EndpointInfo) => void }) {
+  const [error, setError] = useState(false);
+  return <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
+    <legend className="px-1 text-sm font-bold text-slate-100">ข้อมูล{label}</legend>
+    <label className="block text-sm text-slate-200">รูป{label}
+      <input type="file" accept="image/png,image/jpeg,image/webp" className={inputStyle} onChange={e => {
+        const file = e.currentTarget.files?.[0];
+        e.currentTarget.value = "";
+        if (!file) return;
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size <= 0 || file.size > 5_000_000) {
+          setError(true);
+          return;
+        }
+        setError(false);
+        update({ photo: file });
+      }} />
+    </label>
+    {error && <p role="status" className="text-xs text-amber-200">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB</p>}
+    {value.photo && <div className="space-y-1">
+      <LocalEndpointPhoto file={value.photo} label={label} />
+      <p className="break-all text-xs text-slate-300">{value.photo.name}</p>
+      <button type="button" className={buttonStyle} onClick={() => { update({ photo: undefined }); setError(false); }}>ลบรูป{label}</button>
+    </div>}
+    <label className="block text-sm text-slate-200">คำบรรยาย{label}
+      <input className={inputStyle} maxLength={160} value={value.note ?? ""} onChange={e => update({ note: e.currentTarget.value })} />
+    </label>
+  </fieldset>;
+}
+
 export function DividedDetourLocalEditor({ map }: { map: MapState }) {
   const editorId = useId();
   const [active, setActive] = useState<Active | null>(null);
@@ -137,8 +181,12 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     if (pending.current) { pending.current = null; setMode?.(null); }
   }, [setMode]);
   const open = (side: Side) => setActive({ side, value: saved[side] ?? getMapDraft(map, side) });
-  const write = (key: keyof Draft, value: string) =>
+  const write = (key: "start" | "end" | "path" | "routeNote", value: string) =>
     setActive(current => current ? { ...current, value: { ...current.value, [key]: value } } : current);
+  const updateInfo = (end: Endpoint, patch: EndpointInfo) => setActive(current => current ? {
+    ...current, value: { ...current.value, endpoints: { ...current.value.endpoints,
+      [end]: { ...current.value.endpoints?.[end], ...patch } } },
+  } : current);
   const desc = active ? captions[active.side] : null;
   return (
     <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
@@ -174,12 +222,20 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
             <button type="button" className={buttonStyle} aria-pressed={deletingVertices} disabled={validLine(active.value).length < 3}
               onClick={() => setDeletingVertices(!deletingVertices)}>แตะจุดกลางเพื่อลบ</button>
           </>}
-          <button type="button" className={buttonStyle} onClick={() => setActive({ side: active.side, value: getMapDraft(map, active.side) })}>
+          <button type="button" className={buttonStyle} onClick={() => setActive({ side: active.side, value: { ...active.value, ...getMapDraft(map, active.side) } })}>
             คัดลอกหมุดและแนวเส้นทิศนี้จากเครื่องมือแผนที่
           </button>
           <label className="block text-sm text-slate-200">แนวเส้นร่าง (ละติจูด, ลองจิจูด แยกบรรทัด)
             <textarea className={inputStyle} rows={4} maxLength={14000} value={active.value.path}
               onChange={e => write("path", e.currentTarget.value)} />
+          </label>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <LocalEndpointInfo label={desc[1]} value={active.value.endpoints?.start ?? {}} update={patch => updateInfo("start", patch)} />
+            <LocalEndpointInfo label={desc[2]} value={active.value.endpoints?.end ?? {}} update={patch => updateInfo("end", patch)} />
+          </div>
+          <label className="block text-sm text-slate-200">หมายเหตุสำหรับทิศนี้
+            <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
+              onChange={e => write("routeNote", e.currentTarget.value)} />
           </label>
           {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
           <div className="flex flex-wrap gap-2">
