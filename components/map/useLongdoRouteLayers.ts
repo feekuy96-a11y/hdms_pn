@@ -371,7 +371,7 @@ export function useLongdoRouteLayers({
       const defaultDir = resolveDetourDefaultDirection(detour, systemData);
       const paired = dirMode === "TWO_WAY" && hasSeparateDetourLines(detour, fwdCoords, revCoords);
       const grouped = paired && detourDisplayMode === "GROUPED";
-      const forwardPopupDir = paired && !grouped ? "FORWARD" : defaultDir;
+      const forwardPopupDir = paired ? "FORWARD" : defaultDir;
       const safeDetourId = String(detour.id).replace(/[^a-zA-Z0-9_-]/g, "_");
       const popupFor = (direction: "FORWARD" | "REVERSE", split: boolean) => {
         const remembered = split ? direction : (window as any).__getDetourCurrentDir?.(safeDetourId, direction) || direction;
@@ -432,22 +432,23 @@ export function useLongdoRouteLayers({
         detourLinesRef.current.push({
           id: detour.id,
           line: polyline,
-          motionDirection: dirMode === "TWO_WAY" && (!paired || grouped) ? "both" : "forward",
+          motionDirection: dirMode === "TWO_WAY" && !paired ? "both" : "forward",
           baseWeight: detourStyle?.weight || LAYER_CONFIG.DETOUR_YELLOW_LINE.weight,
           baseOpacity: detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity,
           filterOpacity: 1,
         });
-        bindSharedMapPopup(L, map, polyline, "detour", publicMode, () => popupFor(forwardPopupDir, paired && !grouped));
-        polyline.on("popupopen", () => activateDirection(forwardPopupDir, paired && !grouped));
+        bindSharedMapPopup(L, map, polyline, "detour", publicMode, () => popupFor(forwardPopupDir, paired));
+        polyline.on("popupopen", () => activateDirection(forwardPopupDir, paired));
         polyline.on("click", (e: any) => {
           L.DomEvent.stopPropagation(e);
           polyline.openPopup(e.latlng);
         });
-        addDirectionMarker(latLngs, forwardPopupDir, paired && !grouped);
+        // Grouping is a marker choice, never a change to travel geometry.
+        addDirectionMarker(latLngs, grouped ? defaultDir : forwardPopupDir, paired && !grouped);
       }
 
       // Draw reverse B->A line if present and distinct (or when REVERSE_ONLY)
-      if (dirMode === "REVERSE_ONLY" || (dirMode === "TWO_WAY" && (fwdCoords.length < 2 || (paired && !grouped)))) {
+      if (dirMode === "REVERSE_ONLY" || (dirMode === "TWO_WAY" && (fwdCoords.length < 2 || paired))) {
         const effectiveRev = revCoords.length >= 2 ? revCoords : dirMode === "REVERSE_ONLY" ? fwdCoords : [];
         if (effectiveRev.length >= 2) {
           const revLatLngs = effectiveRev.map(toLeafletLatLng);
@@ -476,7 +477,7 @@ export function useLongdoRouteLayers({
             filterOpacity: 1,
           });
           bindSharedMapPopup(L, map, revPolyline, "detour", publicMode, () => popupFor("REVERSE", true));
-          addDirectionMarker(revLatLngs, "REVERSE", true);
+          if (!grouped) addDirectionMarker(revLatLngs, "REVERSE", true);
           revPolyline.on("popupopen", () => activateDirection("REVERSE", true));
           revPolyline.on("click", (e: any) => {
             L.DomEvent.stopPropagation(e);

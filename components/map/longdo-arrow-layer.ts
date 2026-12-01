@@ -90,7 +90,6 @@ export interface RenderDirectionalArrowsParams {
   mapStyles: NonNullable<SystemDataPayload["mapStyles"]>;
   highwayLayers: SystemDataPayload["highwayLayers"];
   detourRoutes: SystemDataPayload["detourRoutes"];
-  detourDisplayMode: "GROUPED" | "DIRECTIONS";
   floodRoutes: SystemDataPayload["floodRoutes"];
   visibleFloodIds: ReadonlySet<string>;
   showMainHwy: boolean;
@@ -118,7 +117,6 @@ export function renderDirectionalArrows({
   mapStyles,
   highwayLayers,
   detourRoutes,
-  detourDisplayMode,
   floodRoutes, visibleFloodIds,
   showMainHwy,
   showSecHwy,
@@ -220,7 +218,7 @@ export function renderDirectionalArrows({
           counter,
           compact
         );
-      } else if (rev.length >= 2 && (fwd.length < 2 || (detourDisplayMode === "DIRECTIONS" && hasSeparateDetourLines(detour, fwd, rev)))) {
+      } else if (rev.length >= 2 && (fwd.length < 2 || hasSeparateDetourLines(detour, fwd, rev))) {
         placeArrowsOnLine(L, map, group, fwd, "FORWARD", dArrowColor, dArrowSize, dArrowSpacing, dBadgeBg, viewport, counter, compact);
         placeArrowsOnLine(L, map, group, rev, "FORWARD", dArrowColor, dArrowSize, dArrowSpacing, dBadgeBg, viewport, counter, compact);
       } else {
