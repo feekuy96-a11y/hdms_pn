@@ -580,7 +580,7 @@ export function LongdoGisMap({
   }, [adminPickMode]);
 
   // Preserve the current raster and the same Leaflet camera/overlay objects while
-  // the citizen's requested background proves it can draw a visible tile.
+  // the requested background proves it can draw a visible tile.
   const switchBaseMap = (key: MapBaseKey) => {
     const map = leafletMapRef.current;
     const layers = baseLayersRef.current;
@@ -600,13 +600,6 @@ export function LongdoGisMap({
       currentBaseKeyRef.current = key;
       setActiveBaseMap(key);
     };
-    if (!publicMode) {
-      if (previous) map.removeLayer(previous);
-      requested.addTo(map);
-      commit();
-      return;
-    }
-
     setPendingBaseMap(key);
     setBaseMapStatus(`กำลังโหลดแผนที่ ${MAP_BASE_LABELS[key]}…`);
     let finished = false;

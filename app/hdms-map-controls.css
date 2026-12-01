@@ -89,15 +89,13 @@
   margin: .38rem 0 .18rem;
 }
 [data-hdms-map] .citizen-basemap { padding-bottom: .3rem; border-bottom: 1px solid var(--border-subtle); }
-[data-hdms-map] .citizen-basemap-options { padding: 0; margin: 0; border: 0; gap: 2px; }
-[data-hdms-map] .citizen-basemap-options button { min-height: 44px; font-size: .7rem; }
-[data-hdms-map] .hdms-citizen-basemap-select {
+[data-hdms-map] .hdms-basemap-select {
   min-height: 44px;
   font: inherit;
   font-size: .8125rem;
   padding-inline: .625rem;
 }
-[data-hdms-map] .hdms-citizen-basemap-select option {
+[data-hdms-map] .hdms-basemap-select option {
   color: var(--text-primary);
   background: var(--bg-card);
 }

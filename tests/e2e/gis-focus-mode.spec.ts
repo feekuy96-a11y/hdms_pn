@@ -1061,6 +1061,8 @@ test.describe("Admin Shared GIS Focus Mode", () => {
         geometry: { type: "LineString", coordinates: [[101.18, 6.85], [101.22, 6.85]] },
       }] },
     }];
+    await page.route(/https:\/\/(?:[a-z]+\.)?tile\.openstreetmap\.org\//, (route) =>
+      route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>' }));
     await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
     await page.goto(`${base}/admin/`);
     const map = page.locator("[data-hdms-map]").first();
@@ -1103,12 +1105,11 @@ test.describe("Admin Shared GIS Focus Mode", () => {
       const routeList = map.getByRole("tooltip", { name: "รายชื่อทางหลวงสายหลัก", exact: true });
       await expect(routeList).toHaveCSS("background-color", theme.surface);
       await expect(routeList.getByText("ทล.42", { exact: true })).toHaveCSS("color", theme.primaryCode);
-      await expect(legend.getByRole("button", { name: "Longdo", exact: true })).toBeVisible();
-      await expect(legend.getByRole("button", { name: "ดาวเทียม", exact: true })).toBeVisible();
-      const choice = legend.getByRole("button", { name: "ถนน OSM", exact: true });
-      await choice.click();
-      await expect(choice).toHaveCSS("background-color", theme.active);
-      await expect(choice).toHaveAttribute("aria-pressed", "true");
+      const choice = legend.getByRole("combobox", { name: "เลือกแผนที่ฐาน", exact: true });
+      await expect(choice.getByRole("option")).toHaveText(["Longdo", "ถนน OSM", "ดาวเทียม"]);
+      await choice.selectOption("road");
+      await expect(choice).toHaveValue("road");
+      await expect(map).toHaveAttribute("data-active-base-map", "road");
       for (const pane of [".leaflet-tile-pane", ".leaflet-overlay-pane", ".leaflet-marker-pane"]) {
         await expect(map.locator(pane)).toHaveCSS("filter", "none");
       }

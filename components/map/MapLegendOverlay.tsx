@@ -233,7 +233,7 @@ export function MapLegendOverlay({
   const floodSwatch = mapStyles.flood?.color || LAYER_CONFIG.FLOOD_RED_LINE.color;
   const detourSwatch = mapStyles.detour?.color || LAYER_CONFIG.DETOUR_YELLOW_LINE.color;
 
-  const baseMapChooser = publicMode ? (
+  const baseMapChooser = (
     <>
       <select
         aria-label="เลือกแผนที่ฐาน"
@@ -242,7 +242,7 @@ export function MapLegendOverlay({
           const key = event.currentTarget.value;
           if (Object.hasOwn(MAP_BASE_LABELS, key)) switchBaseMap(key as MapBaseKey);
         }}
-        className="hdms-citizen-basemap-select hdms-map-control w-full min-w-0 rounded-lg"
+        className="hdms-basemap-select hdms-map-control w-full min-w-0 rounded-lg"
       >
         {(Object.keys(MAP_BASE_LABELS) as MapBaseKey[]).map((key) => (
           <option key={key} value={key}>{MAP_BASE_LABELS[key]}</option>
@@ -250,34 +250,6 @@ export function MapLegendOverlay({
       </select>
       <p role="status" className="hdms-map-muted text-xs leading-snug empty:hidden">{baseMapStatus}</p>
     </>
-  ) : (
-            <div className="citizen-basemap-options hdms-contrast-switch mt-2.5 pt-2 border-t border-slate-800 grid grid-cols-3 gap-[0.333em] text-[0.75rem]/[1.1rem] font-heading font-bold">
-              <button
-                type="button"
-                onClick={() => switchBaseMap("longdo")}
-                aria-pressed={activeBaseMap === "longdo"}
-                className="min-h-11 sm:min-h-10 py-[0.333em] rounded-lg transition text-center px-[0.333em] truncate cursor-pointer"
-              >
-                Longdo
-              </button>
-              <button
-                type="button"
-                onClick={() => switchBaseMap("road")}
-                aria-pressed={activeBaseMap === "road"}
-                className="min-h-11 sm:min-h-10 py-[0.333em] rounded-lg transition text-center px-[0.333em] truncate cursor-pointer"
-              >
-                ถนน OSM
-              </button>
-              <button
-                type="button"
-                onClick={() => switchBaseMap("sat")}
-                aria-pressed={activeBaseMap === "sat"}
-                className="min-h-11 sm:min-h-10 py-[0.333em] rounded-lg transition text-center px-[0.333em] truncate cursor-pointer"
-              >
-                ดาวเทียม
-              </button>
-            </div>
-
   );
 
   const secondaryDisplaySetting = showSecHwy && (

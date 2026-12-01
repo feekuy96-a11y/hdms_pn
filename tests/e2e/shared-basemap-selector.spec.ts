@@ -20,7 +20,8 @@ const payload = {
   systemSettings: { name: "แผนที่ทดสอบ", org: "หน่วยงานทดสอบ", phone: "1586" },
 };
 
-test("citizen dropdown loads only requested raster and preserves same map and actions if it fails", async ({ page, baseURL, isMobile }) => {
+for (const portal of ["public", "admin"] as const) {
+test(`${portal} shared dropdown loads only requested raster and preserves same map and actions if it fails`, async ({ page, baseURL, isMobile }) => {
   const origin = new URL(baseURL!).origin;
   const calls = { longdo: 0, road: 0, sat: 0 };
   let completeStreet!: () => void;
@@ -41,7 +42,10 @@ test("citizen dropdown loads only requested raster and preserves same map and ac
       return route.fulfill({ contentType: "image/svg+xml", body: mockTile });
     });
   }
-  await page.goto(base + "/");
+  await page.goto(base + (portal === "admin" ? "/admin/" : "/"));
+  if (isMobile && portal === "admin") {
+    await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+  }
   const map = page.locator("[data-hdms-map]");
   const leaflet = map.locator(".leaflet-container");
   const toolbar = map.getByRole("group", { name: "เครื่องมือแผนที่" });
@@ -63,9 +67,13 @@ test("citizen dropdown loads only requested raster and preserves same map and ac
   await expect(selector).toHaveValue("longdo");
   await expect(selector.getByRole("option")).toHaveText(["Longdo", "ถนน OSM", "ดาวเทียม"]);
   await expect(selector).toBeVisible();
+  await selector.focus();
+  await expect(selector).toBeFocused();
   const box = await selector.boundingBox();
   expect(box?.height).toBeGreaterThanOrEqual(44);
-  await selector.selectOption("road");
+  // Native keyboard flow on desktop; mobile projects also exercise the same select.
+  if (isMobile) await selector.selectOption("road");
+  else await selector.press("ArrowDown");
   await expect(panel.getByRole("status")).toHaveText(/กำลังโหลดแผนที่ ถนน OSM/);
   await expect(map).toHaveAttribute("data-active-base-map", "longdo");
   await expect(map.locator('.leaflet-tile-pane img[src*="ms.longdo.com"]').first()).toBeVisible();
@@ -84,7 +92,12 @@ test("citizen dropdown loads only requested raster and preserves same map and ac
   expect(await leaflet.evaluate((current, previous) => current === previous, canvas)).toBe(true);
   await expect(routeState).toHaveAttribute("data-public-layer-opacities", camera!);
   await layerButton.click();
-  await flood.click();
+  if (isMobile) await flood.tap();
+  else await flood.click();
   await expect(map.locator(".leaflet-popup")).toBeVisible();
-  expect(actions.every((action) => action === "getPublicSystemDataAction")).toBe(true);
+  expect(actions.length).toBeGreaterThan(0);
+  const expected = portal === "public" ? ["getPublicSystemDataAction"]
+    : ["getSystemDataAction", "getAdminOperationalDataAction", "getAdminStaticGisDataAction"];
+  expect(actions.every((action) => expected.includes(action))).toBe(true);
 });
+}
