@@ -44,9 +44,10 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
   function open() {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }
-  function close() {
+  function close(keepPlaceMarker = false) {
     current.current?.abort();
     setArmed(false);
+    if (!keepPlaceMarker) setSelectedPoint(null);
     dialog.current?.close();
     trigger.current?.focus({preventScroll:true});
   }
@@ -97,7 +98,7 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
       loadArea([lng,lat]);
     };
     const escape = (event:KeyboardEvent) => {
-      if(event.key === "Escape"){setArmed(false);trigger.current?.focus({preventScroll:true});}
+      if(event.key === "Escape"){setArmed(false);setSelectedPoint(null);trigger.current?.focus({preventScroll:true});}
     };
     canvas.addEventListener("pointerdown",down,true);
     window.addEventListener("pointermove",move,true);
@@ -121,13 +122,13 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
     </button>
     {armed && <div role="status" className="hdms-map-surface absolute right-full top-0 mr-2 w-48 max-w-[calc(100dvw-5rem)] rounded-xl border border-surface p-2 text-xs">
       แตะพื้นที่ว่างบนแผนที่เพื่อดูชื่อพื้นที่
-      <button type="button" className="hdms-map-link block min-h-10 underline" onClick={close}>ยกเลิกการเลือกจุด</button>
+      <button type="button" className="hdms-map-link block min-h-10 underline" onClick={()=>close()}>ยกเลิกการเลือกจุด</button>
     </div>}
     <dialog ref={dialog} aria-labelledby="hdms-longdo-place-title" onCancel={(event)=>{event.preventDefault();close();}}
       className="hdms-map-surface fixed inset-0 m-auto max-h-[calc(100dvh-1rem)] w-[min(28rem,calc(100%-1rem))] max-w-none overflow-auto rounded-2xl border border-surface p-3 shadow-2xl backdrop:bg-slate-950/60">
       <div className="flex items-center justify-between gap-2">
         <h2 id="hdms-longdo-place-title" className="text-base font-bold">ค้นหาสถานที่และดูชื่อพื้นที่</h2>
-        <button type="button" className="hdms-map-control size-11" aria-label="ปิดค้นหาสถานที่" onClick={close}><X size={18} aria-hidden="true" /></button>
+        <button type="button" className="hdms-map-control size-11" aria-label="ปิดค้นหาสถานที่" onClick={()=>close()}><X size={18} aria-hidden="true" /></button>
       </div>
       <form className="mt-2 flex gap-2" onSubmit={event=>{
         event.preventDefault();
@@ -157,7 +158,7 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
         {result.kind==="places" && (result.places.length ? <ul className="max-h-56 overflow-y-auto">
           {result.places.map(place=><li key={place.id}><button type="button"
             className="hdms-map-link flex min-h-11 w-full flex-col items-start justify-center border-b border-surface px-2 py-1.5 text-left break-words"
-            onClick={()=>{setSelectedPoint(place.center);map.setView([place.center[1],place.center[0]],15);close();}}>
+            onClick={()=>{setSelectedPoint(place.center);map.setView([place.center[1],place.center[0]],15);close(true);}}>
             <strong>{place.name}</strong><span className="text-xs">{place.displayName}</span>
           </button></li>)}
         </ul> : <p>ไม่พบสถานที่ ลองใช้ชื่อที่เจาะจงขึ้น</p>)}
