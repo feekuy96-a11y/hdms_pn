@@ -5,7 +5,7 @@ import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
 
 import React from "react";
 import type { DetourPointLocationSource } from "@/db/default-data";
-import { ActionButton, FormSection, ToolGroup } from "@/components/admin/ui";
+import { ActionButton, FormSection } from "@/components/admin/ui";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
 import { analyzeCarriagewaySeparation } from "@/lib/gis-utils";
 import { DetourDirectionModeType } from "@/lib/constants";
@@ -24,6 +24,13 @@ import {
   Plus,
   Undo2,
 } from "lucide-react";
+
+function RouteToolGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return <fieldset className="min-w-0 space-y-2 rounded-xl border border-slate-500/80 bg-slate-900/70 px-3 pb-3 pt-1">
+    <legend className="max-w-full break-words px-1.5 text-sm font-bold text-slate-100">{title}</legend>
+    {children}
+  </fieldset>;
+}
 
 interface RouteGeometryEditorSectionProps {
   onToast: (msg: string) => void;
@@ -124,7 +131,6 @@ interface RouteGeometryEditorSectionProps {
   originalRouteCoordsRef: React.MutableRefObject<[number, number][]>;
   originalReverseRouteCoordsRef: React.MutableRefObject<[number, number][]>;
   handleRestoreOriginalRoute: () => void;
-  requestClearRoute: () => void;
   closedRoadConflicts: string[];
   passabilityWarnings?: string[];
   detourDirectionMode: DetourDirectionModeType;
@@ -421,7 +427,6 @@ export function RouteGeometryEditorSection({
   originalRouteCoordsRef,
   originalReverseRouteCoordsRef,
   handleRestoreOriginalRoute,
-  requestClearRoute,
   closedRoadConflicts,
   passabilityWarnings = [],
   detourDirectionMode,
@@ -632,32 +637,6 @@ export function RouteGeometryEditorSection({
         </div>
       )}
 
-      {routeMode === "DETOUR" && (
-        <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5" role="group" aria-label="หาแนวเส้นทางเลี่ยง">
-          <p className="text-sm font-semibold text-amber-300">หาแนวเส้นทางเลี่ยงอัตโนมัติ</p>
-          <p id="detour-calculate-help" role="status" className="text-xs text-slate-300">{detourCalculationHelp}</p>
-          <ActionButton
-            variant="primary"
-            className="min-h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-70 sm:w-auto"
-            aria-disabled={!canCalculateDetour}
-            aria-describedby="detour-calculate-help"
-            onClick={() => {
-              if (canCalculateDetour) triggerDualRoadSnapping(startLat, startLon, endLat, endLon, draftWaypoints, draftReverseWaypoints);
-            }}
-          >
-            <Wand2 className="h-4 w-4" aria-hidden="true" /> คำนวณตามถนน
-          </ActionButton>
-        </div>
-      )}
-
-      {/* Snapping Status Feedback Banner */}
-      {snappingStatusText && (
-        <div role={routeMode === "DETOUR" ? "status" : undefined} className="p-2.5 rounded-lg bg-sky-950/70 border border-sky-800 text-sky-200 text-xs flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>{snappingStatusText}</span>
-        </div>
-      )}
-
       {/* Point-First Tabbed Editor for Detour Point A / Point B */}
       {routeMode === "DETOUR" && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 space-y-3">
@@ -787,12 +766,43 @@ export function RouteGeometryEditorSection({
         </div>
       )}
 
-      {/* Unified My Maps-style geometry editor (also used by highway geometry). */}
-      <div className="rounded-xl border border-sky-800/70 bg-slate-900/50 p-3 space-y-3" role="group" aria-label="โหมดแก้ไขแนวเส้น">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-bold text-white">แก้ไขแนวเส้นบนแผนที่</p>
-          <span className="text-xs text-slate-400">ตามถนน / ดัดเส้นอิสระ</span>
-        </div>
+      <fieldset className="min-w-0 space-y-3 rounded-2xl border-2 border-slate-500/80 bg-slate-950/50 px-3 pb-3 pt-1" data-route-tool-frames>
+        <legend className="max-w-full px-2 text-base font-bold text-slate-100">จัดการเส้นบนแผนที่</legend>
+        <RouteToolGroup title="หาแนวเส้นทางอัตโนมัติ">
+          {routeMode === "DETOUR" ? <>
+          <p id="detour-calculate-help" role="status" className="text-xs text-slate-300">{detourCalculationHelp}</p>
+          <ActionButton
+            variant="primary"
+            className="min-h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-70 sm:w-auto"
+            aria-disabled={!canCalculateDetour}
+            aria-describedby="detour-calculate-help"
+            onClick={() => {
+              if (canCalculateDetour) triggerDualRoadSnapping(startLat, startLon, endLat, endLon, draftWaypoints, draftReverseWaypoints);
+            }}
+          >
+            <Wand2 className="h-4 w-4" aria-hidden="true" /> คำนวณตามถนน
+          </ActionButton>
+          </> : <>
+            <div>
+              <p className="text-[11px] text-slate-300">{supportsTwoWayLineEdit ? "คำนวณ A→B ก่อน แล้วคำนวณ B→A แยกด้วยหมุดอีกชุด" : "คำนวณเส้นเกาะแนวถนนจริงระหว่างจุดที่เลือก"}</p>
+            </div>
+            <ActionButton
+              variant="primary"
+              className="w-full shrink-0 sm:w-auto"
+              onClick={() => triggerDualRoadSnapping(startLat, startLon, endLat, endLon, draftWaypoints, draftReverseWaypoints)}
+            >
+              <Wand2 className="h-3.5 w-3.5" /> คำนวณเส้นเกาะถนน
+            </ActionButton>
+          </>}
+          {snappingStatusText && (
+            <div role={routeMode === "DETOUR" ? "status" : undefined} className="p-2.5 rounded-lg bg-sky-950/70 border border-sky-800 text-sky-200 text-xs flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>{snappingStatusText}</span>
+            </div>
+          )}
+        </RouteToolGroup>
+        <RouteToolGroup title="แนวเส้นบนแผนที่">
+          <p className="text-xs text-slate-300">โหมดการแก้เส้น ไม่เริ่มคำนวณเส้นทาง</p>
         <div className="flex flex-wrap items-center gap-2">
           <ActionButton variant={freeEditEnabled ? "secondary" : "primary"} active={!freeEditEnabled} aria-pressed={routeMode === "DETOUR" ? !freeEditEnabled : undefined} onClick={() => { setFreeEditEnabled(false); setAdminPickMode(null); }}>
             <Wand2 className="h-4 w-4" aria-hidden="true" /> {routeMode === "DETOUR" ? "โหมดตามถนน" : "ตามแนวถนน"}
@@ -846,48 +856,14 @@ export function RouteGeometryEditorSection({
             />
           </div>
         )}
-        {freeEditEnabled && (
-          <>
-            <ToolGroup label="แก้ไขจุดดัด (ใช้เครื่องมือเดียวกับแนวทางหลวง)">
-              <ActionButton variant="secondary" active={freeVertexTool === "move" && adminPickMode !== "ADD_LINE_VERTEX"} onClick={() => { setFreeVertexTool("move"); setAdminPickMode(null); }}>ลากจุดดัด</ActionButton>
+        </RouteToolGroup>
+        <RouteToolGroup title="เครื่องมือปรับจุดดัดเส้น">
+          <div className="flex flex-wrap gap-2">
+            {freeEditEnabled ? <>
+            <ActionButton variant="secondary" active={freeVertexTool === "move" && adminPickMode !== "ADD_LINE_VERTEX"} onClick={() => { setFreeVertexTool("move"); setAdminPickMode(null); }}>ลากจุดดัด</ActionButton>
               <ActionButton variant="pick" active={adminPickMode === "ADD_LINE_VERTEX"} onClick={() => { setFreeVertexTool("move"); setAdminPickMode(adminPickMode === "ADD_LINE_VERTEX" ? null : "ADD_LINE_VERTEX"); }}>+ เพิ่มจุดดัดอิสระ</ActionButton>
               <ActionButton variant="danger" active={freeVertexTool === "delete"} onClick={() => { setFreeVertexTool(freeVertexTool === "delete" ? "move" : "delete"); setAdminPickMode(null); }}>ลบจุดดัด</ActionButton>
-              <ActionButton variant="secondary" disabled={!freePastRef.current.length} onClick={() => undoFreeGeometry(false)}>ย้อนกลับ</ActionButton>
-              <ActionButton variant="secondary" disabled={!freeFutureRef.current.length} onClick={() => undoFreeGeometry(true)}>ทำซ้ำ</ActionButton>
-            </ToolGroup>
-            <p className="text-xs text-sky-200">ลากหมุดเล็กบนเส้น (รวมถึงจุดต้นทาง–ปลายทาง) เพื่อย้ายจุด คลิกจุดกึ่งกลางเพื่อแทรก {routeMode === "DETOUR" ? "เลือก ‘ลบจุดดัด’ แล้วเลือกจุดที่จะลบ" : "คลิกขวาเพื่อลบ หรือเลือกโหมดลบจุด"} ข้อมูลจะคงแนวเส้นอิสระตามที่บันทึก</p>
-            {supportsTwoWayLineEdit && (
-              <p className="text-xs text-amber-200">
-                กำลังดัดเส้น: <strong>{activeEditTarget === "REVERSE" ? "ขากลับ (B → A)" : "ขาไป (A → B)"}</strong> (สลับปุ่มทิศทางด้านบนเพื่อแก้แต่ละฝั่งแยกกันได้ทันที)
-              </p>
-            )}
-          </>
-        )}
-      </div>
-
-      {/* Waypoint Operations & Midpoint Insertion */}
-      <div className="space-y-4 border-t border-slate-800 pt-4">
-        {routeMode !== "DETOUR" && (
-          <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5 sm:flex-row sm:items-center sm:justify-between" role="group" aria-label="คำนวณแนวถนน">
-            <div>
-              <p className="text-xs font-bold text-amber-300">คำนวณแนวถนน</p>
-              <p className="text-[11px] text-slate-300">{supportsTwoWayLineEdit ? "คำนวณ A→B ก่อน แล้วคำนวณ B→A แยกด้วยหมุดอีกชุด" : "คำนวณเส้นเกาะแนวถนนจริงระหว่างจุดที่เลือก"}</p>
-            </div>
-            <ActionButton
-              variant="primary"
-              className="w-full shrink-0 sm:w-auto"
-              onClick={() => triggerDualRoadSnapping(startLat, startLon, endLat, endLon, draftWaypoints, draftReverseWaypoints)}
-            >
-              <Wand2 className="h-3.5 w-3.5" /> คำนวณเส้นเกาะถนน
-            </ActionButton>
-          </div>
-        )}
-
-        {!freeEditEnabled && (
-          <div className="rounded-xl border border-slate-800/80 bg-slate-900/40 p-3.5 space-y-3">
-            <p className="text-[11px] font-semibold text-slate-400">{routeMode === "FLOOD" ? "ปรับแนวเส้นและจุดดัด" : "เครื่องมือปรับแต่งจุดดัดเส้นและล้างข้อมูล (ทางเลือกเพิ่มเติม)"}</p>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <ToolGroup label={supportsTwoWayLineEdit ? `ดัดแนวเส้น (${activeEditTarget === "REVERSE" ? "ขากลับ B → A" : "ขาไป A → B"})` : "ดัดแนวเส้น"}>
+            </> : <>
                 <ActionButton variant="secondary" className="text-amber-300" onClick={handleAddMidpointWaypoint}>
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {routeMode === "DETOUR" ? "เพิ่มจุดกึ่งกลางอัตโนมัติ" : "แตะจุดกลางเส้นเพื่อเพิ่มจุด"}
                 </ActionButton>
@@ -906,25 +882,35 @@ export function RouteGeometryEditorSection({
                     </ActionButton>
                   );
                 })()}
-              </ToolGroup>
-
-              <ToolGroup label="ย้อนกลับหรือล้าง">
+            </>}
+          </div>
+          {freeEditEnabled && <>
+            <p className="text-xs text-sky-200">ลากหมุดเล็กบนเส้น (รวมถึงจุดต้นทาง–ปลายทาง) เพื่อย้ายจุด คลิกจุดกึ่งกลางเพื่อแทรก {routeMode === "DETOUR" ? "เลือก ‘ลบจุดดัด’ แล้วเลือกจุดที่จะลบ" : "คลิกขวาเพื่อลบ หรือเลือกโหมดลบจุด"} ข้อมูลจะคงแนวเส้นอิสระตามที่บันทึก</p>
+            {supportsTwoWayLineEdit && (
+              <p className="text-xs text-amber-200">
+                กำลังดัดเส้น: <strong>{activeEditTarget === "REVERSE" ? "ขากลับ (B → A)" : "ขาไป (A → B)"}</strong> (สลับปุ่มทิศทางด้านบนเพื่อแก้แต่ละฝั่งแยกกันได้ทันที)
+              </p>
+            )}
+          </>}
+        </RouteToolGroup>
+        <RouteToolGroup title="ย้อนกลับและคืนแนวเส้น">
+          <div className="flex flex-wrap gap-2">
+            {freeEditEnabled ? <>
+              <ActionButton variant="secondary" disabled={!freePastRef.current.length} onClick={() => undoFreeGeometry(false)}>ย้อนกลับ</ActionButton>
+              <ActionButton variant="secondary" disabled={!freeFutureRef.current.length} onClick={() => undoFreeGeometry(true)}>ทำซ้ำ</ActionButton>
+            </> : <>
                 <ActionButton variant="secondary" onClick={handleUndoWaypoint}>
                   <Undo2 className="h-3.5 w-3.5" /> ย้อนกลับ
                 </ActionButton>
+            </>}
                 {(originalRouteCoordsRef.current.length >= 2 || originalReverseRouteCoordsRef.current.length >= 2) && (
                   <ActionButton variant="secondary" className="text-sky-300" onClick={handleRestoreOriginalRoute}>
                     คืนค่าแนวเดิม
                   </ActionButton>
                 )}
-                <ActionButton variant="danger" onClick={requestClearRoute}>
-                  ล้างข้อมูลทั้งหมด
-                </ActionButton>
-              </ToolGroup>
-            </div>
           </div>
-        )}
-      </div>
+        </RouteToolGroup>
+      </fieldset>
       {!freeEditEnabled && draftWaypoints.length > 0 && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3" aria-label="รายการจุดดัดเส้น">
           <p className="mb-2 text-xs font-semibold text-slate-200">จุดดัดเส้น ({draftWaypoints.length} จุด)</p>

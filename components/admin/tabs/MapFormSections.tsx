@@ -3,6 +3,7 @@
 import React from "react";
 import workspace from "../AdminWorkspace.module.css";
 import { ClipboardList, FileText, FileUp, MapPinned, Navigation, Save } from "lucide-react";
+import { ActionButton } from "@/components/admin/ui";
 import { HighwayIdentificationSection } from "@/components/admin/tabs/HighwayIdentificationSection";
 import { RouteGeometryEditorSection } from "@/components/admin/tabs/RouteGeometryEditorSection";
 import { DetourAdviceSection } from "@/components/admin/tabs/DetourAdviceSection";
@@ -161,6 +162,8 @@ export interface MapSubmitActionBarProps {
   routeEditId: string;
   routeMode: "FLOOD" | "DETOUR";
   onCancelEdit?: () => void;
+  onClearForm: () => void;
+  onFooterHeight: (height: number) => void;
 }
 
 export function MapSubmitActionBar({
@@ -174,18 +177,30 @@ export function MapSubmitActionBar({
   routeEditId,
   routeMode,
   onCancelEdit,
+  onClearForm,
+  onFooterHeight,
 }: MapSubmitActionBarProps) {
+  const footerRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const footer = footerRef.current;
+    if (!footer) return;
+    const measure = () => onFooterHeight(Math.ceil(footer.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(footer);
+    return () => observer.disconnect();
+  }, [onFooterHeight]);
   return (
-    <div aria-label="การบันทึกแบบฟอร์ม" role="region"
-      className={`${workspace.actionBar} fixed inset-x-2 bottom-2 z-[510] grid items-center lg:sticky lg:inset-x-auto lg:bottom-0 lg:z-10 gap-1.5 rounded-xl border border-surface bg-surface-floating px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_20px_rgba(2,6,23,0.50)] sm:-mx-[0.25rem] sm:flex sm:p-[0.75rem] ${offline || heldOffline ? "sm:flex-wrap" : "sm:flex-nowrap"} ${routeEditId && onCancelEdit ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1"}`}>
+    <div ref={footerRef} aria-label="การบันทึกแบบฟอร์ม" role="region"
+      className={`${workspace.actionBar} fixed inset-x-0 bottom-0 z-[510] space-y-2 border-t border-surface bg-surface-floating px-2.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 lg:sticky lg:inset-x-auto lg:bottom-0 lg:z-10`}>
       <AdminOfflineFormNotice offline={offline} held={heldOffline} />
-      <div className="contents sm:flex sm:flex-1 sm:min-w-0 sm:flex-row sm:items-center sm:gap-1.5">
-        {saveAsDraft && (
+      {saveAsDraft && (
           <span className="col-span-full inline-flex w-fit max-w-full items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/50 px-2.5 py-1 text-xs font-bold leading-snug text-amber-200 sm:py-1.5">
             <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             โหมดฉบับร่าง (ยังไม่แสดงประชาชน)
           </span>
         )}
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <button
           type="button"
           disabled={isSubmitting || (!offline && dualFloodSaveState === "verify")}
@@ -210,17 +225,20 @@ export function MapSubmitActionBar({
                   : routeMode === "DETOUR" ? "บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ" : "บันทึกเหตุการณ์"}
           </span>
         </button>
-      </div>
+        <ActionButton variant="danger" onClick={onClearForm} title="ล้างเฉพาะแบบฟอร์มนี้ ไม่ลบข้อมูลที่บันทึกแล้ว">
+          ล้างข้อมูลทั้งหมด
+        </ActionButton>
       {routeEditId && onCancelEdit && (
         <button
           type="button"
           onClick={onCancelEdit}
           disabled={isSubmitting}
-          className="min-h-11 border border-surface bg-surface-card hover:bg-slate-800 text-slate-200 px-3 py-2.5 sm:px-4 rounded-xl text-xs font-heading font-semibold tracking-normal transition cursor-pointer"
+          className="min-h-11 basis-full border border-surface sm:basis-auto bg-surface-card hover:bg-slate-800 text-slate-200 px-3 py-2.5 sm:px-4 rounded-xl text-xs font-heading font-semibold tracking-normal transition cursor-pointer"
         >
           ยกเลิก
         </button>
       )}
+      </div>
     </div>
   );
 }
@@ -235,9 +253,10 @@ export interface MapFormSectionsProps {
   geometryProps: Omit<React.ComponentProps<typeof RouteGeometryEditorSection>, "routeMode">;
   detourProps: React.ComponentProps<typeof DetourAdviceSection>;
   floodProps: React.ComponentProps<typeof FloodSituationSection>;
-  submitBarProps: Omit<MapSubmitActionBarProps, "routeMode">;
+  submitBarProps: Omit<MapSubmitActionBarProps, "routeMode" | "onClearForm" | "onFooterHeight">;
   onImportFile: React.ChangeEventHandler<HTMLInputElement>;
   onSaveAsDraftChange: (checked: boolean) => void;
+  onClearForm: () => void;
 }
 
 export function MapFormSections({
@@ -249,8 +268,10 @@ export function MapFormSections({
   submitBarProps,
   onImportFile,
   onSaveAsDraftChange,
+  onClearForm,
 }: MapFormSectionsProps) {
   const sectionId = React.useId();
+  const [footerHeight, setFooterHeight] = React.useState(96);
   const sections = [
     { key: "route", text: "ตำแหน่ง", label: "สายทางและหลักกิโลเมตร", icon: MapPinned },
     { key: "geometry", text: "แนวเส้น", label: "แนวเส้นและพิกัด", icon: Navigation },
@@ -279,7 +300,8 @@ export function MapFormSections({
   };
 
   return (
-    <div className="min-w-0 space-y-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:space-y-5 sm:pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-0">
+    <div className="min-w-0 space-y-4 pb-[calc(var(--route-footer-height)+1rem)] sm:space-y-5 lg:pb-0"
+      style={{ "--route-footer-height": `${footerHeight}px` } as React.CSSProperties}>
       <nav aria-label="ข้ามไปยังส่วนของแบบฟอร์ม"
         className={`${workspace.sectionJumps} rounded-xl border border-surface bg-surface-panel`}>
         <p className="mb-1 px-1 text-[11px] font-semibold text-slate-400">หัวข้องานในแบบฟอร์ม</p>
@@ -322,7 +344,7 @@ export function MapFormSections({
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
         <DraftPublicationChoice saveAsDraft={submitBarProps.saveAsDraft} onSaveAsDraftChange={onSaveAsDraftChange} />
       </section>
-      <MapSubmitActionBar routeMode={routeMode} {...submitBarProps} />
+      <MapSubmitActionBar routeMode={routeMode} onClearForm={onClearForm} onFooterHeight={setFooterHeight} {...submitBarProps} />
     </div>
   );
 }

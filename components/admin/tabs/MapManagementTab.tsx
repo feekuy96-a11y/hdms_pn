@@ -720,7 +720,7 @@ export function MapManagementTab({
           handleUndoWaypoint, handleRemoveWaypoint,
           originalRouteCoordsRef: originalRouteCoordinates,
           originalReverseRouteCoordsRef: originalReverseRouteCoordinates,
-          handleRestoreOriginalRoute, requestClearRoute,
+          handleRestoreOriginalRoute,
           closedRoadConflicts, passabilityWarnings, detourDirectionMode, detourDistanceMeters,
         }}
         detourProps={{
@@ -756,6 +756,7 @@ export function MapManagementTab({
         }}
         onImportFile={handleRouteFileImport}
         onSaveAsDraftChange={setSaveAsDraft}
+        onClearForm={requestClearRoute}
         submitBarProps={{
           saveAsDraft, isSubmitting, routeEditId, linkedDetourPending, dualFloodSaveState,
           offline: offlineForm.offline, heldOffline: offlineForm.held,
