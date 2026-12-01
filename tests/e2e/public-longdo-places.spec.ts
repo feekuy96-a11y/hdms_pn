@@ -95,8 +95,17 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   await expect(dialog.getByText(pointLabel,{exact:true})).toBeVisible();
   await expect(dialog.getByText(region,{exact:true})).toBeVisible();
   expect(reversePoints[2]).toBe(reversePoints[1]);
+  await dialog.getByRole("button",{name:"ปิดค้นหาสถานที่"}).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".hdms-longdo-selected-point")).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await dialog.getByRole("button",{name:"ใช้กึ่งกลางแผนที่",exact:true}).click();
+  await expect(page.locator(".hdms-longdo-selected-point")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+  await expect(page.locator(".hdms-longdo-selected-point")).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await page.getByRole("button",{name:"เลเยอร์",exact:true}).click();
   const layers=page.getByRole("region",{name:"เลเยอร์และสัญลักษณ์แผนที่"});
