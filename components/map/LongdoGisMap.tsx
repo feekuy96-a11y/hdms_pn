@@ -9,6 +9,7 @@ import { MapLegendOverlay, type MapSidePaneControl } from "./MapLegendOverlay";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
+import { MapWeatherHistory } from "./MapWeatherHistory";
 import { WEATHER_LIVE_TEST_PARAM, WEATHER_PUBLIC_ENABLED, WEATHER_TEST_ENABLED } from "@/lib/map-current-weather";
 import {
   escapeHtml,
@@ -1320,6 +1321,8 @@ export function LongdoGisMap({
       {(WEATHER_TEST_ENABLED || WEATHER_PUBLIC_ENABLED || weatherLiveTest) && publicMode && !isFocusMode && !isMapPopupOpen && isLayerControlCollapsed && (
         <MapCurrentWeatherCard key={focusCoordinates?.join(",") ?? "pattani"} focusCoordinates={focusCoordinates} liveTest={weatherLiveTest} mapLocation={weatherMapLocation} />
       )}
+
+      {publicMode && mapReady && !isFocusMode && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
 
       <MapLegendOverlay
         publicMode={publicMode}

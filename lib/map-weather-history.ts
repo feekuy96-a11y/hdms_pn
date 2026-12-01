@@ -1,0 +1,66 @@
+export const WEATHER_HISTORY_SOURCE = "https://archive-api.open-meteo.com/v1/archive";
+export const WEATHER_HISTORY_ZONE = "Asia/Bangkok";
+export const WEATHER_HISTORY_PLACE = { latitude: 6.87, longitude: 101.25 } as const;
+const DAY_MS = 86_400_000;
+const DATE_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: WEATHER_HISTORY_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+
+export function pattaniHistoryDays(now: Date) {
+  const parts = DATE_FORMAT.formatToParts(now);
+  const value = (part: "year" | "month" | "day") => Number(parts.find(item => item.type === part)?.value);
+  const today = Date.UTC(value("year"), value("month") - 1, value("day"));
+  return Array.from({ length: 7 }, (_, i) => new Date(today - (7 - i) * DAY_MS).toISOString().slice(0, 10));
+}
+
+export function pattaniHistoryUrl(days: readonly string[]) {
+  const params = new URLSearchParams({
+    latitude: String(WEATHER_HISTORY_PLACE.latitude),
+    longitude: String(WEATHER_HISTORY_PLACE.longitude),
+    start_date: days[0],
+    end_date: days[days.length - 1],
+    daily: "precipitation_sum,temperature_2m_min,temperature_2m_max",
+    timezone: WEATHER_HISTORY_ZONE,
+    models: "ecmwf_ifs",
+  });
+  return `${WEATHER_HISTORY_SOURCE}?${params}`;
+}
+
+export type WeatherHistoryDay = {
+  date: string;
+  rain: number | null;
+  low: number | null;
+  high: number | null;
+};
+
+const asRecord = (input: unknown): Record<string, unknown> =>
+  input && typeof input === "object" ? input as Record<string, unknown> : {};
+const number = (value: unknown, min: number, max: number) =>
+  typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : null;
+
+export function readWeatherHistory(payload: unknown, expected: readonly string[]): WeatherHistoryDay[] {
+  const response = asRecord(payload);
+  const daily = asRecord(response.daily);
+  const units = asRecord(response.daily_units);
+  const times = Array.isArray(daily.time) ? daily.time : [];
+  const limit = Math.min(times.length, 14);
+  const findDay = (date: string) => {
+    for (let i = 0; i < limit; i++) if (times[i] === date) return i;
+    return -1;
+  };
+  const get = (field: string, i: number, unit: string, min: number, max: number) => {
+    const values = daily[field];
+    return units[field] === unit && i >= 0 && Array.isArray(values) ? number(values[i], min, max) : null;
+  };
+
+  return expected.map(date => {
+    const i = findDay(date);
+    const rain = get("precipitation_sum", i, "mm", 0, 4000);
+    const low = get("temperature_2m_min", i, "°C", -80, 80);
+    const high = get("temperature_2m_max", i, "°C", -80, 80);
+    if (low !== null && high !== null && high < low) return { date, rain, low: null, high: null };
+    return { date, rain, low, high };
+  });
+}
+
+export function hasHistoryValue(day: WeatherHistoryDay) {
+  return day.rain !== null || day.low !== null || day.high !== null;
+}

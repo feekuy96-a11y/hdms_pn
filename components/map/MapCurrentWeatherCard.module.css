@@ -44,3 +44,12 @@
 @keyframes weather-sun {
   50% { transform: rotate(24deg); }
 }
+
+/* Keep the existing current-weather control above the history button. */
+.card:has(+ :global([data-map-weather-history])) {
+  --weather-bottom: max(6.75rem, calc(env(safe-area-inset-bottom) + 6.25rem));
+}
+
+@media (min-width: 64rem) {
+  .card:has(+ :global([data-map-weather-history])) { --weather-bottom: 4rem; }
+}

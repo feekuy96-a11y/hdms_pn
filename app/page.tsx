@@ -827,7 +827,7 @@ export default function HomePage() {
           )}
           {(readState === "unavailable" || readState === "stale") && (
             savedDisplayLabel ? (
-              <div role="alert" className="absolute inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-[415] mx-auto flex max-w-[28rem] items-center gap-2 rounded-xl border border-amber-500/60 bg-surface-panel px-3 py-2 text-xs text-slate-200 shadow-lg lg:bottom-4">
+              <div role="alert" data-hdms-saved-map-notice className="absolute inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-[415] mx-auto flex max-w-[28rem] items-center gap-2 rounded-xl border border-amber-500/60 bg-surface-panel px-3 py-2 text-xs text-slate-200 shadow-lg lg:bottom-4">
                 <span className="min-w-0">{savedDisplayLabel} แผนที่พื้นหลังและภาพอาจไม่พร้อมใช้งาน</span>
                 <button type="button" onClick={() => void refetch()} className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-surface px-2 font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">ลองใหม่</button>
               </div>
