@@ -53,10 +53,22 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
     const canvas = map.getContainer();
     const previous = canvas.style.cursor;
     canvas.style.cursor = "crosshair";
+    let pointer: { id:number; x:number; y:number; moved:boolean } | null = null;
+    const down = (event:PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0) { if (pointer) pointer.moved = true; return; }
+      pointer = {id:event.pointerId, x:event.clientX, y:event.clientY, moved:false};
+    };
+    const move = (event:PointerEvent) => {
+      if (pointer?.id === event.pointerId && Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y)>6) pointer.moved = true;
+    };
+    const cancel = () => { if (pointer) pointer.moved = true; };
     const choose = (event:MouseEvent) => {
       if (!(event.target instanceof Element) || event.button !== 0 || event.defaultPrevented ||
           event.target.closest(".leaflet-marker-icon,.leaflet-popup,.leaflet-control,.leaflet-tooltip")) return;
       if (!event.target.closest(".leaflet-pane") && event.target !== canvas) return;
+      const gesture = pointer;
+      pointer = null;
+      if (!gesture || gesture.moved || Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)>6) return;
       const {lng,lat} = map.wrapLatLng(map.mouseEventToLatLng(event));
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -65,9 +77,15 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
     const escape = (event:KeyboardEvent) => {
       if(event.key === "Escape"){setArmed(false);trigger.current?.focus({preventScroll:true});}
     };
+    canvas.addEventListener("pointerdown",down,true);
+    window.addEventListener("pointermove",move,true);
+    window.addEventListener("pointercancel",cancel,true);
     canvas.addEventListener("click",choose,true);
     window.addEventListener("keydown",escape);
     return () => {
+      canvas.removeEventListener("pointerdown",down,true);
+      window.removeEventListener("pointermove",move,true);
+      window.removeEventListener("pointercancel",cancel,true);
       canvas.removeEventListener("click",choose,true);
       window.removeEventListener("keydown",escape);
       canvas.style.cursor = previous;
@@ -116,7 +134,7 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
         {result.kind==="error" && <p>ติดต่อ Longdo Map ไม่ได้ ลองใหม่เมื่อเชื่อมต่ออินเทอร์เน็ต</p>}
         {result.kind==="places" && (result.places.length ? <ul className="max-h-56 overflow-y-auto">
           {result.places.map(place=><li key={place.id}><button type="button"
-            className="hdms-map-link flex min-h-11 w-full flex-col items-start justify-center border-b border-surface px-2 py-1.5 text-left"
+            className="hdms-map-link flex min-h-11 w-full flex-col items-start justify-center border-b border-surface px-2 py-1.5 text-left break-words"
             onClick={()=>{map.setView([place.center[1],place.center[0]],15);close();}}>
             <strong>{place.name}</strong><span className="text-xs">{place.displayName}</span>
           </button></li>)}
