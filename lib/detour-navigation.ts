@@ -167,7 +167,9 @@ export function resolveDetourGoogleMapsNavigation(
 
   const forwardCoords = parseCoords(detour.coordinates_json);
   const reverseCoords = parseCoords(detour.reverse_coordinates_json);
-  if (direction === "REVERSE" && meta.is_asymmetric === true && reverseCoords.length < 2) {
+  const hasSeparateCarriageways = meta.carriageway_type === "ASYMMETRIC_DETOUR" ||
+    meta.carriageway_type === "DUAL_CARRIAGEWAY" || meta.is_asymmetric === true;
+  if (direction === "REVERSE" && hasSeparateCarriageways && reverseCoords.length < 2) {
     return {
       url: null,
       isValid: false,

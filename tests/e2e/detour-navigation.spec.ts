@@ -72,10 +72,15 @@ test.describe("Phase 5.7: Google Maps Detour Navigation Architecture (5 Steps)",
       expect(result.destination).toEqual([6.8402, 101.2304]);
       expect(new URL(result.url!).searchParams.get("waypoints")).toBe("6.8552,101.2554");
     }
-    expect(resolveDetourGoogleMapsNavigation({
-      ...route, reverse_coordinates_json: undefined,
-      detour_meta: { is_asymmetric: true, google_maps_url_reverse: "https://maps.app.goo.gl/unproved" },
-    }, "REVERSE")).toMatchObject({ url: null, isValid: false, warning: expect.stringContaining("ยังไม่มีแนวเส้นขากลับ") });
+    for (const separate of [{ carriageway_type: "ASYMMETRIC_DETOUR" },
+      { carriageway_type: "DUAL_CARRIAGEWAY" }, { is_asymmetric: true }]) {
+      const missing = { ...route, reverse_coordinates_json: undefined,
+        detour_meta: { ...separate, google_maps_url_reverse: "https://maps.app.goo.gl/unproved" } };
+      expect(resolveDetourGoogleMapsNavigation(missing, "REVERSE")).toMatchObject({
+        url: null, isValid: false, warning: expect.stringContaining("ยังไม่มีแนวเส้นขากลับ"),
+      });
+      expect(resolveDetourGoogleMapsNavigation(missing, "FORWARD")).toMatchObject({ isValid: true });
+    }
     const identical = { ...route, lat_end: route.lat_start, lon_end: route.lon_start,
       detour_meta: { google_maps_url_forward: "https://maps.app.goo.gl/opaqueForward" } };
     expect(resolveDetourGoogleMapsNavigation(identical, "FORWARD")).toMatchObject({
