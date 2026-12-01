@@ -114,3 +114,51 @@ test("weather history keeps showing progress through a slow first provider respo
   await expect(dialog.getByRole("row").nth(1)).toContainText("7.5");
   expect(requests).toBe(1);
 });
+
+test("weather history stays readable without horizontal scrolling and keeps close reachable across themes", async ({ page, isMobile }) => {
+  await page.clock.setFixedTime(new Date("2026-12-01T18:15:00Z"));
+  await page.route(endpoint, route => route.fulfill({ headers: cors, json: {
+    daily_units: { precipitation_sum: "mm", temperature_2m_min: "°C", temperature_2m_max: "°C" },
+    daily: { time: ["2026-12-01", "2026-11-30"], precipitation_sum: [129.9, 0],
+      temperature_2m_min: [23.1, 24], temperature_2m_max: [33.9, 31.2] },
+  } }));
+  await page.goto(root);
+  const trigger = page.getByRole("button", { name: title, exact: true });
+  const dialog = page.getByRole("dialog", { name: title });
+  const close = dialog.getByRole("button", { name: "ปิดสภาพอากาศย้อนหลัง" });
+  const shell = page.locator(".citizen-ui");
+  const widths = isMobile ? [[320, 568], [390, 844], [568, 320]] : [[1440, 900], [1024, 650]];
+  for (const theme of ["light", "dark"]) {
+    if (theme === "dark") await page.getByRole("button", { name: "เปิดธีมมืด" }).click();
+    await expect(shell).toHaveAttribute("data-citizen-theme", theme);
+    for (const [width, height] of widths) {
+      await page.setViewportSize({ width, height });
+      await trigger.click();
+      await expect(close).toBeFocused();
+      const table = dialog.getByRole("table");
+      await expect(table.getByRole("columnheader", { name: /หยาดน้ำฟ้ารวม.*มม/ })).toBeVisible();
+      await expect(table.getByRole("columnheader", { name: /ต่ำสุด.*สูงสุด.*°C/ })).toBeVisible();
+      await expect(table.getByRole("row").nth(1)).toContainText("129.9");
+      await expect(dialog).toHaveAccessibleDescription(/แบบจำลอง ECMWF IFS/);
+      await page.keyboard.press("Tab");
+      const location = dialog.getByRole("button", { name: "ใช้ตำแหน่งของฉัน" });
+      await expect(location).toBeFocused();
+      await expect(location).toBeInViewport({ ratio: 1 });
+      await expect(location).toHaveAccessibleDescription(/Open-Meteo/);
+      expect(await location.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      const fits = await dialog.evaluate(el => {
+        const area = el.getBoundingClientRect();
+        const border = el.querySelector("table")?.getBoundingClientRect();
+        return !!border && el.scrollWidth <= el.clientWidth + 1
+          && area.x >= 0 && area.right <= innerWidth && area.bottom <= innerHeight
+          && border.x >= area.x && border.right <= area.right;
+      });
+      expect(fits, `${theme} ${width}×${height}`).toBe(true);
+      await dialog.getByRole("link", { name: "CC BY 4.0" }).scrollIntoViewIfNeeded();
+      await expect(close).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+    }
+  }
+});
