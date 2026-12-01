@@ -45,6 +45,7 @@ export function AdviceText({
           const step = presentSavedDetourStep([block.label, block.text].filter(Boolean).join(" "), Number(block.number));
           const { below: formattedBelow } = getDetourGuidanceDisplay(step);
           const below = block.label && !step.badge ? block.text : formattedBelow;
+          const endpoint = step.iconType === "start" || step.iconType === "end";
           const recordedMeters = step.badge.match(/^([0-9]+(?:\.[0-9]+)?)\s*(กม\.|ม\.)$/);
           // Keep tiny legacy distances as part of staff prose, so an
           // unsupported distance is not promoted to a validated metric badge.
@@ -58,8 +59,8 @@ export function AdviceText({
               <span className="w-[1.667em] shrink-0 text-right font-semibold tabular-nums hdms-guide-copy">{block.number}.</span>
               <div className="min-w-0 flex-1 break-words" data-advice-step-detail>
                 {step.iconType === "instruction" ? <span className="hdms-guide-copy">{block.text}</span> : <>
-                  <DetourGuidanceLead step={shownStep} />
-                  {below && <p className="doh-detour-step-detail hdms-guide-copy">{below}</p>}
+                  <DetourGuidanceLead step={shownStep} inlineEndpointBody={endpoint ? below : undefined} />
+                  {!endpoint && below && <p className="doh-detour-step-detail hdms-guide-copy">{below}</p>}
                 </>}
               </div>
               {step.iconType !== "instruction" && !unverifiedBadge && step.badge && <span className="doh-detour-step-badge hdms-guide-badge shrink-0 rounded-full border px-2 py-0.5 font-semibold">{step.badge}</span>}
