@@ -149,7 +149,9 @@ test("citizen keeps active road mask through split and grouped markers", async (
   const hit = (el: Locator) => isMobile ? el.tap() : el.click();
   const nav = page.getByRole("navigation", { name: "เมนูประชาชน" });
   const openList = async () => { if (isMobile) await hit(nav.getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true })); };
-  const openMap = async () => { if (isMobile) await hit(nav.getByRole("button", { name: "แผนที่", exact: true })); };
+  const openMap = async () => {
+    if (isMobile) await hit(page.getByRole("button", { name: "ปิดรายการสายทาง", exact: true }));
+  };
   await openList();
   const road = page.getByRole("button", { name: "ทล.43", exact: true }).filter({ visible: true });
   const filters = page.getByRole("group", { name: "ตัวกรองรายการหน้าประชาชน" }).filter({ visible: true });
