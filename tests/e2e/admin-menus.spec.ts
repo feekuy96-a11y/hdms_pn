@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 import JSZip from "jszip";
+import { buildDetourRoutingParams } from "../../components/admin/tabs/map-management-helpers";
 import { restoreDraftLocation } from "../../components/admin/tabs/map-draft-storage";
 
 const menus = [
@@ -249,37 +250,80 @@ test("route editor lists and removes an individual bend point", async ({ page })
   await expect(page.getByLabel("รายการจุดดัดเส้น")).toHaveCount(0);
 });
 
-test("detour routing can force a straight heading through a selected intersection", async ({ page }) => {
-  test.skip((page.viewportSize()?.width ?? 1280) < 800, "Map editing is verified in the desktop workspace");
+test("legacy straight-heading parameters remain available for callers with an intersection waypoint", () => {
+  const points: [number, number][] = [[101.186, 6.834], [101.189, 6.8365], [101.192, 6.839]];
+  const params = new URLSearchParams(buildDetourRoutingParams(points, true));
+  expect(params.get("continue_straight")).toBe("true");
+  expect(params.get("alternatives")).toBe("false");
+  expect(params.get("bearings")).toBe(";50,45;");
+});
+
+test("detour routing keeps standard intersection waypoints and closure checks without a force-straight checkbox", async ({ page, isMobile }) => {
   const routingRequests: URL[] = [];
-  await page.route("**/route/v1/driving/**", async (route) => {
-    routingRequests.push(new URL(route.request().url()));
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        code: "Ok",
-        routes: [{ geometry: { type: "LineString", coordinates: [[101.186, 6.834], [101.189, 6.8365], [101.192, 6.839]] } }],
-      }),
-    });
+  const points = [[101.186, 6.834], [101.189, 6.8365], [101.192, 6.839]];
+  const [start, intersection, end] = points;
+  await page.route("**/functions/v1/hdms-api*", (route) => {
+    const action = route.request().postDataJSON()?.action;
+    if (action === "proxyOsrmRouteAction" || action === "computeGoogleDetourRouteAction") {
+      return route.fulfill({ json: { available: false } });
+    }
+    return route.fulfill({ json: {
+      updatedAt: "2026-11-25T00:00:00.000Z",
+      floodRoutes: [{
+        id: "CLOSED-INTERSECTION-QA",
+        route_no: "42",
+        section_name: "ช่วงปิดทดสอบ",
+        km_start: "1+000",
+        km_end: "1+100",
+        is_active: true,
+        traffic_status: "CLOSED",
+        coordinates_json: [[101.1875, 6.83505], [101.1875, 6.83545]],
+      }],
+      detourRoutes: [], timelineUpdates: [], mitigationProjects: [], offices: [], highwayLayers: [], mapStyles: null,
+      systemSettings: { name: "ระบบทดสอบ", org: "แขวงทางหลวงปัตตานี", phone: "1586" },
+    } });
   });
+  await page.route("**/route/v1/driving/**", async (route) => {
+    const url = new URL(route.request().url());
+    routingRequests.push(url);
+    const primary = { geometry: { type: "LineString", coordinates: points } };
+    const alternate = { geometry: { type: "LineString", coordinates: [start, [101.188, 6.8342], intersection, end] } };
+    const requestedPoints = decodeURIComponent(url.pathname.split("/").at(-1) ?? "").split(";");
+    await route.fulfill({ json: {
+      code: "Ok",
+      routes: requestedPoints.length === 3 && url.searchParams.get("alternatives") === "true" ? [primary, alternate] : [primary],
+    } });
+  });
+
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  if (isMobile) {
+    await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
+  } else {
+    await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  }
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
   await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("SHARED");
+  await expect(page.getByRole("checkbox", { name: /บังคับตรงผ่านสามแยก\/สี่แยก/ })).toHaveCount(0);
+  await expect(page.getByText(/จุดดัดจะเป็นจุดควบคุมทิศทางตรง/)).toHaveCount(0);
+
   await page.getByLabel("พิกัดจุด A").fill("6.8340, 101.1860");
   await page.getByLabel("พิกัดจุด A").blur();
   await page.getByLabel("พิกัดจุด B").fill("6.8390, 101.1920");
   await page.getByLabel("พิกัดจุด B").blur();
-  await page.getByRole("checkbox", { name: /บังคับตรงผ่านสามแยก\/สี่แยก/ }).check();
-  await page.getByRole("button", { name: "เพิ่มจุดกึ่งกลางอัตโนมัติ" }).click();
   await page.getByRole("button", { name: "คำนวณตามถนน" }).click();
-  await expect(page.getByText("คำนวณแนวตรงผ่านแยกตามจุดควบคุมสำเร็จ", { exact: false })).toBeVisible();
-  expect(routingRequests.some(({ searchParams }) =>
-    searchParams.get("continue_straight") === "true" &&
-    searchParams.get("alternatives") === "false" &&
-    /^;\d{1,3},45;$/.test(searchParams.get("bearings") ?? "")
-  )).toBe(true);
+  await expect(page.getByText(/พบเส้นทางเลี่ยงตัดผ่านจุดที่ปิดการจราจร.*ช่วงปิดทดสอบ/)).toBeVisible();
+  await page.getByRole("button", { name: "เพิ่มจุดกึ่งกลางอัตโนมัติ" }).click();
+  await expect(page.getByText(/คำนวณทางเลี่ยงตามถนนสำเร็จ \(4 จุด\) — ปลอดจุดปิดจราจร/)).toBeVisible();
+
+  expect(routingRequests.map(({ pathname }) => decodeURIComponent(pathname.split("/").at(-1) ?? ""))).toEqual([
+    [start, end].join(";"),
+    [start, intersection, end].join(";"),
+  ]);
+  for (const { searchParams } of routingRequests) {
+    expect(searchParams.get("alternatives")).toBe("true");
+    expect(searchParams.has("continue_straight")).toBe(false);
+    expect(searchParams.has("bearings")).toBe(false);
+  }
 });
 
 test("office markers unlock only while their record is being edited", async ({ page }) => {
