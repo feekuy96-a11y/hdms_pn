@@ -271,3 +271,21 @@
   }
   .hdms-admin-map-foot input { pointer-events: auto; }
 }
+
+/* An icon may move in screen space while its marker and popup stay on the road. */
+[data-hdms-map] .doh-map-capsule-pin[data-flood-symbol-shifted]::before {
+  content: "";
+  position: absolute;
+  inset: 14px auto auto 14px;
+  width: var(--hdms-detour-leader-length);
+  height: 2px;
+  background: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--bg-card);
+  transform-origin: 0 50%;
+  transform: rotate(var(--hdms-detour-leader-angle));
+  pointer-events: none;
+}
+[data-hdms-map] .doh-map-capsule-pin[data-flood-symbol-shifted] > .doh-type-flood {
+  position: relative;
+  z-index: 1;
+}

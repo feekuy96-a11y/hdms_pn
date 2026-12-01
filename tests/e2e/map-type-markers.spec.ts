@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { floodIncidentAnchor, incidentPolylineMidpoint } from "../../components/map/incident-polyline-midpoint";
+import { getDetourSymbolOffsets } from "../../components/map/detour-symbol-spacing";
 import { DEFAULT_MAP_STYLES } from "../../lib/constants";
 
 const base = process.env.BASE_PATH || "";
@@ -28,6 +30,24 @@ async function fixture(page: Page, origin: string) {
   await page.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await page.route(/\/functions\/v1\/hdms-api\/?$/, (route) => route.fulfill({ json: sample }));
 }
+
+test("incident midpoint follows length and balancing preserves the ground anchors", () => {
+  const midpoint = incidentPolylineMidpoint([[101,7],[101.001,7],[101.1,7]]);
+  expect(midpoint?.[0]).toBeCloseTo(7);
+  expect(midpoint?.[1]).toBeCloseTo(101.05);
+  const bend = [[101,7],[101.005,7],[101.005,7.04]];
+  expect(incidentPolylineMidpoint(bend)?.[1]).toBe(101.005);
+  expect(incidentPolylineMidpoint([...bend].reverse())?.[0]).toBeCloseTo(incidentPolylineMidpoint(bend)![0], 8);
+  expect(floodIncidentAnchor([[NaN,7]],101,7)).toEqual({ position:[7,101], recordedStart:true });
+  expect(floodIncidentAnchor([],0,0)).toBeNull();
+  for (const [gap, amount] of [[0,18],[30,3],[40,0]]) {
+    const a={key:"detour:A",x:0,y:0}, b={key:"flood:B",x:gap,y:0};
+    const shifts=getDetourSymbolOffsets([a,b]);
+    expect(shifts.get(a.key)?.x).toBe(amount ? -amount : 0);
+    expect(shifts.get(b.key)?.x).toBe(amount);
+    expect(getDetourSymbolOffsets([b]).get(b.key)).toEqual({ x:0,y:0 });
+  }
+});
 
 for (const admin of [false, true]) {
   test(`${admin ? "Admin" : "Public"} type markers stay distinct while group/split preserve traffic meaning`, async ({ page, isMobile, baseURL }, testInfo) => {
@@ -168,18 +188,18 @@ for (const admin of [false, true]) {
   test(`${admin ? "Admin" : "Public"} detour symbols clear collisions without merging route identities`, async ({ page, isMobile, baseURL }) => {
     await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
     await fixture(page, new URL(baseURL!).origin);
-    const start = [101.240, 6.858];
-    const end = [101.256, 6.866];
+    const start = [101.240, 6.862];
+    const end = [101.256, 6.862];
     const midpoint = [101.248, 6.862];
     const detour = { ...sample.detourRoutes[0], id: "SPACE-A", route_name: "ทางเลี่ยงทดสอบคู่",
       lon_start: start[0], lat_start: start[1], lon_end: end[0], lat_end: end[1],
       coordinates_json: [start, midpoint, end],
-      reverse_coordinates_json: [[end[0], end[1] + .002], midpoint, [start[0], start[1] + .002]],
+      reverse_coordinates_json: [[end[0], end[1] + .002], [midpoint[0], midpoint[1] + .002], [start[0], start[1] + .002]],
     };
     await page.route(/\/functions\/v1\/hdms-api\/?$/, (route) => route.fulfill({ json: {
       ...sample, floodRoutes: [], detourRoutes: [detour, {
         ...detour, id: "SPACE-B", route_name: "ทางเลี่ยงทดสอบอิสระ", direction_mode: "FORWARD_ONLY", reverse_coordinates_json: [],
-        coordinates_json: [[101.240, 6.854], [midpoint[0] + .004, midpoint[1]], [101.256, 6.865]],
+        coordinates_json: [[101.244, 6.862], [101.252, 6.862], [101.260, 6.862]],
       }],
     } }));
     await page.goto(base + (admin ? "/admin/" : "/"));
@@ -193,7 +213,7 @@ for (const admin of [false, true]) {
         a.right + 4 <= b.left || b.right + 4 <= a.left || a.bottom + 4 <= b.top || b.bottom + 4 <= a.top));
     });
     await expect(symbols).toHaveCount(2);
-    await expect(shifted).toHaveCount(1);
+    await expect(shifted).toHaveCount(2);
     await expect.poll(partlyMoved).toBe(true);
     const layers = map.getByRole("button", { name: "เลเยอร์", exact: true });
     await layers.click();
@@ -213,7 +233,7 @@ for (const admin of [false, true]) {
       await zoom.click();
       await expect.poll(zoomLevel).toBe(level + 1);
     }
-    await expect(shifted).toHaveCount(1);
+    await expect(shifted).toHaveCount(2);
     await expect(map.locator('.doh-detour-symbol[aria-label*="อิสระ"]')).not.toHaveAttribute("data-detour-symbol-shifted", "");
     await expect.poll(partlyMoved).toBe(true);
     const inMap = map.locator('.doh-detour-symbol[aria-label^="ขากลับ B → A:"]');
@@ -222,5 +242,35 @@ for (const admin of [false, true]) {
     const popup = map.locator(".doh-detour-leaflet-popup");
     await expect(popup).toContainText("ทางเลี่ยงทดสอบคู่");
     await expect(popup.locator('button[id^="detour-btn-rev-"]')).toHaveAttribute("aria-pressed", "true");
+  });
+}
+
+for (const admin of [false, true]) {
+  test(`${admin ? "Admin" : "Public"} mixed incident overlap splits the displacement and keeps both live actions`, async ({ page, isMobile, baseURL }) => {
+    await fixture(page, new URL(baseURL!).origin);
+    const line = [[101.240, 6.86], [101.241, 6.86], [101.256, 6.86]];
+    await page.route(/\/functions\/v1\/hdms-api\/?$/, route => route.fulfill({ json: {
+      ...sample, floodRoutes: [{ ...flood, coordinates_json: line }],
+      detourRoutes: [{ ...sample.detourRoutes[0], coordinates_json: line, direction_mode: "FORWARD_ONLY" }],
+    } }));
+    await page.goto(base + (admin ? "/admin/" : "/"));
+    if (admin && isMobile) await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+    const map = page.locator("[data-hdms-map]");
+    const floodIcon = map.locator(".doh-map-capsule-pin");
+    const detourIcon = map.locator(".doh-detour-symbol");
+    await expect(floodIcon).toHaveAttribute("data-flood-symbol-shifted", "");
+    await expect(detourIcon).toHaveAttribute("data-detour-symbol-shifted", "");
+    const displacement = await map.locator(".doh-map-capsule-pin,.doh-detour-symbol").evaluateAll(icons =>
+      icons.map(icon => parseFloat((icon as HTMLElement).style.marginLeft) + (icon.classList.contains("doh-detour-symbol") ? 15 : 14)));
+    expect(displacement).toEqual(expect.arrayContaining([-18, 18]));
+    await expect(floodIcon).toHaveCSS("--hdms-detour-leader-length", "18px");
+    await expect(detourIcon).toHaveCSS("--hdms-detour-leader-length", "18px");
+    await floodIcon.press("Enter");
+    await expect(map.locator(".doh-flood-leaflet-popup")).toContainText(flood.section_name);
+    await map.locator(".leaflet-popup-close-button").click();
+    if (!admin) {
+      await detourIcon.press("Enter");
+      await expect(map.locator(".doh-detour-leaflet-popup")).toContainText(sample.detourRoutes[0].route_name);
+    }
   });
 }
