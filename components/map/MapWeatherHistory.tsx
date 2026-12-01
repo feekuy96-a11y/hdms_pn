@@ -1,70 +1,28 @@
 "use client";
 
-import { CloudSun, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import { hasHistoryValue, pattaniHistoryDays, pattaniHistoryUrl, readWeatherHistory, type WeatherHistoryDay } from "@/lib/map-weather-history";
+import { CalendarDays, CloudSun, Droplets, History, LocateFixed, RotateCcw, Thermometer, X } from "lucide-react";
+import { useId, useRef } from "react";
+import { hasHistoryValue } from "@/lib/map-weather-history";
+import { useMapWeatherArchive } from "@/lib/use-map-weather-archive";
 import styles from "./MapWeatherHistory.module.css";
 
 const heading = "สภาพอากาศย้อนหลัง";
 const thaiDate = new Intl.DateTimeFormat("th-TH", { dateStyle: "medium", timeZone: "Asia/Bangkok" });
 const metric = new Intl.NumberFormat("th-TH", { maximumFractionDigits: 1 });
-const RETRY_MS = 30_000;
-let cached: { days: WeatherHistoryDay[]; key: string } | undefined;
-let nextRequestAt = 0;
-type State = { type: "idle" | "loading" | "error" } | { type: "ready"; days: WeatherHistoryDay[] };
+const locationHelp = "หากอนุญาต เว็บจะปัดพิกัดเป็นทศนิยม 2 ตำแหน่งก่อนส่งไปยัง Open-Meteo เพื่อดูข้อมูลย้อนหลัง โดยไม่บันทึกตำแหน่งลงอุปกรณ์หรือระบบ HDMS";
 
 export function MapWeatherHistory() {
-  const [state, setState] = useState<State>({ type: "idle" });
+  const { state, location, openArchive, closeArchive, useCurrentLocation, showPattani, retry } = useMapWeatherArchive();
   const titleId = useId();
+  const descriptionId = useId();
+  const locationHelpId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
-
-  async function load() {
-    active.current?.abort();
-    const now = Date.now();
-    const days = pattaniHistoryDays(new Date(now));
-    const key = days[0];
-    if (cached?.key === key) {
-      setState({ type: "ready", days: cached.days });
-      return;
-    }
-    if (now < nextRequestAt) {
-      setState({ type: "error" });
-      return;
-    }
-    const controller = new AbortController();
-    active.current = controller;
-    const timer = window.setTimeout(() => controller.abort(), 22_000);
-    setState({ type: "loading" });
-    try {
-      const response = await fetch(pattaniHistoryUrl(days), {
-        signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
-      });
-      if (!response.ok) throw new Error("weather archive unavailable");
-      const result = readWeatherHistory(await response.json(), days);
-      if (active.current !== controller || controller.signal.aborted) return;
-      if (result.some(hasHistoryValue)) cached = { days: result, key };
-      else nextRequestAt = Date.now() + RETRY_MS;
-      setState({ type: "ready", days: result });
-    } catch {
-      if (active.current === controller) {
-        nextRequestAt = Date.now() + RETRY_MS;
-        setState({ type: "error" });
-      }
-    } finally {
-      window.clearTimeout(timer);
-      if (active.current === controller) active.current = null;
-    }
-  }
+  const placeLabel = location === "nearby" ? "ใกล้ตำแหน่งของคุณ" : "อ.เมืองปัตตานี";
 
   function closePanel() {
-    const request = active.current;
-    active.current = null;
-    request?.abort();
-    setState({ type: "idle" });
+    closeArchive();
     trigger.current?.focus({ preventScroll: true });
   }
 
@@ -75,39 +33,70 @@ export function MapWeatherHistory() {
           if (!dialog.current || dialog.current.open) return;
           dialog.current.showModal();
           closeButton.current?.focus();
-          void load();
+          openArchive();
         }}>
         <span className={styles.pill}><CloudSun aria-hidden="true" size={15} />สภาพอากาศ</span>
       </button>
-      <dialog ref={dialog} aria-labelledby={titleId} data-hdms-popup="panel"
-        className={`${styles.dialog} hdms-map-surface rounded-2xl border border-surface px-4 py-3 text-sm shadow-xl`}
-        onClose={closePanel}>
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-base font-bold">{heading}</h2>
+      <dialog ref={dialog} aria-labelledby={titleId} aria-describedby={descriptionId} data-hdms-popup="panel"
+        className={styles.dialog} onClose={closePanel}>
+        <div className={styles.toolbar}>
+          <h2 id={titleId}><History aria-hidden="true" size={17} />{heading}</h2>
           <button ref={closeButton} type="button" aria-label="ปิดสภาพอากาศย้อนหลัง"
-            className="hdms-map-control grid size-11 shrink-0 place-items-center rounded-xl"
-            onClick={() => dialog.current?.close()}><X aria-hidden="true" size={18} /></button>
+            className={`${styles.close} hdms-map-control`}
+            onClick={() => dialog.current?.close()}><X aria-hidden="true" size={19} /></button>
         </div>
-        <p className="mb-3 text-xs leading-relaxed">บริเวณ อ.เมืองปัตตานี · 7 วันล่าสุดที่ครบวัน (เวลาไทย)<br />
-          ข้อมูลประมาณจากแบบจำลอง ECMWF IFS ไม่ใช่ค่าจากสถานีหรือประกาศเตือนภัย</p>
-        {state.type === "loading" && <p role="status">กำลังโหลดข้อมูลย้อนหลัง…</p>}
-        {state.type === "error" && <p role="status">โหลดข้อมูลย้อนหลังไม่ได้ ลองเปิดอีกครั้งหลัง 30 วินาที</p>}
-        {state.type === "ready" && (state.days.some(hasHistoryValue) ? (
-          <table className={styles.table}>
-            <caption className="sr-only">ฝนและอุณหภูมิรายวันย้อนหลังของปัตตานี</caption>
-            <thead><tr><th scope="col">วันที่</th><th scope="col">หยาดน้ำฟ้ารวม<br />(มม.)</th><th scope="col">ต่ำสุด / สูงสุด<br />(°C)</th></tr></thead>
-            <tbody>{[...state.days].reverse().map(day => <tr key={day.date}>
-              <th scope="row"><time dateTime={day.date}>{thaiDate.format(new Date(`${day.date}T00:00:00+07:00`))}</time></th>
-              {hasHistoryValue(day) ? <>
-                <td>{day.rain === null ? "—" : metric.format(day.rain)}</td>
-                <td>{day.low === null ? "—" : metric.format(day.low)} / {day.high === null ? "—" : metric.format(day.high)}</td>
-              </> : <td colSpan={2}>ไม่มีข้อมูล</td>}
-            </tr>)}</tbody>
-          </table>
-        ) : <p role="status">ยังไม่มีข้อมูลย้อนหลังสำหรับช่วงนี้</p>)}
-        <p className="mt-3 text-xs">แหล่งข้อมูล:{" "}
-          <a href="https://open-meteo.com/en/docs/historical-weather-api" className="underline" target="_blank" rel="noreferrer">Open-Meteo</a>{" "}
-          (<a href="https://creativecommons.org/licenses/by/4.0/" className="underline" target="_blank" rel="noreferrer">CC BY 4.0</a>; HDMS จัดรูปแบบและแสดงเวลาไทย)</p>
+        <div className={styles.content}>
+          <div className={styles.overview}>
+            <CloudSun className={styles.weatherGlyph} aria-hidden="true" strokeWidth={1.4} />
+            <div className={styles.place}>
+              <strong>{placeLabel}</strong>
+              <p>7 วันล่าสุดที่ครบวัน (เวลาไทย)</p>
+            </div>
+          </div>
+          <div className={styles.locationCard}>
+            <p id={locationHelpId} className={styles.disclaimer}>{locationHelp}</p>
+            <button type="button" className={`${styles.action} hdms-map-control`}
+              aria-describedby={locationHelpId} aria-disabled={location === "locating"}
+              onClick={location === "nearby" ? showPattani : useCurrentLocation}>
+              <LocateFixed aria-hidden="true" size={16} />
+              {location === "nearby" ? "กลับไปดูปัตตานี" : "ใช้ตำแหน่งของฉัน"}
+            </button>
+            <p aria-live="polite" className={location === "nearby" ? "sr-only" : styles.locationStatus}>
+              {location === "locating" ? "กำลังขอตำแหน่ง หากใช้ไม่ได้จะแสดงข้อมูลปัตตานี" :
+                location === "fallback" ? "ใช้ตำแหน่งไม่ได้ จึงแสดงข้อมูลปัตตานี" :
+                  location === "nearby" ? "เปลี่ยนเป็นข้อมูลใกล้ตำแหน่งของคุณ" : ""}
+            </p>
+          </div>
+          <p id={descriptionId} className={styles.disclaimer}>ข้อมูลประมาณจากแบบจำลอง ECMWF IFS ไม่ใช่ค่าจากสถานีหรือประกาศเตือนภัย</p>
+          {state.type === "loading" && <p className={styles.notice} role="status">กำลังโหลดข้อมูลย้อนหลัง…</p>}
+          {state.type === "error" && <p className={styles.notice} role="status">โหลดข้อมูลย้อนหลังไม่ได้ โปรดรอสักครู่แล้วลองใหม่</p>}
+          {state.type === "ready" && (state.days.some(hasHistoryValue) ? (
+            <div className={styles.metrics}>
+              <table className={styles.table}>
+                <caption className="sr-only">ฝนและอุณหภูมิรายวันย้อนหลัง {placeLabel}</caption>
+                <thead><tr>
+                  <th scope="col"><CalendarDays aria-hidden="true" size={15} />วันที่</th>
+                  <th scope="col"><Droplets aria-hidden="true" size={15} />หยาดน้ำฟ้ารวม <span>(มม.)</span></th>
+                  <th scope="col"><Thermometer aria-hidden="true" size={15} />ต่ำสุด / สูงสุด <span>(°C)</span></th>
+                </tr></thead>
+                <tbody>{[...state.days].reverse().map(day => <tr key={day.date}>
+                  <th scope="row"><time dateTime={day.date}>{thaiDate.format(new Date(`${day.date}T00:00:00+07:00`))}</time></th>
+                  {hasHistoryValue(day) ? <>
+                    <td>{day.rain === null ? "—" : metric.format(day.rain)}</td>
+                    <td>{day.low === null ? "—" : metric.format(day.low)} / {day.high === null ? "—" : metric.format(day.high)}</td>
+                  </> : <td className={styles.unavailable} colSpan={2}>ไม่มีข้อมูล</td>}
+                </tr>)}</tbody>
+              </table>
+            </div>
+          ) : <p className={styles.notice} role="status">ยังไม่มีข้อมูลย้อนหลังสำหรับช่วงนี้</p>)}
+          {(state.type === "error" || (state.type === "ready" && !state.days.some(hasHistoryValue))) &&
+            <button type="button" className={`${styles.action} hdms-map-control`} onClick={retry}>
+              <RotateCcw aria-hidden="true" size={16} />ลองใหม่
+            </button>}
+          <p className={styles.source}>แหล่งข้อมูล:{" "}
+            <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo</a>{" "}
+            (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>; HDMS จัดรูปแบบและแสดงเวลาไทย)</p>
+        </div>
       </dialog>
     </div>
   );
