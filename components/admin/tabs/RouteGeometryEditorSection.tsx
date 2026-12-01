@@ -413,7 +413,6 @@ export function RouteGeometryEditorSection({
   freeFutureRef,
   undoFreeGeometry,
   forceStraightThrough,
-  setForceStraightThrough,
   triggerDualRoadSnapping,
   handleSwapEndpoints,
   handleAddMidpointWaypoint,
@@ -867,22 +866,6 @@ export function RouteGeometryEditorSection({
       </div>
 
       {/* Waypoint Operations & Midpoint Insertion */}
-      {!freeEditEnabled && routeMode === "DETOUR" && (
-        <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-amber-700/60 bg-amber-950/30 p-3 text-xs text-amber-100">
-          <input
-            type="checkbox"
-            checked={forceStraightThrough}
-            onChange={(event) => {
-              setForceStraightThrough(event.target.checked);
-              setSnappingStatusText(event.target.checked
-                ? "เปิดโหมดตรงผ่านแยกแล้ว: เพิ่มจุดดัดบนกึ่งกลางสามแยก/สี่แยก แล้วกดคำนวณตามถนน"
-                : "ปิดโหมดตรงผ่านแยกแล้ว");
-            }}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-amber-500"
-          />
-          <span><strong className="block text-amber-300">บังคับตรงผ่านสามแยก/สี่แยก</strong>จุดดัดจะเป็นจุดควบคุมทิศทางตรง ระบบจะป้องกันการยูเทิร์นที่จุดนั้นและยังคงเกาะถนนจริง กรุณาตรวจเส้นพรีวิวก่อนบันทึก</span>
-        </label>
-      )}
       <div className="space-y-4 border-t border-slate-800 pt-4">
         {routeMode !== "DETOUR" && (
           <div className="flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5 sm:flex-row sm:items-center sm:justify-between">
