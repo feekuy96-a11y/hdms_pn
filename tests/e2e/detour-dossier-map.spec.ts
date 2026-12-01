@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const base = process.env.BASE_PATH || "";
 const name = "ทางเลี่ยงแผนที่ทดสอบ";
@@ -6,7 +6,7 @@ const forward = [[101.237, 6.86], [101.258, 6.895], [101.279, 6.86]];
 const reverse = [[101.279, 6.86], [101.258, 6.825], [101.237, 6.86]];
 const updatedAt = "2026-11-28T12:00:00.000Z";
 
-async function mockRoutes(page: Page, { separateReverse = true, tiles = true } = {}) {
+async function mockRoutes(page: Page, { separateReverse = true, tiles = true, advice }: { separateReverse?: boolean; tiles?: boolean; advice?: string } = {}) {
   await page.route(/https:\/\/(?:ms\.longdo\.com|(?:[a-z]+\.)?tile\.openstreetmap\.org)\//, (route) => tiles
     ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/><path d="M 0 200 L 256 50" stroke="#c9ad83" stroke-width="6"/></svg>' })
     : route.abort());
@@ -16,7 +16,7 @@ async function mockRoutes(page: Page, { separateReverse = true, tiles = true } =
       floodRoutes: [], timelineUpdates: [], mitigationProjects: [], highwayLayers: [], offices: [],
       mapStyles: null, systemSettings: { name: "ระบบทดสอบ", org: "แขวงทางหลวงปัตตานี", phone: "1586" },
       detourRoutes: [{
-        id: "D-MAP", flood_id_ref: null, route_name: name, description: "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42 (กม.103+200)\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061 ที่ กม.104+850\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
+        id: "D-MAP", flood_id_ref: null, route_name: name, description: advice ?? "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42 (กม.103+200)\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061 ที่ กม.104+850\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
         direction_mode: "TWO_WAY", is_active: true, updated_at: updatedAt,
         lat_start: 6.86, lon_start: 101.237, lat_end: 6.86, lon_end: 101.279,
         coordinates_json: JSON.stringify(forward),
@@ -220,3 +220,80 @@ test("both portals use one detour map popup layout and keep directions and actio
     await expect(maps).toHaveAttribute("href", /origin=6\.86,101\.279/);
   }
 });
+
+
+const styledAdvice = [
+  "=== ทิศทางขาไป: จุด A → จุด B ===",
+  "1. จุดเริ่มต้น: บริเวณ ทล.42",
+  "2. เลี้ยวซ้ายเข้าสู่ถนนหน้าโรงเรียน <b>ชื่อเดิม</b> (ระยะทาง 420.00 ม.)",
+  "3. เบี่ยงขวาสู่ทางเชื่อมปัตตานี (1.25 กม.)",
+  "4. เข้าสู่วงเวียนหอนาฬิกา ใช้ทางออกที่ 2",
+  "5. ตรวจป้ายหน้าตลาด",
+  "6. จุดสิ้นสุด: บรรจบ ทล.4061",
+  "=== ทิศทางขากลับ: จุด B → จุด A ===",
+  "1. จุดเริ่มต้น: บริเวณ ทล.4061",
+  "2. เลี้ยวขวาเข้าสู่ถนนสายเดิม",
+  "3. เบี่ยงซ้ายสู่ทางเชื่อมตลาด",
+  "4. จุดสิ้นสุด: บรรจบ ทล.42",
+].join("\n");
+
+for (const theme of ["light", "dark"]) {
+  test(`both portals share local turn glyphs and emphasize only the saved action in ${theme}`, async ({ page, isMobile }) => {
+    await page.addInitScript(activeTheme => {
+      if (!location.hostname) return;
+      localStorage.setItem("hdms.citizen.theme", activeTheme);
+      localStorage.setItem("hdms-admin-workspace-theme", activeTheme);
+    }, theme);
+    const hit = (button: Locator) => isMobile ? button.tap() : button.click();
+    const assertForward = async (surface: Locator) => {
+      const turn = surface.locator('[data-guidance-maneuver="turn_left"]');
+      const bear = surface.locator('[data-guidance-maneuver="slight_right"]');
+      const roundabout = surface.locator('[data-guidance-maneuver="roundabout"]');
+      await expect(turn.locator("strong.hdms-guide-action")).toHaveText("เลี้ยวซ้ายเข้าสู่");
+      await expect(turn.locator("[data-guide-body]")).toHaveText("ถนนหน้าโรงเรียน <b>ชื่อเดิม</b>");
+      await expect(turn.locator("[data-guide-body] b")).toHaveCount(0);
+      await expect(turn.locator(".hdms-guide-badge")).toHaveText("420.00 ม.");
+      await expect(bear.locator("strong.hdms-guide-action")).toHaveText("เบี่ยงขวาสู่");
+      await expect(bear.locator(".hdms-guide-badge")).toHaveText("1.25 กม.");
+      await expect(roundabout.locator("strong.hdms-guide-action")).toHaveText("เข้าสู่วงเวียน");
+      await expect(roundabout.locator("[data-guide-body]")).toHaveText("หอนาฬิกา ใช้ทางออกที่ 2");
+      await expect(roundabout.locator('[data-guide-glyph="roundabout"] path').last()).toHaveAttribute("d", "M21 3v5h-5");
+      const turnPath = await turn.locator('[data-guide-glyph="turn_left"] path').getAttribute("d");
+      const bearPath = await bear.locator('[data-guide-glyph="slight_right"] path').getAttribute("d");
+      expect(turnPath).not.toBe(bearPath);
+      await expect(turn.locator('[data-guide-glyph]')).toHaveAttribute("aria-hidden", "true");
+      const fallback = surface.locator('[data-guidance-maneuver="instruction"]').filter({ hasText: "ตรวจป้ายหน้าตลาด" });
+      await expect(fallback.locator("strong")).toHaveCount(0);
+      const presentation = await turn.evaluate(row => {
+        const title = row.querySelector("strong")!;
+        const body = row.querySelector("[data-guide-body]")!;
+        const [emphasis, normal] = [getComputedStyle(title), getComputedStyle(body)];
+        return { weight: Number(emphasis.fontWeight), normal: Number(normal.fontWeight), distinguish: emphasis.color !== normal.color, fits: row.scrollWidth <= row.clientWidth + 1 };
+      });
+      expect(presentation.weight).toBeGreaterThan(presentation.normal);
+      expect(presentation.distinguish).toBe(true);
+      expect(presentation.fits).toBe(true);
+    };
+
+    for (const admin of [false, true]) {
+      await mockRoutes(page, { advice: styledAdvice });
+      const dialog = await openDetails(page, admin);
+      await expect(page.locator(admin ? "[data-admin-theme]" : "[data-citizen-theme]")).toHaveAttribute(admin ? "data-admin-theme" : "data-citizen-theme", theme);
+      await assertForward(dialog);
+      const reverse = dialog.getByRole("button", { name: admin ? "ขากลับ B → A" : "จาก ทล.4061 ไป ทล.42", exact: true });
+      await reverse.press("Enter");
+      await expect(dialog.locator('[data-guidance-maneuver="turn_right"] strong')).toHaveText("เลี้ยวขวาเข้าสู่");
+      await expect(dialog.locator('[data-guidance-maneuver="slight_left"] strong')).toHaveText("เบี่ยงซ้ายสู่");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await page.goto(`${base}/${admin ? "admin/" : ""}`);
+      if (admin && isMobile) await hit(page.getByRole("button", { name: "แผนที่ GIS", exact: true }));
+      await page.locator(".doh-detour-symbol").first().press("Enter");
+      const popup = page.locator("[data-detour-map-popup]");
+      await assertForward(popup.getByRole("region", { name: "คำแนะนำขา A ไป B" }));
+      await hit(popup.getByRole("button", { name: "จาก ทล.4061 ไป ทล.42", exact: true }));
+      await expect(popup.getByRole("region", { name: "คำแนะนำขา B ไป A" }).locator('[data-guidance-maneuver="turn_right"] strong')).toHaveText("เลี้ยวขวาเข้าสู่");
+      await expect(popup.getByRole("link", { name: /^ดูบน Google Map/ })).toHaveAttribute("href", /origin=6\.86,101\.279/);
+    }
+  });
+}
