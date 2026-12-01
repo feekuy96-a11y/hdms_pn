@@ -23,7 +23,7 @@ test.describe("Phase 5.7: Google Maps Detour Navigation Architecture (5 Steps)",
     updated_at: new Date().toISOString(),
   };
 
-  test("Step 1: Uses approved Google Maps URL directly when available", () => {
+  test("Step 1: Uses a recorded URL only when its ordered anchors match", () => {
     const detourWithApprovedUrl: DetourRoute = {
       id: "detour-1",
       direction_mode: "TWO_WAY",
@@ -38,14 +38,54 @@ test.describe("Phase 5.7: Google Maps Detour Navigation Architecture (5 Steps)",
       is_active: true,
       updated_at: new Date().toISOString(),
       detour_meta: {
-        google_maps_url_forward: "https://maps.app.goo.gl/officerApproved123",
+        google_maps_url_forward: "https://www.google.com/maps/dir/?api=1&origin=6.84%2C101.23&destination=6.87%2C101.28&travelmode=driving",
       },
     };
 
     const result = resolveDetourGoogleMapsNavigation(detourWithApprovedUrl, "FORWARD");
     expect(result.isValid).toBe(true);
     expect(result.source).toBe("APPROVED_URL");
-    expect(result.url).toBe("https://maps.app.goo.gl/officerApproved123");
+    expect(result.url).toBe("https://www.google.com/maps/dir/?api=1&origin=6.84%2C101.23&destination=6.87%2C101.28&travelmode=driving");
+  });
+
+  test("rejects opaque or reversed stored links, maintains divided return coordinates, and blocks identical pins", () => {
+    const route: DetourRoute = {
+      id: "detour-verified-anchors",
+      direction_mode: "TWO_WAY",
+      flood_id_ref: null,
+      route_name: "ทางเลี่ยงบันทึกจุดแยกขา",
+      lat_start: 6.84, lon_start: 101.23,
+      lat_end: 6.87, lon_end: 101.28,
+      coordinates_json: [[101.23, 6.84], [101.255, 6.855], [101.28, 6.87]],
+      reverse_coordinates_json: [[101.2804, 6.8702], [101.2554, 6.8552], [101.2304, 6.8402]],
+      description: "ทางเลี่ยงแนะนำ", is_active: true, updated_at: new Date().toISOString(),
+    };
+    for (const bad of [
+      "https://maps.app.goo.gl/opaqueReverse",
+      "https://www.google.com/maps/dir/?api=1&origin=6.84,101.23&destination=6.87,101.28",
+      "https://www.google.com/maps/dir/?api=1&origin=6.8702,101.2804&destination=6.8402,101.2304&destination_place_id=PLACE",
+    ]) {
+      const result = resolveDetourGoogleMapsNavigation(
+        { ...route, detour_meta: { google_maps_url_reverse: bad } }, "REVERSE");
+      expect(result.source).toBe("GENERATED_WAYPOINTS");
+      expect(result.origin).toEqual([6.8702, 101.2804]);
+      expect(result.destination).toEqual([6.8402, 101.2304]);
+      expect(new URL(result.url!).searchParams.get("waypoints")).toBe("6.8552,101.2554");
+    }
+    for (const separate of [{ carriageway_type: "ASYMMETRIC_DETOUR" },
+      { carriageway_type: "DUAL_CARRIAGEWAY" }, { is_asymmetric: true }]) {
+      const missing = { ...route, reverse_coordinates_json: undefined,
+        detour_meta: { ...separate, google_maps_url_reverse: "https://maps.app.goo.gl/unproved" } };
+      expect(resolveDetourGoogleMapsNavigation(missing, "REVERSE")).toMatchObject({
+        url: null, isValid: false, warning: expect.stringContaining("ยังไม่มีแนวเส้นขากลับ"),
+      });
+      expect(resolveDetourGoogleMapsNavigation(missing, "FORWARD")).toMatchObject({ isValid: true });
+    }
+    const identical = { ...route, lat_end: route.lat_start, lon_end: route.lon_start,
+      detour_meta: { google_maps_url_forward: "https://maps.app.goo.gl/opaqueForward" } };
+    expect(resolveDetourGoogleMapsNavigation(identical, "FORWARD")).toMatchObject({
+      url: null, isValid: false, source: "UNVERIFIED", warning: expect.stringContaining("ซ้ำกัน"),
+    });
   });
 
   test("Step 2 & 4: Blocks detour and warns when route conflicts with closed flood", () => {
@@ -74,6 +114,13 @@ test.describe("Phase 5.7: Google Maps Detour Navigation Architecture (5 Steps)",
     expect(result.source).toBe("UNVERIFIED");
     expect(result.url).toBeNull();
     expect(result.warning).toContain("ปิดการจราจร");
+    for (const emptyReverse of [[], "[]"] as const) {
+      const reverse = resolveDetourGoogleMapsNavigation({
+        ...detourThroughFlood, reverse_coordinates_json: typeof emptyReverse === "string" ? emptyReverse : [],
+        detour_meta: { carriageway_type: "SINGLE_CENTERLINE" },
+      }, "REVERSE", [dummyFlood]);
+      expect(reverse).toMatchObject({ url: null, isValid: false, warning: expect.stringContaining("ปิดการจราจร") });
+    }
   });
 
   test("Step 3: Constructs correct A -> B URL with origin, destination, and waypoints", () => {

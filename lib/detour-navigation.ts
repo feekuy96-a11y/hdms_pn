@@ -52,6 +52,44 @@ function isValidCoord(lat: any, lon: any): boolean {
   );
 }
 
+// About a metre in this service area, allowing only normal coordinate rounding.
+function sameAnchor(left: [number, number], right: [number, number]): boolean {
+  return Math.abs(left[0] - right[0]) <= 0.00001 &&
+    Math.abs(left[1] - right[1]) <= 0.00001;
+}
+
+function parseNavigationAnchor(value: string | null): [number, number] | null {
+  if (!value || !/^\s*-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?\s*$/.test(value)) return null;
+  const [lat, lon] = value.split(",").map(Number);
+  return isValidCoord(lat, lon) ? [lat, lon] : null;
+}
+
+function matchApprovedNavigationAnchors(
+  value: unknown,
+  origin: [number, number],
+  destination: [number, number],
+): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+        !["google.com", "www.google.com", "maps.google.com"].includes(url.hostname) ||
+        !/^\/maps\/dir\/?$/.test(url.pathname) || url.searchParams.get("api") !== "1") return null;
+    // Place IDs can override coordinate text in Maps URLs. Opaque short links
+    // and links naming places also cannot substantiate these ordered anchors.
+    if (url.searchParams.has("origin_place_id") || url.searchParams.has("destination_place_id") ||
+        ["api", "origin", "destination"].some((key) => url.searchParams.getAll(key).length !== 1)) return null;
+    const mode = url.searchParams.get("travelmode");
+    if (mode && mode !== "driving") return null;
+    const start = parseNavigationAnchor(url.searchParams.get("origin"));
+    const end = parseNavigationAnchor(url.searchParams.get("destination"));
+    return start && end && sameAnchor(start, origin) && sameAnchor(end, destination) ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * สถาปัตยกรรม Google Maps Detour Navigation 5 ขั้นตอน (Single Source of Truth)
  */
@@ -102,64 +140,39 @@ export function resolveDetourGoogleMapsNavigation(
     };
   }
 
-  // ตรวจสอบความปลอดภัยกับจุดน้ำท่วมที่ปิดการจราจร
-  if (floodRoutes && floodRoutes.length > 0) {
-    const rawCoords =
-      direction === "REVERSE" && detour.reverse_coordinates_json
-        ? detour.reverse_coordinates_json
-        : detour.coordinates_json;
-    const coords = parseCoords(rawCoords);
-    if (coords.length >= 2) {
-      const conflicts = detectClosedRoadConflicts(coords, floodRoutes, direction);
-      if (conflicts.length > 0) {
-        return {
-          url: null,
-          isValid: false,
-          source: "UNVERIFIED",
-          warning: "เส้นทางเลี่ยงนี้ตัดผ่านช่วงน้ำท่วมที่ปิดการจราจร (CLOSED) ไม่ปลอดภัยสำหรับการสัญจร",
-        };
-      }
-    }
+  const forwardCoords = parseCoords(detour.coordinates_json);
+  const reverseCoords = parseCoords(detour.reverse_coordinates_json);
+  const hasSeparateCarriageways = meta.carriageway_type === "ASYMMETRIC_DETOUR" ||
+    meta.carriageway_type === "DUAL_CARRIAGEWAY" || meta.is_asymmetric === true;
+  if (direction === "REVERSE" && hasSeparateCarriageways && reverseCoords.length < 2) {
+    return {
+      url: null,
+      isValid: false,
+      source: "UNVERIFIED",
+      warning: "ยังไม่มีแนวเส้นขากลับที่ยืนยันสำหรับทางเลี่ยงสองแนว ไม่สามารถใช้แนวขาไปแทนได้",
+    };
   }
 
-  // Approved links must pass the same active, direction and closed-road safety checks.
-  // ขั้นที่ 1: ตรวจสอบ URL ที่เจ้าหน้าที่ตรวจสอบและอนุมัติไว้โดยตรง
-  const approvedUrl =
-    direction === "REVERSE"
-      ? meta.google_maps_url_reverse
-      : meta.google_maps_url_forward || meta.google_maps_url;
-
-  if (approvedUrl && typeof approvedUrl === "string" && approvedUrl.trim().length > 10) {
-    const trimmed = approvedUrl.trim();
-    let trusted = false;
-    try {
-      const parsed = new URL(trimmed);
-      trusted = parsed.protocol === "https:" && [
-        "www.google.com", "google.com", "maps.google.com", "maps.app.goo.gl", "goo.gl",
-      ].includes(parsed.hostname.toLowerCase()) && !parsed.username && !parsed.password;
-      if (parsed.hostname.toLowerCase() === "goo.gl") trusted = trusted && parsed.pathname.startsWith("/maps/");
-      if (["www.google.com", "google.com", "maps.google.com"].includes(parsed.hostname.toLowerCase())) {
-        trusted = trusted && (parsed.pathname === "/maps" || parsed.pathname.startsWith("/maps/"));
-      }
-    } catch { trusted = false; }
-    if (trusted) {
+  // Match the same geometry used by the navigation link. An empty array or
+  // the string "[]" doesn't provide a dedicated reverse itinerary.
+  if (floodRoutes.length > 0) {
+    const coords = direction === "REVERSE"
+      ? reverseCoords.length >= 2 ? reverseCoords : [...forwardCoords].reverse()
+      : forwardCoords;
+    if (detectClosedRoadConflicts(coords, floodRoutes, direction).length > 0) {
       return {
-        url: trimmed,
-        isValid: true,
-        source: "APPROVED_URL",
-        disclaimer: "เส้นทางนำทางได้รับการตรวจสอบและยืนยันโดยเจ้าหน้าที่แขวงทางหลวงปัตตานี",
+        url: null,
+        isValid: false,
+        source: "UNVERIFIED",
+        warning: "เส้นทางเลี่ยงนี้ตัดผ่านช่วงน้ำท่วมที่ปิดการจราจร (CLOSED) ไม่ปลอดภัยสำหรับการสัญจร",
       };
     }
   }
 
-
-  // ขั้นที่ 3: สกัดพิกัดต้นทาง-ปลายทาง และสร้างจุดผ่านทาง (Waypoints) ตามทิศทาง
+  // สกัดพิกัดต้นทาง ปลายทาง และจุดผ่านทางของทิศที่เลือก
   let origin: [number, number];
   let destination: [number, number];
   let waypoints: [number, number][] = [];
-
-  const forwardCoords = parseCoords(detour.coordinates_json);
-  const reverseCoords = parseCoords(detour.reverse_coordinates_json);
   const manualWaypointsForward = parseCoords(meta.waypoints_json);
   const manualWaypointsReverse = parseCoords(detour.reverse_waypoints_json);
 
@@ -204,6 +217,28 @@ export function resolveDetourGoogleMapsNavigation(
       source: "UNVERIFIED",
       warning: "ข้อมูลพิกัดเริ่มต้นหรือสิ้นสุดของเส้นทางเลี่ยงไม่สมบูรณ์ ไม่สามารถสร้างเส้นทางนำทางได้",
     };
+  }
+
+  if (sameAnchor(origin, destination)) {
+    return {
+      url: null,
+      isValid: false,
+      source: "UNVERIFIED",
+      warning: "พิกัดเริ่มต้นและสิ้นสุดซ้ำกัน ยังไม่สามารถยืนยันเส้นทางนำทางได้",
+    };
+  }
+
+  // Stored links must match the direction-specific recorded pins before use.
+  // In particular, a trusted Google domain does not validate a short link's trip.
+  const approved = matchApprovedNavigationAnchors(
+    direction === "REVERSE"
+      ? meta.google_maps_url_reverse
+      : meta.google_maps_url_forward || meta.google_maps_url,
+    origin, destination,
+  );
+  if (approved) {
+    return { url: approved, isValid: true, source: "APPROVED_URL", origin, destination,
+      disclaimer: "ใช้พิกัดต้นทางและปลายทางตามแนวที่บันทึกไว้ Google Maps อาจคำนวณถนนบางช่วงต่างจากแผนที่ HDMS" };
   }
 
   // สร้าง Google Maps URL พร้อม Waypoints
