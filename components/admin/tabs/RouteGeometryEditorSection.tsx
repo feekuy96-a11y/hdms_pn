@@ -551,7 +551,7 @@ export function RouteGeometryEditorSection({
         </div>
       </div>
 
-      {bothDirections && (
+      {routeMode === "FLOOD" && bothDirections && (
         <div className="block space-y-1 text-xs text-slate-300">
           <label htmlFor={carriagewayStructureId} className="block font-semibold">โครงสร้างถนนสำหรับสองทิศทาง</label>
           <SearchableSelect id={carriagewayStructureId} searchLabel="โครงสร้างถนนสำหรับสองทิศทาง"

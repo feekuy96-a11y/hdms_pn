@@ -72,6 +72,8 @@ export interface HighwayIdentificationSectionProps {
   floodRoutes: SystemDataPayload["floodRoutes"];
   detourName: string;
   setDetourName: (name: string) => void;
+  detourCarriageway: "" | "SHARED" | "DIVIDED";
+  onDetourCarriagewayChange: (value: "" | "SHARED" | "DIVIDED") => void;
   detourDirectionMode: DetourDirectionModeType;
   setDetourDirectionMode: (mode: DetourDirectionModeType) => void;
   isGeocoding: boolean;
@@ -131,6 +133,8 @@ export function HighwayIdentificationSection({
   floodRoutes,
   detourName,
   setDetourName,
+  detourCarriageway,
+  onDetourCarriagewayChange,
   detourDirectionMode,
   setDetourDirectionMode,
   isGeocoding,
@@ -142,6 +146,81 @@ export function HighwayIdentificationSection({
 }: HighwayIdentificationSectionProps) {
   return (
     <FormSection step={1} title="ข้อมูลสายทางและพื้นที่" description="ระบุทางหลวง ช่วง กม. และบริเวณที่เกิดเหตุ">
+      {routeMode === "DETOUR" && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="detour-route-name-input" className="text-xs text-slate-300">ชื่อเส้นทางเลี่ยง *</label>
+              <input
+                id="detour-route-name-input"
+                type="text"
+                value={detourName}
+                onChange={(e) => setDetourName(e.target.value)}
+                placeholder="เช่น ทางเลี่ยง ทล.4092 สายหนองจิก - โคกโพธิ์"
+                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label htmlFor="detour-ref-flood-select" className="text-xs text-slate-300">ผูกกับจุดน้ำท่วมอ้างอิง</label>
+              <SearchableSelect searchLabel="จุดน้ำท่วมอ้างอิง"
+                id="detour-ref-flood-select"
+                value={detourRefId}
+                onChange={(e) => setDetourRefId(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
+              >
+                <option value="">ไม่ผูกกับจุดน้ำท่วม</option>
+                {[...floodRoutes].sort(compareFloodReferences).map((f) => {
+                  const meta = parseFloodDirectionMeta(f.direction_meta, f);
+                  const dirTag =
+                    meta.directionCode === "A_TO_B"
+                      ? "ขาไป A→B"
+                      : meta.directionCode === "B_TO_A"
+                        ? "ขากลับ B→A"
+                        : meta.directionCode === "BOTH"
+                          ? "ทั้ง ๒ ฝั่ง"
+                          : "ไม่ระบุทิศ";
+                  return (
+                    <option key={f.id} value={f.id}>
+                      {floodReferenceLabel(f)} ({dirTag})
+                    </option>
+                  );
+                })}
+              </SearchableSelect>
+            </div>
+          </div>
+          <div className="block space-y-1 text-xs text-slate-300">
+            <label htmlFor="detour-carriageway-structure" className="block font-semibold">รูปแบบเส้นทางเลี่ยง</label>
+            <SearchableSelect id="detour-carriageway-structure" searchLabel="โครงสร้างถนนสำหรับสองทิศทาง"
+              value={detourCarriageway}
+              onChange={(e) => onDetourCarriagewayChange(e.target.value as "" | "SHARED" | "DIVIDED")}
+              className="min-h-10 w-full rounded-lg border border-surface bg-surface-panel px-2.5 text-slate-100">
+              <option value="" disabled>เลือกตามสภาพถนนจริง</option>
+              <option value="SHARED">ใช้เส้นเดียวกัน</option>
+              <option value="DIVIDED">แยกซ้ายทาง–ขวาทาง</option>
+            </SearchableSelect>
+          </div>
+          <div role="group" aria-label="ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)">
+            <span className="text-xs text-slate-300 block mb-1">ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {DETOUR_DIRECTION_MODES.map((mode) => (
+                <button
+                  key={mode.value}
+                  type="button"
+                  aria-pressed={detourDirectionMode === mode.value}
+                  onClick={() => setDetourDirectionMode(mode.value)}
+                  className={`min-h-10 p-2.5 rounded-xl border text-left transition ${detourDirectionMode === mode.value
+                    ? "border-amber-400 bg-amber-500/15 text-amber-200"
+                    : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
+                    }`}
+                >
+                  <p className="text-xs font-heading font-bold">{mode.label}</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">{mode.desc}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       {routeMode === "FLOOD" && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 mb-3 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -231,7 +310,7 @@ export function HighwayIdentificationSection({
         </div>
       )}
 
-      {routeMode === "FLOOD" ? (
+      {routeMode === "FLOOD" && (
         <div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="relative" ref={highwayComboboxRef}>
@@ -457,69 +536,6 @@ export function HighwayIdentificationSection({
               <Wand2 className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" /> หาแนวเส้นจากช่วง กม.
             </button>
             <span className="text-[10px] text-slate-400">ระบบจะตัดเฉพาะช่วงเส้นทางหลวงตาม กม. เริ่มต้น–สิ้นสุด</span>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="detour-ref-flood-select" className="text-xs text-slate-300">ผูกกับจุดน้ำท่วมอ้างอิง</label>
-              <SearchableSelect searchLabel="จุดน้ำท่วมอ้างอิง"
-                id="detour-ref-flood-select"
-                value={detourRefId}
-                onChange={(e) => setDetourRefId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
-              >
-                <option value="">ไม่ผูกกับจุดน้ำท่วม</option>
-                {[...floodRoutes].sort(compareFloodReferences).map((f) => {
-                  const meta = parseFloodDirectionMeta(f.direction_meta, f);
-                  const dirTag =
-                    meta.directionCode === "A_TO_B"
-                      ? "ขาไป A→B"
-                      : meta.directionCode === "B_TO_A"
-                        ? "ขากลับ B→A"
-                        : meta.directionCode === "BOTH"
-                          ? "ทั้ง ๒ ฝั่ง"
-                          : "ไม่ระบุทิศ";
-                  return (
-                    <option key={f.id} value={f.id}>
-                      {floodReferenceLabel(f)} ({dirTag})
-                    </option>
-                  );
-                })}
-              </SearchableSelect>
-            </div>
-            <div>
-              <label htmlFor="detour-route-name-input" className="text-xs text-slate-300">ชื่อเส้นทางเลี่ยง *</label>
-              <input
-                id="detour-route-name-input"
-                type="text"
-                value={detourName}
-                onChange={(e) => setDetourName(e.target.value)}
-                placeholder="เช่น ทางเลี่ยง ทล.4092 สายหนองจิก - โคกโพธิ์"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
-              />
-            </div>
-          </div>
-          <div role="group" aria-label="ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)">
-            <span className="text-xs text-slate-300 block mb-1">ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)</span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {DETOUR_DIRECTION_MODES.map((mode) => (
-                <button
-                  key={mode.value}
-                  type="button"
-                  aria-pressed={detourDirectionMode === mode.value}
-                  onClick={() => setDetourDirectionMode(mode.value)}
-                  className={`min-h-10 p-2.5 rounded-xl border text-left transition ${detourDirectionMode === mode.value
-                    ? "border-amber-400 bg-amber-500/15 text-amber-200"
-                    : "border-slate-800 bg-slate-900/70 text-slate-300 hover:border-slate-700"
-                    }`}
-                >
-                  <p className="text-xs font-heading font-bold">{mode.label}</p>
-                  <p className="text-[10px] text-slate-400 mt-0.5">{mode.desc}</p>
-                </button>
-              ))}
-            </div>
           </div>
         </div>
       )}

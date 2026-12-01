@@ -23,6 +23,9 @@ test("detour advice uses the actual A/B boundary and never generates an unverifi
   });
   await page.goto((process.env.BASE_PATH || "") + "/admin/");
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  const fieldsInOrder = await page.locator("#detour-route-name-input, #detour-ref-flood-select, #detour-carriageway-structure")
+    .evaluateAll((elements) => elements.map((element) => element.id));
+  expect(fieldsInOrder).toEqual(["detour-route-name-input", "detour-ref-flood-select", "detour-carriageway-structure"]);
   const generate = page.getByRole("button", { name: "วิเคราะห์คำแนะนำ (ไป-กลับ)", exact: true });
   const advice = page.locator("#detour-advice-textarea");
   await generate.click();
@@ -44,8 +47,9 @@ test("detour advice uses the actual A/B boundary and never generates an unverifi
   expect(text).not.toMatch(/พ่อมิ่ง|ผิวทางลาดยาง|รถยนต์ทุกชนิด|สัญจรต่อได้ตามปกติ/);
 });
 
-for (const detourLeavesDrawnRoute of [false, true]) {
-  test(`route steps must match the drawn detour (${detourLeavesDrawnRoute ? "mismatch" : "match"})`, async ({ page, baseURL }) => {
+for (const scenario of ["match", "mismatch", "no turns"] as const) {
+  const detourLeavesDrawnRoute = scenario === "mismatch";
+  test(`route steps must match the drawn detour (${scenario})`, async ({ page, baseURL }) => {
     const origin = new URL(baseURL!).origin;
     const data = { updatedAt: "2026-11-27T00:00:00Z", floodRoutes: [], detourRoutes: [],
       timelineUpdates: [], mitigationProjects: [], offices: [], highwayLayers: [], mapStyles: null,
@@ -62,8 +66,8 @@ for (const detourLeavesDrawnRoute of [false, true]) {
         const bend = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 + (steps && detourLeavesDrawnRoute ? 0.003 : 0)];
         const geometry = { type: "LineString", coordinates: [from, bend, to] };
         const legs = [{ steps: [
-          { distance: 300, name: "ถนนทดสอบ", maneuver: { type: "depart", location: from }, geometry },
-          { distance: 200, name: "ถนนจุดเลี้ยวทดสอบ", maneuver: { type: "turn", modifier: "right", location: bend }, geometry },
+          { distance: scenario === "no turns" ? 500 : 300, name: "ถนนทดสอบ", maneuver: { type: "depart", location: from }, geometry },
+          ...(scenario === "no turns" ? [] : [{ distance: 200, name: "ถนนจุดเลี้ยวทดสอบ", maneuver: { type: "turn", modifier: "right", location: bend }, geometry }]),
           { distance: 0, name: "", maneuver: { type: "arrive", location: to } },
         ] }];
         return route.fulfill({ json: { available: true, found: true, data: { routes: [{ distance: 500, duration: 60, geometry, legs }] } } });
@@ -78,13 +82,22 @@ for (const detourLeavesDrawnRoute of [false, true]) {
       await field.fill(value);
       await field.blur();
     }
-    await selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
+    await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("SHARED");
     await page.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
     await expect(page.getByText(/คำนวณทางเลี่ยงตามถนนสำเร็จ/)).toBeVisible();
     await page.getByRole("button", { name: "วิเคราะห์คำแนะนำ (ไป-กลับ)", exact: true }).click();
     const advice = page.locator("#detour-advice-textarea");
-    await expect(advice).toHaveValue(detourLeavesDrawnRoute ? /ยังยืนยันจุดเลี้ยว/ : /รวมระยะทางเลี่ยง: 0\.5 กม\./);
-    expect(await advice.inputValue()).toContain("พื้นที่ตามแนวเส้นที่เลือก: ต.ปะนาเระ อ.ปะนาเระ");
+    await expect(advice).toHaveValue(detourLeavesDrawnRoute ? /ยังยืนยันจุดเลี้ยว/ : /รวมระยะทางเลี่ยง: 0\.50 กม\./);
+    const output = await advice.inputValue();
+    expect(output).not.toContain("พื้นที่ตามแนวเส้นที่เลือก");
+    expect(output).toMatch(/จุดเริ่มต้น: จุด A[\s\S]*จุดสิ้นสุด: จุด B[\s\S]*จุดเริ่มต้น: จุด B[\s\S]*จุดสิ้นสุด: จุด A/);
+    if (detourLeavesDrawnRoute) {
+      expect(output.match(/ขับไปตามทางเลี่ยง \(ระยะทาง [0-9]+\.[0-9]{2} ม\.\)/g)).toHaveLength(2);
+      expect(output).not.toContain("เลี้ยวขวา");
+    } else {
+      expect(output).toContain(scenario === "no turns" ? "ระยะทาง 500.00 ม." : "ระยะทาง 300.00 ม.");
+      if (scenario === "no turns") expect(output.match(/ระยะทาง 500\.00 ม\./g)).toHaveLength(2);
+    }
     expect(await advice.inputValue()).not.toMatch(/รถยนต์ทุกชนิด|สัญจรต่อได้ตามปกติ/);
   });
 }
