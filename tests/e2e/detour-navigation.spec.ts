@@ -114,6 +114,13 @@ test.describe("Phase 5.7: Google Maps Detour Navigation Architecture (5 Steps)",
     expect(result.source).toBe("UNVERIFIED");
     expect(result.url).toBeNull();
     expect(result.warning).toContain("ปิดการจราจร");
+    for (const emptyReverse of [[], "[]"] as const) {
+      const reverse = resolveDetourGoogleMapsNavigation({
+        ...detourThroughFlood, reverse_coordinates_json: typeof emptyReverse === "string" ? emptyReverse : [],
+        detour_meta: { carriageway_type: "SINGLE_CENTERLINE" },
+      }, "REVERSE", [dummyFlood]);
+      expect(reverse).toMatchObject({ url: null, isValid: false, warning: expect.stringContaining("ปิดการจราจร") });
+    }
   });
 
   test("Step 3: Constructs correct A -> B URL with origin, destination, and waypoints", () => {

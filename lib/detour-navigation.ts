@@ -140,31 +140,6 @@ export function resolveDetourGoogleMapsNavigation(
     };
   }
 
-  // ตรวจสอบความปลอดภัยกับจุดน้ำท่วมที่ปิดการจราจร
-  if (floodRoutes && floodRoutes.length > 0) {
-    const rawCoords =
-      direction === "REVERSE" && detour.reverse_coordinates_json
-        ? detour.reverse_coordinates_json
-        : detour.coordinates_json;
-    const coords = parseCoords(rawCoords);
-    if (coords.length >= 2) {
-      const conflicts = detectClosedRoadConflicts(coords, floodRoutes, direction);
-      if (conflicts.length > 0) {
-        return {
-          url: null,
-          isValid: false,
-          source: "UNVERIFIED",
-          warning: "เส้นทางเลี่ยงนี้ตัดผ่านช่วงน้ำท่วมที่ปิดการจราจร (CLOSED) ไม่ปลอดภัยสำหรับการสัญจร",
-        };
-      }
-    }
-  }
-
-  // ขั้นที่ 3: สกัดพิกัดต้นทาง-ปลายทาง และสร้างจุดผ่านทาง (Waypoints) ตามทิศทาง
-  let origin: [number, number];
-  let destination: [number, number];
-  let waypoints: [number, number][] = [];
-
   const forwardCoords = parseCoords(detour.coordinates_json);
   const reverseCoords = parseCoords(detour.reverse_coordinates_json);
   const hasSeparateCarriageways = meta.carriageway_type === "ASYMMETRIC_DETOUR" ||
@@ -177,6 +152,27 @@ export function resolveDetourGoogleMapsNavigation(
       warning: "ยังไม่มีแนวเส้นขากลับที่ยืนยันสำหรับทางเลี่ยงสองแนว ไม่สามารถใช้แนวขาไปแทนได้",
     };
   }
+
+  // Match the same geometry used by the navigation link. An empty array or
+  // the string "[]" doesn't provide a dedicated reverse itinerary.
+  if (floodRoutes.length > 0) {
+    const coords = direction === "REVERSE"
+      ? reverseCoords.length >= 2 ? reverseCoords : [...forwardCoords].reverse()
+      : forwardCoords;
+    if (detectClosedRoadConflicts(coords, floodRoutes, direction).length > 0) {
+      return {
+        url: null,
+        isValid: false,
+        source: "UNVERIFIED",
+        warning: "เส้นทางเลี่ยงนี้ตัดผ่านช่วงน้ำท่วมที่ปิดการจราจร (CLOSED) ไม่ปลอดภัยสำหรับการสัญจร",
+      };
+    }
+  }
+
+  // สกัดพิกัดต้นทาง ปลายทาง และจุดผ่านทางของทิศที่เลือก
+  let origin: [number, number];
+  let destination: [number, number];
+  let waypoints: [number, number][] = [];
   const manualWaypointsForward = parseCoords(meta.waypoints_json);
   const manualWaypointsReverse = parseCoords(detour.reverse_waypoints_json);
 
