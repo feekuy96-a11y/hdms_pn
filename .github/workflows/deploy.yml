@@ -38,6 +38,7 @@ jobs:
         env:
           NEXT_PUBLIC_HDMS_PUBLIC_OFFLINE: "1"
           NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY: ${{ secrets.HDMS_LONGDO_PLACES_BROWSER_KEY }}
+          NEXT_PUBLIC_HDMS_LONGDO_DETOUR_COMPARE_KEY: ${{ secrets.HDMS_LONGDO_DETOUR_COMPARE_BROWSER_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out

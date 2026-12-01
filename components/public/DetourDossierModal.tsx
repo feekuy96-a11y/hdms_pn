@@ -2,6 +2,7 @@
 
 import React from "react";
 import { DetourRouteMiniMap } from "@/components/map/DetourRouteMiniMap";
+import { DetourLongdoComparison } from "./DetourLongdoComparison";
 import { DetourEndpointDetailsCard } from "./DetourEndpointDetailsCard";
 import {
   ArrowLeftRight,
@@ -74,6 +75,7 @@ import {
 
 export interface DetourDossierModalProps {
   viewingDetourModal: DetourRoute;
+  canComparePublishedDetour?: boolean;
   savedDisplayLabel?: string | null;
   systemData: SystemDataPayload;
   modalDetourDirection: "FORWARD" | "REVERSE";
@@ -87,6 +89,7 @@ export interface DetourDossierModalProps {
 
 export function DetourDossierModal({
   viewingDetourModal,
+  canComparePublishedDetour,
   savedDisplayLabel,
   systemData,
   modalDetourDirection,
@@ -105,6 +108,9 @@ export function DetourDossierModal({
     isDetourDirectionAllowed(viewingDetourModal.direction_mode, modalDetourDirection);
   const requiresDirectionChoice = !hasChosenDirection && !chosenByEndpoint &&
     (viewingDetourModal.direction_mode === "TWO_WAY" || startsAtUnavailableEnd);
+  const publishedDetour = canComparePublishedDetour && !requiresDirectionChoice
+    ? systemData.detourRoutes.find((route) => route.id === viewingDetourModal.id && route.is_active === true)
+    : undefined;
   return (
     <div
       className="citizen-detour-dossier fixed inset-0 z-[700] hdms-detail-popup-layout bg-slate-950/80 backdrop-blur-xs animate-fade-in sm:p-4"
@@ -443,6 +449,10 @@ export function DetourDossierModal({
               </div>
             );
           })()}
+          {publishedDetour && (
+            <DetourLongdoComparison key={`${publishedDetour.id}:${publishedDetour.updated_at}:${publishedDetour.geometry_revision}:${modalDetourDirection}`}
+              detour={publishedDetour} direction={modalDetourDirection} />
+          )}
         </div>
       </div>
     </div>

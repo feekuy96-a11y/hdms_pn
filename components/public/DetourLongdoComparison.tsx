@@ -1,0 +1,102 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import type { DetourRoute } from "@/db/default-data";
+import type { DetourDirection } from "@/lib/detour-presentation";
+import {
+  createDetourComparisonLimiter,
+  isConfiguredDetourComparisonKey,
+  readSavedDetourReviewLine,
+  requestDetourLongdoReview,
+} from "@/lib/detour-longdo-review";
+import { DetourLongdoComparisonMap } from "./DetourLongdoComparisonMap";
+
+const browserKey = process.env.NEXT_PUBLIC_HDMS_LONGDO_DETOUR_COMPARE_KEY;
+const requestBudget = createDetourComparisonLimiter();
+type Result = Awaited<ReturnType<typeof requestDetourLongdoReview>>;
+
+export function DetourLongdoComparison({ detour, direction }: { detour: DetourRoute; direction: DetourDirection }) {
+  if (!isConfiguredDetourComparisonKey(browserKey)) return null;
+  const line = readSavedDetourReviewLine(detour, direction);
+  if (!line) return null;
+  return <Comparison line={line} direction={direction} apiKey={browserKey} />;
+}
+
+function Comparison({ line, direction, apiKey }: {
+  line: [number, number][]; direction: DetourDirection; apiKey: string;
+}) {
+  const [state, setState] = useState<"idle" | "loading" | "error" | "offline" | "cooldown" | "limit" | Result>("idle");
+  const [mapReady, setMapReady] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function run() {
+    if (active.current) return;
+    if (!navigator.onLine) {
+      setState("offline");
+      return;
+    }
+    const denied = requestBudget();
+    if (denied) {
+      setState(denied);
+      return;
+    }
+    const controller = new AbortController();
+    active.current = controller;
+    const timeout = window.setTimeout(() => controller.abort(), 12_000);
+    setSelected(null);
+    setMapReady(false);
+    setState("loading");
+    try {
+      setState(await requestDetourLongdoReview(line, apiKey, controller.signal));
+    } catch {
+      setState("error");
+    } finally {
+      window.clearTimeout(timeout);
+      active.current = null;
+    }
+  }
+
+  const result = typeof state === "object" ? state : null;
+  return (
+    <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-300"
+      aria-label="เปรียบเทียบแนวเส้นจาก Longdo">
+      <h3 className="font-bold text-slate-100">เปรียบเทียบแนวเส้นจาก Longdo · {direction === "FORWARD" ? "A → B" : "B → A"}</h3>
+      <p className="rounded-lg border border-amber-700/70 bg-amber-950/30 p-2 text-amber-100">
+        เพื่อเปรียบเทียบเท่านั้น ไม่ใช่เส้นทางแนะนำหรือข้อมูลยืนยันว่าผ่านได้ ให้ยึดประกาศและคำแนะนำของแขวงทางหลวง
+      </p>
+      <p>เมื่อกดเปรียบเทียบ ระบบจะส่งเฉพาะพิกัดต้นทางและปลายทางที่เผยแพร่แล้วให้ Longdo ไม่แก้แนวเส้นหรือคำแนะนำเดิม</p>
+      <button type="button" onClick={run} disabled={state === "loading" || state === "limit" || Boolean(result)}
+        className="min-h-10 rounded-lg border border-sky-700 px-3 py-2 font-bold text-sky-200 disabled:opacity-60">
+        {state === "loading" ? "กำลังเปรียบเทียบ…" : result ? "เปรียบเทียบแล้ว" : "เปรียบเทียบแนวเส้น"}
+      </button>
+      <div role="status">
+        {state === "error" && <p>เปรียบเทียบไม่สำเร็จ คำแนะนำทางเลี่ยงเดิมยังใช้ดูได้ตามปกติ</p>}
+        {state === "offline" && <p>ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อเปรียบเทียบแนวเส้น</p>}
+        {state === "cooldown" && <p>รออย่างน้อย 5 วินาทีแล้วลองอีกครั้ง</p>}
+        {state === "limit" && <p>ถึงจำนวนครั้งที่เปรียบเทียบได้ในหน้านี้แล้ว</p>}
+        {result && mapReady && <p>แสดงผลเปรียบเทียบแล้ว</p>}
+      </div>
+      {result && <>
+        <DetourLongdoComparisonMap key={direction} line={line} provider={result.provider} apiKey={apiKey}
+          onReady={setMapReady} candidate={result.candidates.find(({ segment }) => segment === selected)?.point} />
+        {mapReady && <>
+        <p>HDMS: เส้นฟ้าทึบ · Longdo: เส้นเหลืองประ</p>
+        <p>ระยะเบี่ยงมากสุดจากจุดตัวอย่างโดยประมาณ: Longdo ถึงแนว HDMS {result.providerOffsetMeters.toLocaleString("th-TH")} ม. · HDMS ถึงแนว Longdo {result.savedOffsetMeters.toLocaleString("th-TH")} ม.</p>
+        <p>ตำแหน่งเหล่านี้คือจุดเริ่มช่วงเส้นจาก Longdo ไม่ใช่จุดเลี้ยว จุดกลับรถ หรือทางเข้าวงเวียนที่ยืนยันแล้ว</p>
+        {result.candidates.length ? <ol className="space-y-1 break-words">
+          {result.candidates.map(({ segment, point, name, offsetMeters }, index) =>
+            <li key={segment}><button type="button" aria-pressed={selected === segment}
+              onClick={() => setSelected(segment)} className="min-h-10 w-full rounded-md p-1 text-left aria-pressed:bg-sky-900">
+              {index + 1}. ช่วง {segment}{name ? ` · ชื่อตาม Longdo: ${name}` : ""} · {point[1].toFixed(5)}, {point[0].toFixed(5)} · ห่างแนว HDMS ประมาณ {offsetMeters} ม.
+            </button></li>
+          )}
+        </ol> : <p>ไม่พบช่วงสำหรับเปรียบเทียบเพิ่มเติมจากผลครั้งนี้</p>}
+        <p>แหล่งข้อมูล: <a className="underline" href="https://map.longdo.com/" target="_blank" rel="noopener noreferrer">Longdo Map</a>
+          {" · "}<a className="underline" href="https://map.longdo.com/api/terms/" target="_blank" rel="noopener noreferrer">เงื่อนไขบริการ</a></p>
+        </>}
+      </>}
+    </section>
+  );
+}
