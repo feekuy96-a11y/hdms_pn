@@ -37,6 +37,7 @@ jobs:
       - run: npm run lint && npm run typecheck && npm run build:pages
         env:
           NEXT_PUBLIC_HDMS_PUBLIC_OFFLINE: "1"
+          NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY: ${{ secrets.HDMS_LONGDO_PLACES_BROWSER_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out

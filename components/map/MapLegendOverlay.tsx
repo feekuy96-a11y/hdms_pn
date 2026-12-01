@@ -65,6 +65,7 @@ interface MapLegendOverlayProps {
   publicStatusSummary?: React.ReactNode;
   isSidebarCollapsed?: boolean;
   sidePaneControl?: MapSidePaneControl;
+  placeControl?: React.ReactNode;
 }
 
 export function MapLegendOverlay({
@@ -113,6 +114,7 @@ export function MapLegendOverlay({
   publicStatusSummary,
   isSidebarCollapsed = false,
   sidePaneControl,
+  placeControl,
 }: MapLegendOverlayProps) {
   const layerPanelId = React.useId();
   const layersButton = React.useRef<HTMLButtonElement>(null);
@@ -406,6 +408,7 @@ export function MapLegendOverlay({
               onClick={() => isLayerControlCollapsed ? setIsLayerControlCollapsed(false) : closeLayerControl()}>
               <Layers size={19} aria-hidden="true" />
             </button>
+            {placeControl}
           </div>
           {locationStatus && <p role="status" aria-live="polite" className="citizen-map-location-status">{locationStatus}</p>}
         </div>

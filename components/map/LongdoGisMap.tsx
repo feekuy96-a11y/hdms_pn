@@ -6,6 +6,8 @@ import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { MapLegendOverlay, type MapSidePaneControl } from "./MapLegendOverlay";
+import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
+import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
 import { WEATHER_LIVE_TEST_PARAM, WEATHER_PUBLIC_ENABLED, WEATHER_TEST_ENABLED } from "@/lib/map-current-weather";
 import {
@@ -1321,6 +1323,8 @@ export function LongdoGisMap({
 
       <MapLegendOverlay
         publicMode={publicMode}
+        placeControl={LONGDO_PLACES_AVAILABLE && publicMode && mapReady && !isFocusMode && leafletMapRef.current
+          ? <LongdoPublicPlaceControl map={leafletMapRef.current} /> : undefined}
         publicStatusSummary={publicStatusSummary}
         isSidebarCollapsed={isSidebarCollapsed}
         sidePaneControl={sidePaneControl}

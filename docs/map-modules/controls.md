@@ -8,3 +8,7 @@
 ```sh
 npm run test:e2e:local -- --reuse-build tests/e2e/shared-map-visual-parity.spec.ts tests/e2e/map-legend-clarity.spec.ts tests/e2e/admin-boundaries.spec.ts
 ```
+
+### ค้นหาสถานที่และชื่อพื้นที่ (Public)
+- เปิดด้วยค่า build `NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY` เฉพาะคีย์แบบเบราว์เซอร์ที่อนุญาตโดเมนจริง ไม่ใส่คีย์ในซอร์สหรือให้ฟังก์ชันนี้กระทบตัวกรองรายการสายทาง
+- ส่งชื่อเมื่อกดค้นหา และส่งพิกัดเฉพาะตอนเลือกเองหรือเลือกกึ่งกลางแผนที่ ไม่ใช้ GPS อัตโนมัติ ไม่บันทึกข้อมูล ไม่เปลี่ยนสถานะจราจร
