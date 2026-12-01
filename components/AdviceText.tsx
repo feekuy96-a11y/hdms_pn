@@ -1,5 +1,6 @@
 import React from "react";
 import { parseAdviceText } from "@/lib/advice-format";
+import { presentSavedDetourStep } from "@/lib/detour-presentation";
 
 // Shows detour advice the way the owner's document does: a bold direction heading, numbered steps with a bold
 // "จุดเริ่มต้น:" / "จุดสิ้นสุด:", and indented summary lines with a bold label. Text that does not follow the format
@@ -39,13 +40,17 @@ export function AdviceText({
           );
         }
         if (block.kind === "step") {
+          const step = presentSavedDetourStep([block.label, block.text].filter(Boolean).join(" "), Number(block.number));
+          const badge = (step.iconType === "start" || step.iconType === "end") ? step.badge : "";
+          const label = badge ? block.label || `${step.title}:` : block.label;
           return (
-            <div key={index} className="flex gap-[0.5em]">
+            <div key={index} className="flex flex-wrap items-start gap-[0.5em]" data-advice-step={block.number}>
               <span className="w-[1.667em] shrink-0 text-right font-bold tabular-nums text-amber-300">{block.number}.</span>
-              <span className="min-w-0 break-words">
-                {block.label && <strong className="font-bold text-amber-200">{block.label} </strong>}
-                {block.text}
+              <span className="min-w-0 flex-1 break-words" data-advice-step-detail>
+                {label && <strong className="font-bold text-amber-200">{label} </strong>}
+                {badge ? step.detail : block.text}
               </span>
+              {badge && <span className="doh-detour-step-badge hdms-guide-badge shrink-0 rounded-full border px-2 py-0.5 font-semibold">{badge}</span>}
             </div>
           );
         }

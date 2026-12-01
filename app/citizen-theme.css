@@ -103,31 +103,6 @@
 /* Pair foreground and background in the public flood popup (including over map tiles). */
 .citizen-ui .doh-highway-popup { background: var(--surface-panel); color: var(--cit-ink); }
 .citizen-ui .doh-highway-popup { background: var(--surface-panel); color: var(--cit-ink); }
-.citizen-ui .doh-detour-popup { border-top-color: var(--cta-primary-bg); }
-.citizen-ui .doh-detour-popup .doh-detour-header,
-.citizen-ui .doh-detour-popup :is(.doh-detour-condition-row,.doh-detour-actions) { border-color: var(--border-subtle); }
-.citizen-ui .doh-detour-popup :is(.doh-detour-header-badge,.doh-detour-mode-badge,.doh-detour-unconfirmed) {
-  background: var(--status-warning-low-wash);
-  border-color: var(--status-warning-low-ink);
-  color: var(--status-warning-low-ink);
-}
-.citizen-ui .doh-detour-popup .doh-detour-hero-card { border-color: var(--status-warning-low-ink); }
-.citizen-ui .doh-detour-popup .doh-detour-hero-icon {
-  background: var(--cta-primary-bg);
-  color: var(--cta-primary-text);
-}
-.citizen-ui .doh-detour-popup :is(.doh-detour-dash-sample,.doh-detour-timeline-line) { border-color: var(--status-warning-low-ink); }
-.citizen-ui .doh-detour-popup .doh-detour-dir-group button { min-height: 2.75rem; }
-.citizen-ui .doh-detour-popup .doh-detour-condition-badge {
-  background: var(--status-normal-wash);
-  border-color: var(--status-normal-ink);
-  color: var(--status-normal-ink);
-}
-.citizen-ui .doh-detour-popup .doh-detour-nav-btn {
-  background: var(--cta-primary-bg);
-  color: var(--cta-primary-text);
-}
-.citizen-ui .doh-detour-popup .doh-detour-nav-btn .doh-detour-nav-sub { color: inherit; }
 .citizen-ui [role=status][class*="bg-slate-950"] { background: var(--surface-floating); color: var(--cit-ink); }
 .citizen-ui[data-citizen-theme=light] [role=alert][class*="bg-slate-950"] { background: #f9e5e6; color: #84242c; }
 .citizen-ui .citizen-legend { scrollbar-color: var(--cit-sub) var(--surface-panel); }

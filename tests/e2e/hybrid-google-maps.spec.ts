@@ -248,12 +248,12 @@ test.describe("Public detour endpoints on mobile", () => {
     ].join("\n"));
     expect(legacy.totalDistanceFormatted).toBe("13.1");
     expect(legacy.steps.map(step => step.badge)).toEqual(["กม. 104+850", "", ""]);
-    expect(legacy.steps[0].detail).toContain("กม. 104+850");
+    expect(legacy.steps[0].detail).toBe("ทล.42");
     const withDepartureDistance = getDetourTimelinePresentation(
       "1. จุดเริ่มต้น: ตาม ปน.2003 (ระยะทาง 5.0 กม.)\n2. เลี้ยวขวา: ที่แยก\n3. จุดสิ้นสุด: ถนนหลัก", 7000,
     );
     expect(withDepartureDistance.steps[0]).toMatchObject({
-      title: "จุดเริ่มต้น", detail: "ตาม ปน.2003 (ระยะทาง 5.0 กม.)", badge: "0 กม.",
+      title: "จุดเริ่มต้น", detail: "ตาม ปน.2003 (ระยะทาง 5.0 กม.)", badge: "",
     });
   });
 
@@ -263,6 +263,10 @@ test.describe("Public detour endpoints on mobile", () => {
       await page.emulateMedia({ reducedMotion: "reduce" });
       const data = structuredClone(payload);
       data.detourRoutes[0].route_name = "จุดทดสอบทางเลี่ยง ทล.43";
+      data.detourRoutes[0].description = [
+        "ขาไป:", "1. จุดเริ่มต้น: กลับรถ ทล.42 (กม.103+200)", "2. ผ่านสะพาน", "3. จุดสิ้นสุด: บรรจบ ทล.42 ที่ กม.104+850",
+        "ขากลับ:", "1. จุดเริ่มต้น: กลับรถ ทล.42 ที่ กม.104+850", "2. ผ่านสะพาน", "3. จุดสิ้นสุด: บรรจบ ทล.42 (กม.103+200)",
+      ].join("\n");
       const photo = (end: boolean) => ({
         url: new URL("/demo-endpoint-landmark.svg", baseURL!).href,
         caption: end ? "กลับเข้าสู่ทางหลวงที่แยกตลาด" : "เข้าทางเบี่ยงบริเวณจุดกลับรถ ทล.43 ที่ กม.75+750 เพื่อมุ่งหน้าไปมะพร้าวต้นเดียว",
@@ -326,6 +330,11 @@ test.describe("Public detour endpoints on mobile", () => {
       await expect(guide).toContainText(portal === "admin" ? "ขากลับ B → A" : "ขาไป A → B");
       if (portal === "public") await expect(guide).toContainText("ผ่านสะพาน");
       await expect(guide.getByRole("listitem")).toHaveCount(3);
+      const rows = guide.getByRole("listitem");
+      await expect(rows.nth(0).locator(".doh-detour-step-badge")).toHaveText(portal === "admin" ? "กม. 104+850" : "กม. 103+200");
+      await expect(rows.nth(2).locator(".doh-detour-step-badge")).toHaveText(portal === "admin" ? "กม. 103+200" : "กม. 104+850");
+      await expect(rows.nth(0).locator(".doh-detour-step-detail")).toHaveText("กลับรถ ทล.42");
+      await expect(rows.nth(2).locator(".doh-detour-step-detail")).toHaveText("บรรจบ ทล.42");
       const scrollRegion = popup.getByRole("region", { name: "รายละเอียดจุดและคำแนะนำทางเลี่ยง" });
       await scrollRegion.press("End");
       await expect.poll(() => scrollRegion.evaluate(el => el.scrollTop)).toBeGreaterThan(0);

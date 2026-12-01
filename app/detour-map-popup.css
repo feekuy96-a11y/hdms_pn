@@ -1,0 +1,63 @@
+/* The detour card uses one layout on the citizen and admin maps. */
+.hdms-popup-map .leaflet-popup-content > [data-detour-map-popup] {
+  inline-size: min(calc(100vw - 2.5rem), clamp(16rem, 15.5rem + 10vw, 22rem));
+  max-block-size: min(70dvh, 32.5rem);
+  overflow: auto;
+  padding: clamp(.45rem, .35rem + .5vw, .75rem);
+  gap: .5rem;
+}
+[data-detour-map-popup] .doh-detour-header { padding-inline-end: 2.25rem; }
+[data-detour-map-popup] .doh-detour-guidance { display: flex; flex-direction: column; min-block-size: 5rem; }
+[data-detour-map-popup] .doh-detour-direction-body:not(.hidden) {
+  min-block-size: 3.5rem;
+  max-block-size: min(28dvh, 15rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: .2rem;
+}
+[data-detour-map-popup] .doh-detour-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (max-width: 16.5rem) {
+  [data-detour-map-popup] .doh-detour-actions { grid-template-columns: minmax(0, 1fr); }
+}
+[data-detour-map-popup] { border-top-color: var(--cta-primary-bg); }
+[data-detour-map-popup] .doh-detour-header,
+[data-detour-map-popup] :is(.doh-detour-condition-row,.doh-detour-actions) { border-color: var(--border-subtle); }
+[data-detour-map-popup] :is(.doh-detour-header-badge,.doh-detour-mode-badge,.doh-detour-unconfirmed) {
+  background: var(--status-warning-low-wash);
+  border-color: var(--status-warning-low-ink);
+  color: var(--status-warning-low-ink);
+}
+[data-detour-map-popup] .doh-detour-hero-card { border-color: var(--border-subtle); }
+[data-detour-map-popup] :is(.doh-detour-dash-sample,.doh-detour-timeline-line) { border-color: var(--status-warning-low-ink); }
+[data-detour-map-popup] .doh-detour-dir-group button { min-height: 2.75rem; }
+[data-detour-map-popup] .doh-detour-condition-badge {
+  background: var(--status-normal-wash);
+  border-color: var(--status-normal-ink);
+  color: var(--status-normal-ink);
+}
+[data-detour-map-popup] .doh-detour-nav-btn {
+  background: var(--cta-primary-bg);
+  color: var(--cta-primary-text);
+}
+[data-detour-map-popup] .doh-detour-nav-btn {
+  gap: .35rem;
+  padding: .45rem .5rem;
+}
+[data-detour-map-popup] .doh-detour-nav-btn > div:first-child { gap: .35rem; }
+[data-detour-map-popup] .doh-detour-nav-pin { inline-size: 1.25rem; block-size: 1.25rem; }
+[data-detour-map-popup] .doh-detour-nav-btn .doh-detour-nav-sub {
+  color: inherit;
+  overflow-wrap: normal;
+  letter-spacing: normal;
+}
+
+[data-detour-map-popup] .doh-detour-google-map-name { white-space: nowrap; }
+
+@media (max-width: 639px) and (max-height: 700px) {
+  .hdms-popup-map .leaflet-popup-content > [data-detour-map-popup] {
+    max-block-size: min(54dvh, 21.5rem);
+    gap: .38rem;
+  }
+  [data-detour-map-popup] .doh-detour-guidance { min-block-size: 3.6rem; }
+  [data-detour-map-popup] .doh-detour-direction-body:not(.hidden) { min-block-size: 2.3rem; }
+}

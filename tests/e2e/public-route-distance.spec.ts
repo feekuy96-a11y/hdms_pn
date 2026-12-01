@@ -21,3 +21,34 @@ test("public distance keeps measured meters and kilometers without fabricating m
   expect(publicFloodAffectedDistance({ km_start: "33+300", km_end: "31+300", coordinates_json: [] })).toBe("2.00 กม.");
   expect(publicFloodAffectedDistance({ km_start: "", km_end: "-", coordinates_json: [] })).toBeNull();
 });
+
+test("detour endpoint stations render once without turning measured lengths into stations", () => {
+  const advice = [
+    "1. จุดเริ่มต้น: บริเวณจุดกลับรถ ทล.42 ที่ กม.103+200",
+    "2. ตรงไป: ตามเส้นทางเบี่ยง (ระยะทาง 2.50 กม.)",
+    "3. จุดสิ้นสุด: บรรจบ ทล.42 (กม.104+850) สัญจรได้ตามปกติ",
+  ].join("\n");
+  const timeline = getDetourTimelinePresentation(advice, 3000);
+  expect(timeline.steps.map(({ detail, badge }) => ({ detail, badge }))).toEqual([
+    { detail: "บริเวณจุดกลับรถ ทล.42", badge: "กม. 103+200" },
+    { detail: "ตามเส้นทางเบี่ยง", badge: "2.50 กม." },
+    { detail: "บรรจบ ทล.42 สัญจรได้ตามปกติ", badge: "กม. 104+850" },
+  ]);
+  expect(getDetourTimelinePresentation("1. จุด A\n2. จุด B").steps.map(step => step.badge)).toEqual(["", ""]);
+  expect(getDetourTimelinePresentation("").steps.map(step => step.badge)).toEqual(["", ""]);
+  expect(getDetourTimelinePresentation("1. จุดเริ่มต้น: ถนนหลัก\n2. ถึงจุดบรรจบ ทล.42").steps.map(step => step.badge))
+    .toEqual(["", ""]);
+});
+
+test("only unambiguous endpoint station notation becomes a badge", () => {
+  const guide = getDetourTimelinePresentation([
+    "1. จุดเริ่มต้น: (กม.0+000)",
+    "2. ตรงไป: ผ่านป้าย กม.103+200",
+    "3. จุดสิ้นสุด: ระหว่าง กม.104+200 ถึง กม.104+850",
+  ].join("\n"));
+  expect(guide.steps.map(({ detail, badge }) => ({ detail, badge }))).toEqual([
+    { detail: "", badge: "กม. 0+000" },
+    { detail: "ผ่านป้าย กม.103+200", badge: "" },
+    { detail: "ระหว่าง กม.104+200 ถึง กม.104+850", badge: "" },
+  ]);
+});

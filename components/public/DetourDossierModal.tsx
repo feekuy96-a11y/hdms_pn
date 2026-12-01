@@ -300,7 +300,7 @@ export function DetourDossierModal({
                                 {st.title}
                               </span>
                             </div>
-                            {st.badge && st.badge !== "0 กม." && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
+                            {st.badge && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
                               {st.badge}
                             </span>}
                           </div>

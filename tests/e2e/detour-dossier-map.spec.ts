@@ -16,7 +16,7 @@ async function mockRoutes(page: Page, { separateReverse = true, tiles = true } =
       floodRoutes: [], timelineUpdates: [], mitigationProjects: [], highwayLayers: [], offices: [],
       mapStyles: null, systemSettings: { name: "ระบบทดสอบ", org: "แขวงทางหลวงปัตตานี", phone: "1586" },
       detourRoutes: [{
-        id: "D-MAP", flood_id_ref: null, route_name: name, description: "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
+        id: "D-MAP", flood_id_ref: null, route_name: name, description: "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42 (กม.103+200)\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061 ที่ กม.104+850\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
         direction_mode: "TWO_WAY", is_active: true, updated_at: updatedAt,
         lat_start: 6.86, lon_start: 101.237, lat_end: 6.86, lon_end: 101.279,
         coordinates_json: JSON.stringify(forward),
@@ -87,6 +87,19 @@ test("detour outline stays readable when background tiles fail and reverse path 
   await expect(panel.locator('[data-detour-map-state="map"]')).toHaveCount(0);
 });
 
+test("admin detour details show recorded endpoint stations only in badges", async ({ page }) => {
+  await mockRoutes(page);
+  const dialog = await openDetails(page, true);
+  const first = dialog.locator('[data-advice-step="1"]');
+  const last = dialog.locator('[data-advice-step="3"]');
+  await expect(first.locator(".doh-detour-step-badge")).toHaveText("กม. 103+200");
+  await expect(last.locator(".doh-detour-step-badge")).toHaveText("กม. 104+850");
+  await expect(first.locator("[data-advice-step-detail]")).not.toContainText("103+200");
+  await expect(last.locator("[data-advice-step-detail]")).not.toContainText("104+850");
+  await dialog.getByRole("button", { name: "ขากลับ B → A", exact: true }).click();
+  await expect(dialog.locator(".doh-detour-step-badge")).toHaveCount(0);
+});
+
 test("citizen requires a named direction before navigation and omits unsupported step lengths", async ({ page }) => {
   await mockRoutes(page);
   const dialog = await openDetails(page, false);
@@ -96,6 +109,9 @@ test("citizen requires a named direction before navigation and omits unsupported
   await expect(forward).toHaveAttribute("aria-pressed", "false");
   await expect(maps).toHaveCount(0);
   const instructions = dialog.getByRole("region", { name: "คำแนะนำเส้นทาง", exact: true });
+  await expect(instructions.locator(".doh-detour-step-badge")).toHaveText(["กม. 103+200", "กม. 104+850"]);
+  await expect(instructions.locator(".doh-detour-step-detail").first()).not.toContainText("103+200");
+  await expect(instructions.locator(".doh-detour-step-detail").last()).not.toContainText("104+850");
   await expect(instructions).toContainText("ตรงไป");
   await expect(instructions.getByText("เวลาเดินทาง", { exact: true })).toBeVisible();
   await expect(instructions).not.toContainText(/===|บริเวณ บริเวณ|ระยะทาง 1 ม\./);
@@ -126,7 +142,7 @@ test("citizen generic detour marker and line both start with active A to B navig
   const checkNavigation = async (title: string, origin: string, destination: string) => {
     await expect(popup.getByRole("button", { name: title, exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(maps).toBeEnabled();
-    await expect(maps).toContainText(title);
+    await expect(maps).toHaveAccessibleName(new RegExp(title.replaceAll(".", "\\.")));
     const [openedPage] = await Promise.all([page.waitForEvent("popup"), maps.click()]);
     await openedPage.waitForURL("https://www.google.com/maps/dir/**");
     const url = new URL(openedPage.url());
@@ -166,4 +182,39 @@ test("citizen generic detour marker and line both start with active A to B navig
   else await page.mouse.click(x, y);
   await checkNavigation(forwardLabel, "6.86,101.237", "6.86,101.279");
   await expect(popup).not.toContainText(/===|บริเวณ บริเวณ|ระยะทาง 1 ม\./);
+});
+
+
+test("both portals use one detour map popup layout and keep directions and actions reachable", async ({ page, isMobile }, testInfo) => {
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1366, height: 900 });
+  for (const portal of ["public", "admin"]) {
+    await mockRoutes(page);
+    await page.goto(`${base}/${portal === "admin" ? "admin/" : ""}`);
+    if (portal === "admin" && isMobile) await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+    await page.locator(".doh-detour-symbol").first().press("Enter");
+    const popup = page.locator("[data-detour-map-popup]");
+    await expect(popup.locator(".doh-detour-heading")).toHaveText("เส้นทางเลี่ยง");
+    await expect.poll(() => popup.locator(".doh-detour-heading").evaluate(heading => {
+      const box = heading.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return heading.contains(hit);
+    })).toBe(true);
+    await expect(popup.locator(".doh-detour-route-name")).toHaveText(name);
+    const directions = popup.getByRole("group", { name: "เลือกทิศทางการเดินทาง" });
+    await expect(directions.locator("button").first()).toContainText("A ไป B");
+    await expect(directions.locator("button").last()).toContainText("B ไป A");
+    const guidance = popup.getByRole("region", { name: "คำแนะนำขา A ไป B" });
+    await expect(guidance.locator(".doh-detour-step-badge")).toHaveText(["กม. 103+200", "กม. 104+850"]);
+    const maps = popup.getByRole("link", { name: /^ดูบน Google Map/ });
+    const focus = popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" });
+    await expect(maps).toBeInViewport();
+    await expect(focus).toBeInViewport();
+    const [a,b] = await Promise.all([maps.boundingBox(), focus.boundingBox()]);
+    expect(Math.abs(a!.y - b!.y)).toBeLessThan(1);
+    await popup.screenshot({ path: testInfo.outputPath(`detour-map-popup-${portal}.png`), animations: "disabled" });
+    await directions.locator("button").last().click();
+    await expect(guidance).not.toBeVisible();
+    await expect(popup.getByRole("region", { name: "คำแนะนำขา B ไป A" })).toBeVisible();
+    await expect(maps).toHaveAttribute("href", /origin=6\.86,101\.279/);
+  }
 });
