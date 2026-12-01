@@ -37,7 +37,7 @@ export function MapWeatherHistory() {
     }
     const controller = new AbortController();
     active.current = controller;
-    const timer = window.setTimeout(() => controller.abort(), 12_000);
+    const timer = window.setTimeout(() => controller.abort(), 22_000);
     setState({ type: "loading" });
     try {
       const response = await fetch(pattaniHistoryUrl(days), {

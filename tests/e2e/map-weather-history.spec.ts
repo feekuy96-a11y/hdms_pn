@@ -78,3 +78,33 @@ for (const kind of ["empty", "network error"] as const) {
     await expect(dialog.getByRole("table")).toHaveCount(0);
   });
 }
+
+test("weather history keeps showing progress through a slow first provider response", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-01T18:15:00Z") });
+  let requests = 0;
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route(endpoint, async route => {
+    requests += 1;
+    await delayed;
+    await route.fulfill({ headers: cors, json: {
+      daily_units: { precipitation_sum: "mm" },
+      daily: { time: ["2026-12-01"], precipitation_sum: [7.5] },
+    } }).catch(() => {});
+  });
+  await page.goto(root);
+  await page.getByRole("button", { name: title, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  try {
+    await expect.poll(() => requests).toBe(1);
+    await expect(dialog.getByRole("status")).toHaveText("กำลังโหลดข้อมูลย้อนหลัง…");
+    // The real endpoint took about 18 seconds on a cold test connection.
+    await page.clock.fastForward(18_000);
+    await expect(dialog.getByRole("status")).toHaveText("กำลังโหลดข้อมูลย้อนหลัง…");
+  } finally {
+    release();
+  }
+  await expect(dialog.getByRole("table")).toBeVisible();
+  await expect(dialog.getByRole("row").nth(1)).toContainText("7.5");
+  expect(requests).toBe(1);
+});
