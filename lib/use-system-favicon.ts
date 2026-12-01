@@ -3,25 +3,38 @@ import { useEffect } from "react";
 export function useSystemFavicon(logoUrl?: string, systemName?: string, agencyName?: string) {
   useEffect(() => {
     if (systemName) document.title = agencyName ? `${systemName} | ${agencyName}` : systemName;
+  }, [systemName, agencyName]);
+
+  useEffect(() => {
     if (!logoUrl) return;
 
-    // Next.js inserts its own icon link during the initial document render. Updating
-    // only a new link left some browsers choosing that older link instead of the
-    // uploaded agency logo. Update every icon candidate and leave one tagged link
-    // behind for deterministic inspection and later updates.
-    const existingLinks = Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"], link[rel="shortcut icon"]'));
-    const link = existingLinks.find((candidate) => candidate.dataset.systemFavicon === "true") ?? existingLinks[0] ?? document.createElement("link");
-    if (!link.isConnected) {
+    // Keep data images and signed image URLs byte-for-byte intact. The
+    // default Next.js icon describes an SVG, not the uploaded logo.
+    const links = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
+    if (links.length === 0) {
+      const link = document.createElement("link");
       link.rel = "icon";
+      link.href = logoUrl;
       document.head.appendChild(link);
+      return () => { link.remove(); };
     }
-    link.dataset.systemFavicon = "true";
-    const separator = logoUrl.includes("?") ? "&" : "?";
-    const versionedLogoUrl = `${logoUrl}${separator}v=${encodeURIComponent(logoUrl.slice(-24))}`;
-    existingLinks.forEach((candidate) => {
-      candidate.href = versionedLogoUrl;
-      candidate.dataset.systemFavicon = "true";
+
+    const attributes = ["href", "type", "sizes"] as const;
+    const original = links.map((link) => attributes.map((name) => link.getAttribute(name)));
+    links.forEach((link) => {
+      link.removeAttribute("type");
+      link.removeAttribute("sizes");
+      link.href = logoUrl;
     });
-    link.href = versionedLogoUrl;
-  }, [logoUrl, systemName, agencyName]);
+
+    return () => {
+      links.forEach((link, index) => {
+        attributes.forEach((name, attributeIndex) => {
+          const value = original[index][attributeIndex];
+          if (value === null) link.removeAttribute(name);
+          else link.setAttribute(name, value);
+        });
+      });
+    };
+  }, [logoUrl]);
 }
