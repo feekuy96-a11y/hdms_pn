@@ -1,0 +1,67 @@
+.anchor {
+  position: absolute;
+  z-index: 439;
+  inset-inline-end: max(.5rem, env(safe-area-inset-right));
+  inset-block-end: max(3.75rem, calc(env(safe-area-inset-bottom) + 3.25rem));
+}
+
+/* Leave recovery notices readable and clickable before showing optional weather. */
+:global(.citizen-map-workspace:has(> [data-hdms-saved-map-notice])) .anchor { visibility: hidden; }
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  border-radius: 100px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.trigger:hover .pill { background: var(--state-hover); }
+.trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 30px;
+  gap: .3rem;
+  padding-inline: .55rem;
+  border: 1px solid var(--hdms-control-edge);
+  border-radius: 100px;
+  background: var(--bg-card);
+  box-shadow: var(--hdms-shadow);
+  color: var(--text-primary);
+  font-size: .75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(26rem, calc(100% - 1rem));
+  max-block-size: min(34rem, calc(100dvh - max(1rem, env(safe-area-inset-bottom) + 1rem)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: .75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(th, td) {
+  border-block-end: 1px solid var(--border-subtle);
+  padding: .32rem .2rem;
+  text-align: start;
+}
+
+@media (min-width: 64rem) {
+  .anchor { inset-inline-end: .75rem; inset-block-end: 1rem; }
+}
