@@ -13,15 +13,15 @@
   border-radius: 12px;
   box-shadow: var(--hdms-shadow);
 }
-[data-hdms-map] .citizen-map-tools button {
+[data-hdms-map] .citizen-map-tools > button {
   display: grid;
   place-items: center;
   inline-size: 44px;
   block-size: 44px;
   border-radius: 8px;
 }
-[data-hdms-map] .citizen-map-tools button:disabled { opacity: .6; }
-[data-hdms-map] .citizen-map-tools button > svg { width: 17px; height: 17px; }
+[data-hdms-map] .citizen-map-tools > button:disabled { opacity: .6; }
+[data-hdms-map] .citizen-map-tools > button > svg { width: 17px; height: 17px; }
 [data-hdms-map] .citizen-map-location-status {
   position: absolute;
   inset-block-start: 5rem;
