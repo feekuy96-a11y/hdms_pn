@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { incidentPolylineMidpoint } from "./incident-polyline-midpoint";
 import type { LatLng, Marker, Polyline } from "leaflet";
 import { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
@@ -36,12 +37,12 @@ import {
   type FloodPinPresentation,
   buildFloodMarkerCandidates,
   buildZoomAdaptiveFloodPinSpec,
-  clusterFloodMarkerCandidates,
-  computeDeoverlappedMarkerCoord,
-  computeFloodEventCenter,
+  resolveFloodIncidentAnchor,
   resolveDetourDefaultDirection,
   resolveDetourPhotoPointCoords,
 } from "./longdo-layer-builders";
+
+type IncidentSymbol = { key: string; marker: Marker; left: number; top: number; kind: "flood" | "detour" };
 
 export function resolveMapDetourDash(style: Parameters<typeof dashArrayFor>[0]): string | undefined {
   if (style?.pattern === "solid") return undefined;
@@ -296,6 +297,44 @@ export function useLongdoRouteLayers({
     color: string;
   }>>([]);
 
+  const incidentFloodSymbols = React.useRef<IncidentSymbol[]>([]);
+  const incidentDetourSymbols = React.useRef<IncidentSymbol[]>([]);
+  const incidentLayoutFrame = React.useRef(0);
+  const scheduleIncidentLayout = React.useCallback(() => {
+    if (incidentLayoutFrame.current) return;
+    incidentLayoutFrame.current = window.requestAnimationFrame(() => {
+      incidentLayoutFrame.current = 0;
+      const map = leafletMapRef.current;
+      if (!map) return;
+      const visible = [...incidentDetourSymbols.current, ...incidentFloodSymbols.current].flatMap(item => {
+        const element = item.marker.getElement();
+        return element && element.style.display !== "none" ? [{ ...item, element }] : [];
+      });
+      const offsets = getDetourSymbolOffsets(visible.map(({ key, marker }) => {
+        const { x, y } = map.project(marker.getLatLng()).round();
+        return { key, x, y };
+      }));
+      for (const { key, element, left, top, kind } of visible) {
+        const { x, y } = offsets.get(key) ?? { x: 0, y: 0 };
+        element.style.marginLeft = left + x + "px";
+        element.style.marginTop = top + y + "px";
+        element.toggleAttribute(kind === "detour" ? "data-detour-symbol-shifted" : "data-flood-symbol-shifted", Boolean(x || y));
+        element.style.setProperty("--hdms-detour-leader-length", Math.hypot(x, y) + "px");
+        element.style.setProperty("--hdms-detour-leader-angle", Math.atan2(-y, -x) + "rad");
+      }
+    });
+  }, [leafletMapRef]);
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    if (!mapReady || !map) return;
+    map.on("zoomend", scheduleIncidentLayout);
+    return () => {
+      map.off("zoomend", scheduleIncidentLayout);
+      if (incidentLayoutFrame.current) window.cancelAnimationFrame(incidentLayoutFrame.current);
+      incidentLayoutFrame.current = 0;
+    };
+  }, [mapReady, leafletMapRef, scheduleIncidentLayout]);
+
   const endpointPresentation = React.useRef({ currentZoom, selectedDetourPopupId });
   endpointPresentation.current = { currentZoom, selectedDetourPopupId };
 
@@ -329,38 +368,14 @@ export function useLongdoRouteLayers({
     detourPhotoMarkerRefs.current = [];
     if (!mapReady || !L || !group || !map) return;
     group.clearLayers();
+    incidentDetourSymbols.current = [];
+    scheduleIncidentLayout();
     if (!effectiveShowDetourLayer) return;
     const renderer = rendererRef.current;
     const detourStyle = mapStyles.detour;
     const dColor = detourStyle?.color || LAYER_CONFIG.DETOUR_YELLOW_LINE.color;
     const detourPinColor = TRAFFIC_ACCENT.amber;
     const dDash = resolveMapDetourDash(detourStyle);
-
-    const symbols: Array<{ key: string; marker: any; element: HTMLElement; left: number; top: number }> = [];
-    let layoutFrame = 0;
-    const layoutSymbols = () => {
-      layoutFrame = 0;
-      const visible = symbols.filter(({ element }) => element.style.display !== "none");
-      const offsets = getDetourSymbolOffsets(visible.map(({ key, marker }) => {
-        const { x, y } = map.project(marker.getLatLng()).round();
-        return { key, x, y };
-      }));
-      for (const { key, element, left, top } of visible) {
-        const { x = 0, y = 0 } = offsets.get(key) ?? {};
-        // Shift only the icon box. Preserve Leaflet's latLng, popup anchor,
-        // transform during pan/zoom, and the original road and endpoint data.
-        element.style.marginLeft = `${left + x}px`;
-        element.style.marginTop = `${top + y}px`;
-        element.toggleAttribute("data-detour-symbol-shifted", !!(x || y));
-        if (x || y) {
-          element.style.setProperty("--hdms-detour-leader-length", `${Math.hypot(x, y)}px`);
-          element.style.setProperty("--hdms-detour-leader-angle", `${Math.atan2(-y, -x)}rad`);
-        }
-      }
-    };
-    const scheduleSymbolLayout = () => {
-      if (!layoutFrame) layoutFrame = window.requestAnimationFrame(layoutSymbols);
-    };
 
     drawnDetourRoutes.forEach((detour) => {
       if (!detour.is_active) return;
@@ -383,12 +398,8 @@ export function useLongdoRouteLayers({
       };
       const addDirectionMarker = (latLngs: ReturnType<typeof toLeafletLatLng>[], direction: "FORWARD" | "REVERSE", split: boolean) => {
         // Geometry, popup and filtering all keep the original detour identity.
-        const index = Math.floor(latLngs.length / 2);
-        const [lat, lon] = latLngs[index];
-        const [prevLat, prevLon] = latLngs[index - 1];
-        const center: [number, number] = latLngs.length % 2 === 0
-          ? [(lat + prevLat) / 2, (lon + prevLon) / 2]
-          : [lat, lon];
+        const center = incidentPolylineMidpoint(latLngs.map(([lat, lon]) => [lon, lat]));
+        if (!center) return;
         const marker = L.marker(center, { icon: L.divIcon(buildDetourSymbolIconSpec(detourPinColor)), interactive: true })
           .addTo(group);
         bindSharedMapPopup(L, map, marker, "detour", publicMode, () => popupFor(direction, split));
@@ -397,12 +408,12 @@ export function useLongdoRouteLayers({
         const element = marker.getElement?.() as HTMLElement | undefined;
         if (element) {
           element.setAttribute("aria-label", `${title}: ${detour.route_name}`);
-          symbols.push({
-            key: `${String(detour.id)}:${direction}`, marker, element,
+          incidentDetourSymbols.current.push({
+            key: `detour:${String(detour.id)}:${direction}`, marker, kind: "detour",
             left: Number.parseFloat(element.style.marginLeft) || 0,
             top: Number.parseFloat(element.style.marginTop) || 0,
           });
-          marker.__dohAfterMarkerFilter = scheduleSymbolLayout;
+          marker.__dohAfterMarkerFilter = scheduleIncidentLayout;
         }
         marker.on("popupopen", () => activateDirection(direction, split));
         marker.on("click", (e: any) => {
@@ -447,7 +458,8 @@ export function useLongdoRouteLayers({
           polyline.openPopup(e.latlng);
         });
         // Grouping is a marker choice, never a change to travel geometry.
-        addDirectionMarker(latLngs, grouped ? defaultDir : forwardPopupDir, paired && !grouped);
+        const markerLine = grouped && defaultDir === "REVERSE" && revCoords.length >= 2 ? revCoords.map(toLeafletLatLng) : latLngs;
+        addDirectionMarker(markerLine, grouped ? defaultDir : forwardPopupDir, paired && !grouped);
       }
 
       // Draw reverse B->A line if present and distinct (or when REVERSE_ONLY)
@@ -578,21 +590,17 @@ export function useLongdoRouteLayers({
       }
     };
     if (publicMode) map.on(DETOUR_DIRECTION_CHANGED, refreshDirectionLabels);
-    if (symbols.length > 1) {
-      layoutSymbols();
-      map.on("zoomend", scheduleSymbolLayout);
-    }
     // Keep stacking order: highways (bottom) < detours < floods < drafts.
     raisePathLayers(group, floodGroupRef.current, draftGroupRef.current);
     return () => {
       if (publicMode) map.off(DETOUR_DIRECTION_CHANGED, refreshDirectionLabels);
-      map.off("zoomend", scheduleSymbolLayout);
-      if (layoutFrame) window.cancelAnimationFrame(layoutFrame);
+      incidentDetourSymbols.current = [];
+      scheduleIncidentLayout();
       detourLinesRef.current = [];
       detourPhotoMarkerRefs.current = [];
       group.clearLayers();
     };
-  }, [mapReady, drawnDetourRoutes, effectiveShowDetourLayer, detourDisplayMode, mapStyles, publicMode]);
+  }, [mapReady, drawnDetourRoutes, effectiveShowDetourLayer, detourDisplayMode, mapStyles, publicMode, scheduleIncidentLayout]);
 
   // A/B photo markers reveal progressively without recreating detour layers or
   // their open popups: show only the selected detour, or nearby endpoints at close zoom.
@@ -614,7 +622,13 @@ export function useLongdoRouteLayers({
     floodMarkerRefs.current = [];
     if (!mapReady || !L || !group || !map) return;
     group.clearLayers();
+    incidentFloodSymbols.current = [];
+    scheduleIncidentLayout();
     if (!effectiveShowFloodLayer) return;
+    const registerFloodSymbol = (key: string, marker: Marker) => {
+      incidentFloodSymbols.current.push({ key: "flood:" + key, marker, left: -14, top: -14, kind: "flood" });
+      Object.assign(marker, { __dohAfterMarkerFilter: scheduleIncidentLayout });
+    };
     const renderer = rendererRef.current;
     const floodStyle = mapStyles.flood;
     const fColor = floodStyle?.color || LAYER_CONFIG.FLOOD_RED_LINE.color;
@@ -675,7 +689,6 @@ export function useLongdoRouteLayers({
       // Merged parent event capsule markers
       const parentEvents = groupFloodRoutesIntoEvents(visibleFloods);
       parentEvents.forEach((ev) => {
-        const { centerLat, centerLon } = computeFloodEventCenter(ev.segments);
         const evPresentation = getTrafficPresentation(ev.mostSevereStatus, ev.maxWaterLevelCm);
         const zIndexMap = { red: 1000, orange: 800, amber: 700, sky: 600, slate: 400, emerald: 200 } as const;
         const zIndex = zIndexMap[evPresentation.color];
@@ -697,8 +710,11 @@ export function useLongdoRouteLayers({
         const primarySeg = ev.segments.filter(seg =>
           parseFloodDirectionMeta(seg.direction_meta, seg).trafficStatusDetail === ev.mostSevereStatus
         ).sort((a, b) => String(a.id).localeCompare(String(b.id)))[0] ?? ev.segments[0];
-        const clusterAriaLabel = `ทล.${ev.routeNo} (${ev.segments.length} ช่วง) ${hasReading ? "ระดับน้ำสูงสุด " : ""}${level} — ${evPresentation.label}`;
-        const marker = L.marker([centerLat, centerLon], {
+        const anchor = primarySeg && resolveFloodIncidentAnchor(primarySeg);
+        if (!anchor) return;
+        const locationNote = anchor.recordedStart ? " · พิกัดเริ่มต้นตามรายงาน" : "";
+        const clusterAriaLabel = `ทล.${ev.routeNo} (${ev.segments.length} ช่วง) ${hasReading ? "ระดับน้ำสูงสุด " : ""}${level} — ${evPresentation.label}${locationNote}`;
+        const marker = L.marker(anchor.position, {
           icon: pinIcon,
           zIndexOffset: zIndex,
           alt: clusterAriaLabel,
@@ -706,6 +722,7 @@ export function useLongdoRouteLayers({
         }).addTo(group);
         keepFloodMarkerPressOnButton(marker);
         marker.__dohFilterIds = ev.segments.map((segment) => segment.id);
+        registerFloodSymbol("event:" + String(primarySeg.id), marker);
         marker.getElement()?.setAttribute("aria-label", clusterAriaLabel);
         fitFloodPinLabel(map, marker);
         floodMarkerRefs.current.push({ marker, item, ariaLabel: clusterAriaLabel, color: pinColor });
@@ -718,20 +735,15 @@ export function useLongdoRouteLayers({
       });
     } else {
       // Individual segment markers with smart de-overlapping & priority z-index
-      const candidates = buildFloodMarkerCandidates(visibleFloods);
-      const clusters = clusterFloodMarkerCandidates(candidates);
-
-      clusters.forEach((cluster) => {
-        const count = cluster.length;
-        cluster.forEach((item, idx) => {
-          const [renderLat, renderLon] = computeDeoverlappedMarkerCoord(item, idx, count);
+      buildFloodMarkerCandidates(visibleFloods).forEach((item) => {
+          const locationNote = item.recordedStart ? " · พิกัดเริ่มต้นตามรายงาน" : "";
           const pinColor = segmentAccent(item.flood);
           const pinIcon = L.divIcon(
             buildZoomAdaptiveFloodPinSpec(item, currentZoom, pinColor)
           );
 
-          const markerAriaLabel = `ทล.${item.flood.route_no}${item.sideBadge} ${item.flood.section_name} กม.${item.flood.km_start} — ${item.statusLabel}`;
-          const marker = L.marker([renderLat, renderLon], {
+          const markerAriaLabel = `ทล.${item.flood.route_no}${item.sideBadge} ${item.flood.section_name} กม.${item.flood.km_start} — ${item.statusLabel}${locationNote}`;
+          const marker = L.marker([item.lat, item.lon], {
             icon: pinIcon,
             zIndexOffset: item.zIndex,
             alt: markerAriaLabel,
@@ -739,6 +751,7 @@ export function useLongdoRouteLayers({
           }).addTo(group);
           keepFloodMarkerPressOnButton(marker);
           marker.__dohFilterId = item.flood.id;
+          registerFloodSymbol("segment:" + String(item.flood.id), marker);
           marker.getElement()?.setAttribute("aria-label", markerAriaLabel);
           fitFloodPinLabel(map, marker);
           floodMarkerRefs.current.push({
@@ -754,7 +767,6 @@ export function useLongdoRouteLayers({
             activationRef.current?.({ type: "FLOOD", id: item.flood.id });
             marker.openPopup();
           });
-        });
       });
     }
 
@@ -763,8 +775,10 @@ export function useLongdoRouteLayers({
       group.clearLayers();
       floodLinesRef.current = {};
       floodMarkerRefs.current = [];
+      incidentFloodSymbols.current = [];
+      scheduleIncidentLayout();
     };
-  }, [mapReady, drawnFloodRoutes, systemData.detourRoutes, effectiveShowFloodLayer, floodDisplayMode, mapStyles, publicMode]);
+  }, [mapReady, drawnFloodRoutes, systemData.detourRoutes, effectiveShowFloodLayer, floodDisplayMode, mapStyles, publicMode, scheduleIncidentLayout]);
 
   function fitFloodPinLabel(map: any, marker: any) {
     const pin = marker.getElement();
@@ -793,8 +807,9 @@ export function useLongdoRouteLayers({
       marker.getElement()?.setAttribute("aria-label", ariaLabel);
       fitFloodPinLabel(map, marker);
     });
+    scheduleIncidentLayout();
     const dockLabels = () => floodMarkerRefs.current.forEach(({ marker }) => fitFloodPinLabel(map, marker));
     map.on("moveend resize", dockLabels);
     return () => { map.off("moveend resize", dockLabels); };
-  }, [mapReady, floodDisplayMode, currentZoom, leafletRef, leafletMapRef]);
+  }, [mapReady, floodDisplayMode, currentZoom, leafletRef, leafletMapRef, scheduleIncidentLayout]);
 }
