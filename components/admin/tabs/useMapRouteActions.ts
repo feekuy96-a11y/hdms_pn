@@ -2,10 +2,10 @@
 
 import React from "react";
 import { SystemDataPayload } from "@/db/default-data";
-import { computeSlicedHighwayPolylines } from "@/components/admin/tabs/map-management-helpers";
+import { resolveFloodRecordedKmGeometry } from "./flood-recorded-km-geometry";
 import { RoadSideType } from "@/lib/constants";
 import { FloodDirectionCode } from "@/lib/flood-event-schema";
-import { getDetailedPattaniAddress } from "@/lib/gis-utils";
+
 
 export interface UseMapRouteActionsParams {
   highwayLayers: SystemDataPayload["highwayLayers"];
@@ -18,9 +18,8 @@ export interface UseMapRouteActionsParams {
   kmEnd: string;
   roadSide: RoadSideType;
   directionCode: FloodDirectionCode;
-  villageOrLandmark: string;
-  setVillageOrLandmark: (val: string) => void;
-  setIsFetchingAddress: (val: boolean) => void;
+  carriagewayResolved: boolean;
+  clearAreaSelections: () => void;
   startLat: number | string;
   setStartLat: (lat: number | string) => void;
   startLon: number | string;
@@ -85,9 +84,8 @@ export function useMapRouteActions({
   kmEnd,
   roadSide,
   directionCode,
-  villageOrLandmark,
-  setVillageOrLandmark,
-  setIsFetchingAddress,
+  carriagewayResolved,
+  clearAreaSelections,
   startLat,
   setStartLat,
   startLon,
@@ -274,84 +272,68 @@ export function useMapRouteActions({
     onToast("คืนค่าแนวเส้นเดิมเรียบร้อยแล้ว");
   };
 
-  // ดึงชื่อหมู่บ้าน/ตำบลจากพิกัดจุดเริ่มต้น
-  const handleFetchLocationFromCoords = async () => {
-    const lon = startLon || (draftCoordinates.length > 0 ? draftCoordinates[0][0] : undefined);
-    const lat = startLat || (draftCoordinates.length > 0 ? draftCoordinates[0][1] : undefined);
-    if (lon === undefined || lat === undefined || (Number(lon) === 0 && Number(lat) === 0)) {
-      onToast("กรุณาระบุพิกัดหรือคำนวณแนวเส้นก่อนดึงตำแหน่ง");
-      return;
+  const kmSelection = JSON.stringify([routeMode, routeNo, sectionName, kmStart, kmEnd, roadSide, directionCode, isSelectedHighwayDivided, carriagewayResolved]);
+  const lastRecordedDraft = React.useRef<{
+    selection: string; layers: typeof highwayLayers; forward: typeof draftCoordinates; reverse: typeof draftReverseCoordinates;
+  } | null>(null);
+  React.useEffect(() => {
+    const last = lastRecordedDraft.current;
+    if (!last || (last.selection === kmSelection && last.layers === highwayLayers)) return;
+    lastRecordedDraft.current = null;
+    if (routeMode !== "FLOOD") return;
+    const unchanged = (value: number | string, known: number | undefined) => value !== "" && Number(value) === known;
+    const stillRecorded = draftCoordinates === last.forward;
+    const stillRecordedReverse = last.reverse.length > 0 && draftReverseCoordinates === last.reverse;
+    if (!stillRecorded && !stillRecordedReverse) return;
+    routingRequestRef.current += 1;
+    if (stillRecorded) {
+      setDraftCoordinates([]);
+      originalRouteCoordinatesRef.current = [];
+      if (unchanged(startLon, last.forward[0]?.[0]) && unchanged(startLat, last.forward[0]?.[1])) { setStartLon(""); setStartLat(""); }
+      if (unchanged(endLon, last.forward.at(-1)?.[0]) && unchanged(endLat, last.forward.at(-1)?.[1])) { setEndLon(""); setEndLat(""); }
     }
-    try {
-      setIsFetchingAddress(true);
-      const addr = await getDetailedPattaniAddress(Number(lon), Number(lat));
-      const cleanTag = addr.tag ? addr.tag.replace(/^\(|\)$/g, "").trim() : "";
-      const displayLoc =
-        [cleanTag, addr.road].filter(Boolean).join(" ") ||
-        (addr.tambon ? `ต.${addr.tambon} อ.${addr.amphoe}` : "");
-      if (displayLoc.trim()) {
-        setVillageOrLandmark(displayLoc.trim());
-        onToast(`ดึงตำแหน่งสำเร็จ: ${displayLoc.trim()}`);
-      } else {
-        onToast("ไม่พบชื่อหมู่บ้านจากพิกัดดังกล่าว");
-      }
-    } catch {
-      onToast("ไม่สามารถดึงข้อมูลตำแหน่งจากพิกัดได้");
-    } finally {
-      setIsFetchingAddress(false);
+    if (stillRecordedReverse) {
+      setDraftReverseCoordinates?.([]);
+      originalReverseRouteCoordinatesRef.current = [];
+      if (unchanged(revStartLon, last.reverse[0]?.[0]) && unchanged(revStartLat, last.reverse[0]?.[1])) { setRevStartLon(""); setRevStartLat(""); }
+      if (unchanged(revEndLon, last.reverse.at(-1)?.[0]) && unchanged(revEndLat, last.reverse.at(-1)?.[1])) { setRevEndLon(""); setRevEndLat(""); }
     }
-  };
+    clearAreaSelections();
+    setSnappingStatusText("ข้อมูลช่วงหรือฝั่งเปลี่ยนแล้ว กรุณาหาแนวเส้นอีกครั้ง");
+  }, [routeMode, kmSelection, highwayLayers, draftCoordinates, draftReverseCoordinates, routingRequestRef, originalRouteCoordinatesRef,
+    originalReverseRouteCoordinatesRef, startLon, startLat, endLon, endLat, revStartLon, revStartLat, revEndLon, revEndLat,
+    setDraftCoordinates, setDraftReverseCoordinates, setStartLon, setStartLat, setEndLon, setEndLat, setRevStartLon, setRevStartLat,
+    setRevEndLon, setRevEndLat, setSnappingStatusText, clearAreaSelections]);
 
-  // Slice Polyline from Phase 1 GIS Highway Layers by KM Range & Direction
+  // The form must name the recorded section and both chainage boundaries.
+  // Do not substitute another carriageway, interpolate an out-of-range request,
+  // or trigger a third-party location lookup from a geometry action.
   const handleSlicePolylineFromKm = () => {
-    if (!routeNo || !kmStart || !kmEnd) {
-      onToast("กรุณาระบุหมายเลขทางหลวง, กม.เริ่มต้น และ กม.สิ้นสุด ก่อนคำนวณแนวเส้น");
+    if (routeMode !== "FLOOD") return;
+    const resolved = resolveFloodRecordedKmGeometry({
+      highwayLayers, routeNo, sectionName, kmStart, kmEnd, roadSide, directionCode,
+      divided: isSelectedHighwayDivided, carriagewayResolved,
+    });
+    if (!resolved) {
+      onToast("ไม่พบแนวเส้นที่ตรงกับสายทาง ตอนควบคุม ฝั่ง และช่วง กม. ที่ระบุ ตรวจข้อมูลหรือเลือกจุดเอง");
       return;
     }
-
-    const { slicedForward, slicedReverse } = computeSlicedHighwayPolylines({
-      highwayLayers,
-      routeNo,
-      sectionName,
-      kmStart,
-      kmEnd,
-      roadSide,
-      isSelectedHighwayDivided,
-      directionCode,
-    });
-
-    if (slicedForward.length >= 2) {
-      setDraftCoordinates(slicedForward);
-      originalRouteCoordinatesRef.current = slicedForward.map((p) => [...p] as [number, number]);
-      setDraftReverseCoordinates?.(slicedReverse);
-      originalReverseRouteCoordinatesRef.current = slicedReverse.map((p) => [...p] as [number, number]);
-      const [firstLon, firstLat] = slicedForward[0];
-      const [lastLon, lastLat] = slicedForward[slicedForward.length - 1];
-      setStartLat(firstLat);
-      setStartLon(firstLon);
-      setEndLat(lastLat);
-      setEndLon(lastLon);
-      if (!villageOrLandmark.trim()) {
-        getDetailedPattaniAddress(firstLon, firstLat)
-          .then((addr) => {
-            if (addr && addr.tag) {
-              const cleanTag = addr.tag.replace(/^\(|\)$/g, "").trim();
-              const displayLoc =
-                [cleanTag, addr.road].filter(Boolean).join(" ") ||
-                (addr.tambon ? `ต.${addr.tambon} อ.${addr.amphoe}` : "");
-              if (displayLoc.trim()) setVillageOrLandmark(displayLoc.trim());
-            }
-          })
-          .catch(() => {});
-      }
-      onToast(
-        slicedReverse.length >= 2
-          ? `คำนวณแนวเส้น ทล.${routeNo} ช่วง กม.${kmStart} - ${kmEnd} (แยกขาไป A→B และขากลับ B→A) สำเร็จ`
-          : `คำนวณแนวเส้น ทล.${routeNo} ช่วง กม.${kmStart} - ${kmEnd} (${directionCode === "B_TO_A" ? "ย้อน กม." : "ตาม กม."}) สำเร็จ`
-      );
-    } else {
-      onToast(`ไม่พบข้อมูลแนวเส้น GIS ของ ทล.${routeNo} ในระบบ กรุณาคลิกเลือกจุดบนแผนที่หรือคำนวณเส้นเกาะถนน`);
-    }
+    const { forward, reverse } = resolved;
+    lastRecordedDraft.current = { selection: kmSelection, layers: highwayLayers, forward, reverse };
+    routingRequestRef.current += 1;
+    clearAreaSelections();
+    setDraftWaypoints([]);
+    setDraftReverseWaypoints?.([]);
+    setDraftCoordinates(forward);
+    setDraftReverseCoordinates?.(reverse);
+    originalRouteCoordinatesRef.current = forward.map(([lon, lat]) => [lon, lat]);
+    originalReverseRouteCoordinatesRef.current = reverse.map(([lon, lat]) => [lon, lat]);
+    setStartLon(forward[0][0]); setStartLat(forward[0][1]);
+    setEndLon(forward.at(-1)![0]); setEndLat(forward.at(-1)![1]);
+    setRevStartLon(reverse[0]?.[0] ?? ""); setRevStartLat(reverse[0]?.[1] ?? "");
+    setRevEndLon(reverse.at(-1)?.[0] ?? ""); setRevEndLat(reverse.at(-1)?.[1] ?? "");
+    setSnappingStatusText("ได้แนวเส้นประมาณจากข้อมูลช่วง กม. ที่บันทึกไว้ โปรดตรวจจุดก่อนบันทึก");
+    onToast("เติมพิกัดเริ่มต้นและสิ้นสุดจากแนวเส้นทางหลวงแล้ว");
   };
 
   return {
@@ -360,7 +342,6 @@ export function useMapRouteActions({
     handleUndoWaypoint,
     handleRemoveWaypoint,
     handleRestoreOriginalRoute,
-    handleFetchLocationFromCoords,
     handleSlicePolylineFromKm,
   };
 }

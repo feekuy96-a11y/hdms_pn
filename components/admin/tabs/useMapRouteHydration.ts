@@ -23,6 +23,7 @@ import {
 import {
   parseFloodDirectionMeta,
   resolveEffectiveRoadSide,
+  resolveFloodWaterReading,
   type AffectedRoadPart,
   type FloodDirectionCode,
   type FloodPhotoItem,
@@ -54,7 +55,6 @@ export interface UseMapRouteHydrationParams {
   setAffectedLanes: (v: string) => void;
   setAffectedShoulder: (v: AffectedShoulderType) => void;
   setReporterName: (v: string) => void;
-  setWaterLevelKnown: (v: boolean) => void;
   setUseCarriagewaySnapping: (v: boolean) => void;
   setSaveAsDraft: (v: boolean) => void;
   setStartLat: (v: string | number) => void;
@@ -76,7 +76,6 @@ export interface UseMapRouteHydrationParams {
   setClosedRoadConflicts: (v: string[]) => void;
   setReverseRouteWaterLevel: (v: string | number) => void;
   setReverseRouteStatus: (v: TrafficStatus) => void;
-  setReverseWaterLevelKnown: (v: boolean) => void;
   setReverseAffectedParts: (v: AffectedRoadPart[]) => void;
   setSelectedParentEventId: (v: string) => void;
   setEventCode: (v: string) => void;
@@ -133,7 +132,6 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
     setAffectedLanes,
     setAffectedShoulder,
     setReporterName,
-    setWaterLevelKnown,
     setUseCarriagewaySnapping,
     setSaveAsDraft,
     setStartLat,
@@ -155,7 +153,6 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
     setClosedRoadConflicts,
     setReverseRouteWaterLevel,
     setReverseRouteStatus,
-    setReverseWaterLevelKnown,
     setReverseAffectedParts,
     setSelectedParentEventId,
     setEventCode,
@@ -222,7 +219,8 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
       );
       setSelectedHighwayName(matchedOpt?.name || "");
       sectionNameManuallyEdited.current = true;
-      setRouteWaterLevel(flood.water_level_cm);
+      const reading = resolveFloodWaterReading(flood.direction_meta, flood.water_level_cm);
+      setRouteWaterLevel(reading.known ? flood.water_level_cm : "");
       setRouteStatus(flood.traffic_status);
       const meta = parseFloodDirectionMeta(flood.direction_meta, flood);
       editOriginalFloodDirRef.current = meta.directionCode;
@@ -231,7 +229,6 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
       setAffectedLanes(flood.affected_lanes || AFFECTED_LANES_OPTIONS[0]);
       setAffectedShoulder((flood.affected_shoulder as AffectedShoulderType) || "NONE");
       setReporterName(flood.reporter_name || "");
-      setWaterLevelKnown(flood.direction_meta?.water_level_known !== false);
       setUseCarriagewaySnapping(flood.direction_meta?.carriageway_type === "DUAL_CARRIAGEWAY");
       setSaveAsDraft(!flood.is_active);
       setStartLat(flood.lat_start);
@@ -291,15 +288,14 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
 
           }
         }
-        setReverseRouteWaterLevel(existingRevSibling ? existingRevSibling.water_level_cm : flood.water_level_cm);
+        const reverseReading = existingRevSibling && resolveFloodWaterReading(existingRevSibling.direction_meta, existingRevSibling.water_level_cm);
+        setReverseRouteWaterLevel(reverseReading?.known ? existingRevSibling.water_level_cm : "");
         setReverseRouteStatus(existingRevSibling ? existingRevSibling.traffic_status : flood.traffic_status);
-        setReverseWaterLevelKnown(existingRevSibling ? existingRevSibling.direction_meta?.water_level_known !== false : flood.direction_meta?.water_level_known !== false);
         const siblingMeta = existingRevSibling ? parseFloodDirectionMeta(existingRevSibling.direction_meta, existingRevSibling) : meta;
         setReverseAffectedParts(siblingMeta.affectedParts.length ? decodeFloodImpactParts(siblingMeta) : ["ALL_LANES"]);
       } else {
         setReverseRouteWaterLevel("");
         setReverseRouteStatus("WARNING");
-        setReverseWaterLevelKnown(true);
         setReverseAffectedParts(["ALL_LANES"]);
       }
       setSavedEditReference(savedLines.length ? { type, id, lines: savedLines } : null);
