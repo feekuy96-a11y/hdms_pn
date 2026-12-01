@@ -1,0 +1,196 @@
+import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { DividedDraftMapContext, localDraftPickMode, type DraftPick, type DraftVertex } from "./divided-detour-local-map";
+
+type Num = number | string;
+type XY = [number, number];
+type Mode = "TWO_WAY" | "FORWARD_ONLY" | "REVERSE_ONLY";
+type Side = "forward" | "reverse";
+type Point = "" | string;
+type Draft = { start: Point; end: Point; path: string };
+type Active = { side: Side; value: Draft };
+type MapState = {
+  detourDirectionMode: Mode;
+  startLat: Num; startLon: Num; endLat: Num; endLon: Num;
+  revStartLat: Num; revStartLon: Num; revEndLat: Num; revEndLon: Num;
+  draftCoordinates: XY[]; draftReverseCoordinates: XY[];
+};
+const captions = { forward: ["A → B", "ต้นทาง A", "ปลายทาง B"], reverse: ["B → A", "ต้นทาง B", "ปลายทาง A"] };
+const coordinates = (text: string): XY | null => {
+  const m = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1]), lon = Number(m[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? [lon, lat] : null;
+};
+const anchor = (lat: Num, lon: Num) => coordinates(`${lat}, ${lon}`) ? `${lat}, ${lon}` : "";
+const asLines = (line: XY[]) => line.slice(0, 300).map(([lon,lat]) => anchor(lat,lon)).filter(Boolean).join("\n");
+const readLine = (text: string) => text.split("\n").map(x => x.trim()).filter(Boolean).map(coordinates);
+export const previewEnabled = (flag: string | undefined, mode: string, form: string, id: string) =>
+  flag === "1" && mode === "DETOUR" && form === "DIVIDED" && !id;
+export const availableSides = (mode: Mode): Side[] =>
+  mode === "TWO_WAY" ? ["forward", "reverse"] : mode === "REVERSE_ONLY" ? ["reverse"] : ["forward"];
+
+export function getMapDraft(map: MapState, side: Side): Draft {
+  const a = anchor(map.startLat, map.startLon), b = anchor(map.endLat, map.endLon);
+  if (side === "forward") return { start: a, end: b, path: asLines(map.draftCoordinates) };
+  if (map.detourDirectionMode === "REVERSE_ONLY") return { start: b, end: a, path: asLines(map.draftCoordinates) };
+  return {
+    start: anchor(map.revStartLat, map.revStartLon),
+    end: anchor(map.revEndLat, map.revEndLon),
+    path: asLines(map.draftReverseCoordinates),
+  };
+}
+
+export function draftIsValid(data: Draft) {
+  const line = readLine(data.path);
+  return (!data.start || !!coordinates(data.start)) && (!data.end || !!coordinates(data.end))
+    && (line.length === 0 || (line.length >= 2 && line.length <= 300 && line.every(Boolean)));
+}
+
+const validLine = (value: Draft): XY[] => {
+  const parsed = readLine(value.path);
+  if (parsed.length) return parsed.length >= 2 && parsed.length <= 300 && parsed.every(Boolean) ? parsed as XY[] : [];
+  const start = coordinates(value.start), end = coordinates(value.end);
+  return start && end ? [start, end] : [];
+};
+const lineText = (line: XY[]) => line.map(p => anchor(p[1], p[0])).join("\n");
+
+export function updateLocalDraftVertex(value: Draft, event: DraftVertex): Draft {
+  const path = validLine(value);
+  const i = event.index;
+  if (!Number.isInteger(i) || path.length < 2 ||
+     (event.kind === "insert" ? i <= 0 || i >= path.length : i < 0 || i >= path.length)) return value;
+  const next = [...path];
+  if (event.kind === "delete") {
+    if (i === 0 || i === path.length - 1) return value;
+    next.splice(i, 1);
+  } else {
+    if (!anchor(event.coord[1], event.coord[0])) return value;
+    if (event.kind === "insert") {
+      if (path.length >= 300) return value;
+      next.splice(i, 0, event.coord);
+    } else {
+      next[i] = event.coord;
+      if (i === 0) value = { ...value, start: anchor(event.coord[1], event.coord[0]) };
+      if (i === path.length - 1) value = { ...value, end: anchor(event.coord[1], event.coord[0]) };
+    }
+  }
+  return { ...value, path: lineText(next) };
+}
+
+export function updateLocalDraftPin(value: Draft, key: "start" | "end", lat: number, lon: number): Draft {
+  const picked = anchor(lat, lon);
+  if (!picked) return value;
+  const path = validLine(value);
+  if (path.length >= 2) path[key === "start" ? 0 : path.length - 1] = [lon, lat];
+  return { ...value, [key]: picked, ...(path.length >= 2 ? { path: lineText(path) } : {}) };
+}
+
+const inputStyle = "w-full min-h-11 min-w-0 rounded-md border border-surface bg-surface-card px-2 py-1.5 text-sm text-slate-100";
+const buttonStyle = "min-h-11 rounded-md border border-surface px-2.5 py-1.5 text-left text-sm font-bold text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
+
+export function DividedDetourLocalEditor({ map }: { map: MapState }) {
+  const editorId = useId();
+  const [active, setActive] = useState<Active | null>(null);
+  const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>({});
+  const [deletingVertices, setDeletingVertices] = useState(false);
+  const bridge = useContext(DividedDraftMapContext);
+  const setOverlay = bridge?.setOverlay, setMode = bridge?.setMode;
+  const mapMode = bridge?.mode, picked = bridge?.picked;
+  const pending = useRef<{ endpoint: "start" | "end"; before?: DraftPick | null } | null>(null);
+  const beginPick = (endpoint: "start" | "end") => {
+    pending.current = { endpoint, before: picked };
+    setMode?.(localDraftPickMode);
+  };
+  const close = () => {
+    if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
+    pending.current = null;
+    setDeletingVertices(false);
+    setActive(null);
+  };
+  const onVertex = useCallback((event: DraftVertex) =>
+    setActive(current => current ? { ...current, value: updateLocalDraftVertex(current.value, event) } : current), []);
+
+  useEffect(() => {
+    const request = pending.current;
+    if (!request) return;
+    if (picked && picked !== request.before && picked.mode === localDraftPickMode) {
+      pending.current = null;
+      startTransition(() => setActive(current => current ? { ...current,
+        value: updateLocalDraftPin(current.value, request.endpoint, picked.lat, picked.lon) } : current));
+    } else if (mapMode !== localDraftPickMode) pending.current = null;
+  }, [picked, mapMode]);
+
+  useEffect(() => {
+    if (!active || !setOverlay) return;
+    const marks = (["start", "end"] as const).flatMap((end, index) => {
+      const point = coordinates(active.value[end]);
+      return point ? [{ lat: point[1], lon: point[0], label: active.side === "forward" ? (index === 0 ? "A" : "B") : (index === 0 ? "B" : "A"), mode: localDraftPickMode }] : [];
+    });
+    setOverlay({
+      channel: active.side === "reverse" && map.detourDirectionMode === "TWO_WAY" ? "reverse" : "primary",
+      line: validLine(active.value), markers: marks, vertex: onVertex, clickDeletes: deletingVertices,
+    });
+    return () => setOverlay(null);
+  }, [active, deletingVertices, map.detourDirectionMode, onVertex, setOverlay]);
+
+  useEffect(() => () => {
+    if (pending.current) { pending.current = null; setMode?.(null); }
+  }, [setMode]);
+  const open = (side: Side) => setActive({ side, value: saved[side] ?? getMapDraft(map, side) });
+  const write = (key: keyof Draft, value: string) =>
+    setActive(current => current ? { ...current, value: { ...current.value, [key]: value } } : current);
+  const desc = active ? captions[active.side] : null;
+  return (
+    <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
+      <h3 className="text-sm font-bold text-slate-100">แก้ร่างทางเลี่ยงแยกฝั่ง</h3>
+      <p className="text-xs text-slate-300">พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้</p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {availableSides(map.detourDirectionMode).map(side => (
+          <div key={side} className="min-w-0 rounded-lg border border-surface p-2">
+            <button type="button" className={buttonStyle} disabled={active !== null}
+              aria-controls={active?.side === side ? editorId : undefined} aria-expanded={active?.side === side}
+              onClick={() => open(side)}>
+              แก้ร่าง {captions[side][0]}
+            </button>
+            {saved[side] && <p className="mt-1 text-xs text-slate-300">เก็บร่างในหน้านี้แล้ว</p>}
+          </div>
+        ))}
+      </div>
+      {active && desc && (
+        <section id={editorId} aria-label={`แผงแก้ร่างทิศ ${desc[0]}`} onKeyDown={e => {
+          if (e.key === "Escape") { e.preventDefault(); close(); }
+        }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
+          <h4 className="text-sm font-bold text-slate-100">แก้ร่าง {desc[0]}</h4>
+          <label className="block text-sm text-slate-200">{desc[1]} (ละติจูด, ลองจิจูด)
+            <input className={inputStyle} value={active.value.start} onChange={e => write("start", e.currentTarget.value)} />
+          </label>
+          {bridge && <button type="button" className={buttonStyle} onClick={() => beginPick("start")}>เลือก {desc[1]} บนแผนที่</button>}
+          <label className="block text-sm text-slate-200">{desc[2]} (ละติจูด, ลองจิจูด)
+            <input className={inputStyle} value={active.value.end} onChange={e => write("end", e.currentTarget.value)} />
+          </label>
+          {bridge && <>
+            <button type="button" className={buttonStyle} onClick={() => beginPick("end")}>เลือก {desc[2]} บนแผนที่</button>
+            <p className="text-xs text-slate-300">ลากหรือเพิ่มจุดดัดบนเส้นพรีวิวด้วยเครื่องมือแผนที่เดิม จุดที่แก้จะอยู่เฉพาะทิศนี้</p>
+            <button type="button" className={buttonStyle} aria-pressed={deletingVertices} disabled={validLine(active.value).length < 3}
+              onClick={() => setDeletingVertices(!deletingVertices)}>แตะจุดกลางเพื่อลบ</button>
+          </>}
+          <button type="button" className={buttonStyle} onClick={() => setActive({ side: active.side, value: getMapDraft(map, active.side) })}>
+            คัดลอกหมุดและแนวเส้นทิศนี้จากเครื่องมือแผนที่
+          </button>
+          <label className="block text-sm text-slate-200">แนวเส้นร่าง (ละติจูด, ลองจิจูด แยกบรรทัด)
+            <textarea className={inputStyle} rows={4} maxLength={14000} value={active.value.path}
+              onChange={e => write("path", e.currentTarget.value)} />
+          </label>
+          {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={buttonStyle} disabled={!draftIsValid(active.value)} onClick={() => {
+              setSaved(previous => ({ ...previous, [active.side]: active.value }));
+              close();
+            }}>เก็บร่างทิศนี้ในหน้านี้</button>
+            <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}

@@ -6,6 +6,7 @@ import { ClipboardList, FileText, FileUp, MapPinned, Navigation, Save } from "lu
 import { ActionButton } from "@/components/admin/ui";
 import { HighwayIdentificationSection } from "@/components/admin/tabs/HighwayIdentificationSection";
 import { RouteGeometryEditorSection } from "@/components/admin/tabs/RouteGeometryEditorSection";
+import { DividedDetourLocalEditor, previewEnabled } from "./DividedDetourLocalEditor";
 import { DetourAdviceSection } from "@/components/admin/tabs/DetourAdviceSection";
 import { AdminOfflineFormNotice } from "./AdminOfflineFormNotice";
 import { FloodSaveError, type FloodSaveValidation } from "./flood-save-validation";
@@ -270,6 +271,8 @@ export function MapFormSections({
   onSaveAsDraftChange,
   onClearForm,
 }: MapFormSectionsProps) {
+  const dividedLocalPreview = previewEnabled(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT, routeMode,
+    geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
   const sectionId = React.useId();
   const [footerHeight, setFooterHeight] = React.useState(96);
   const sections = [
@@ -330,6 +333,7 @@ export function MapFormSections({
               <FloodSaveError validation={floodValidation} target="flood-geometry-validation-target" />
             </div>
           )}
+          {dividedLocalPreview && <DividedDetourLocalEditor key={geometryProps.detourDirectionMode} map={geometryProps} />}
           <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps} />
           <RouteImportControl onImportFile={onImportFile} />
         </div>
@@ -342,9 +346,10 @@ export function MapFormSections({
 
       <section id={getId("publish")} tabIndex={-1} aria-label={sections[3].label}
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
-        <DraftPublicationChoice saveAsDraft={submitBarProps.saveAsDraft} onSaveAsDraftChange={onSaveAsDraftChange} />
+        {dividedLocalPreview ? <p role="status" className="rounded-lg border border-amber-400/70 p-3 text-sm text-slate-100">โหมดร่างแยกฝั่งนี้ไม่มีปุ่มบันทึกขึ้นระบบ</p>
+          : <DraftPublicationChoice saveAsDraft={submitBarProps.saveAsDraft} onSaveAsDraftChange={onSaveAsDraftChange} />}
       </section>
-      <MapSubmitActionBar routeMode={routeMode} onClearForm={onClearForm} onFooterHeight={setFooterHeight} {...submitBarProps} />
+      {!dividedLocalPreview && <MapSubmitActionBar routeMode={routeMode} onClearForm={onClearForm} onFooterHeight={setFooterHeight} {...submitBarProps} />}
     </div>
   );
 }
