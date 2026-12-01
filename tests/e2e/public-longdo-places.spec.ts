@@ -117,3 +117,27 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   await layers.getByRole("button",{name:"Longdo",exact:true}).click();
   await expect(trigger).toBeVisible();
 });
+
+
+test("a delayed Longdo keyword result can still arrive with one request",async ({page})=>{
+  test.skip(!enabled,"Build with a fixture key");
+  test.setTimeout(45_000);
+  let calls=0;
+  await page.route("https://search.longdo.com/mapsearch/json/search?**",async route=>{
+    calls++;
+    await new Promise(resolve=>setTimeout(resolve,13_000));
+    await route.fulfill({headers:{"access-control-allow-origin":"*"},json:{data:[{
+      id:"slow",name:"โรงพยาบาลปัตตานี ตอบช้า",lon:101.249,lat:6.869,
+    }]}});
+  });
+  await page.goto(root);
+  await page.getByRole("button",{name:"ค้นหาสถานที่ Longdo",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:popupName});
+  await dialog.getByRole("searchbox",{name:"ชื่อสถานที่"}).fill("โรงพยาบาลปัตตานี");
+  const submit=dialog.getByRole("button",{name:"ค้นหา",exact:true});
+  await submit.click();
+  await expect(submit).toBeDisabled();
+  await expect(dialog.getByRole("status")).toContainText("กำลังรอผลจากคำค้นเดิม",{timeout:11_000});
+  await expect(dialog.getByRole("button",{name:/โรงพยาบาลปัตตานี ตอบช้า/})).toBeVisible({timeout:10_000});
+  expect(calls).toBe(1);
+});
