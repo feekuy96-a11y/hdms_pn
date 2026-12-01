@@ -691,6 +691,7 @@ export function MapManagementTab({
           setFreeEditTarget, routeEditId, handleSlicePolylineFromKm,
           detourRefId, setDetourRefId, floodRoutes: systemData.floodRoutes,
           detourName, setDetourName, detourDirectionMode, setDetourDirectionMode,
+          detourCarriageway: carriagewayChoice, onDetourCarriagewayChange: changeCarriagewayChoice,
           isGeocoding, startLon, startLat, endLon, endLat, handleAutoGeocode,
         }}
         geometryProps={{

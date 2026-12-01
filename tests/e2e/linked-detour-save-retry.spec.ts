@@ -60,7 +60,7 @@ for (const firstReply of ["pending", "disconnected"] as const) {
     const calculate = page.getByRole("button", { name: "คำนวณตามถนน", exact: true });
     await expect(calculate).toHaveCount(1);
     const afterAandB = await calculate.evaluate((button) => {
-      const labels = ["พิกัดจุด A", "พิกัดจุด B", "โครงสร้างถนนสำหรับสองทิศทาง"];
+      const labels = ["พิกัดจุด A", "พิกัดจุด B", "รูปแบบเส้นทางเลี่ยง"];
       const inputs = labels.slice(0, 2).map((label) => document.querySelector(`[aria-label="${label}"]`));
       const road = [...document.querySelectorAll("label")].find((el) => el.textContent?.startsWith(labels[2]));
       const advanced = [...document.querySelectorAll("button")].find((el) => el.textContent?.trim() === "ดัดเส้นอิสระ");
@@ -77,7 +77,7 @@ for (const firstReply of ["pending", "disconnected"] as const) {
       await field.fill(value);
       await field.blur();
     }
-    const carriageway = selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true });
+    const carriageway = selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true });
     await expect(carriageway).toHaveValue("");
     await expect(calculate).toBeDisabled();
     await expect(calculate).toHaveAccessibleDescription("เลือกรูปแบบถนน");

@@ -81,6 +81,13 @@ export function formatDetourDistanceKm(meters: number): string {
   return (meters / 1000).toLocaleString("th-TH", { maximumFractionDigits: 1 });
 }
 
+/** Numbered advice uses the actual length of the travelled segment. */
+export function formatDetourAdviceStepDistance(meters: number): string {
+  if (!Number.isFinite(meters) || meters <= 0) return "";
+  const km = meters >= 1000;
+  return `${(km ? meters / 1000 : meters).toFixed(2)} ${km ? "กม." : "ม."}`;
+}
+
 export interface DetourTimelineStep {
   stepNumber: number;
   iconType:
@@ -150,7 +157,7 @@ const STEP_PREFIXES: ReadonlyArray<{ prefix: RegExp; iconType: DetourTimelineSte
   { prefix: /^(?:เข้าสู่วงเวียน|เมื่อถึงวงเวียน|ผ่านวงเวียน|ออกจากวงเวียน)/, iconType: "roundabout" },
   { prefix: /^(?:เบี่ยงซ้าย|ชิดซ้าย|ใช้ทางออก(?:ทาง)?ซ้าย|แยกซ้าย)/, iconType: "slight_left" },
   { prefix: /^(?:เบี่ยงขวา|ชิดขวา|ใช้ทางออก(?:ทาง)?ขวา|แยกขวา)/, iconType: "slight_right" },
-  { prefix: /^(?:ตรงไป(?:ต่อเนื่อง)?|เดินทางต่อไป|ขับตรง(?:ไป)?|มุ่งหน้า)/, iconType: "straight" },
+  { prefix: /^(?:ตรงไป(?:ต่อเนื่อง)?|เดินทางต่อไป|ขับไปตาม|ขับตรง(?:ไป)?|มุ่งหน้า)/, iconType: "straight" },
 ];
 
 export function presentSavedDetourStep(raw: string, stepNumber: number): DetourTimelineStep {

@@ -266,7 +266,7 @@ test("detour routing can force a straight heading through a selected intersectio
   await page.goto(`${base}/admin/`);
   await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
-  await selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("SHARED");
+  await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("SHARED");
   await page.getByLabel("พิกัดจุด A").fill("6.8340, 101.1860");
   await page.getByLabel("พิกัดจุด A").blur();
   await page.getByLabel("พิกัดจุด B").fill("6.8390, 101.1920");
@@ -825,7 +825,7 @@ test("two-way detour supports separate B->A pins and freeform endpoint/vertex cu
   await page.getByLabel("พิกัดจุด B").fill("6.8700, 101.3000");
   await page.getByLabel("พิกัดจุด B").blur();
 
-  await selectValue(page, { name: "โครงสร้างถนนสำหรับสองทิศทาง", exact: true }).selectOption("DIVIDED");
+  await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("DIVIDED");
   const revGroup = page.getByRole("group", { name: "หมุดเส้นทางขากลับ (B → A)" });
   await expect(revGroup).toBeVisible();
   await revGroup.getByLabel("พิกัดจุดเริ่มต้นขากลับ (B → A)").fill("6.8800, 101.3100");

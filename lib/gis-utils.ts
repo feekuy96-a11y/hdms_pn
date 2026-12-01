@@ -1,8 +1,8 @@
 import { computeGoogleDetourRouteAction, type GoogleRouteStep } from "@/app/actions/doh-actions";
-import { formatGeneratedDetourStep, stepRepeatsRouteTotal } from "./detour-presentation";
+import { formatDetourAdviceStepDistance, formatGeneratedDetourStep } from "./detour-presentation";
 import { UTM_47N_PARAMS } from "./constants";
 import { parseKmPostMeters } from "./highway-schema";
-import { cleanThaiAdminPrefix, findPattaniDistrictName, isPointInPolygon, resolveArea, localArea, resolveDetourPinArea, traceDetourRouteAreas } from "./area-lookup";
+import { cleanThaiAdminPrefix, findPattaniDistrictName, isPointInPolygon, resolveArea, localArea, resolveDetourPinArea } from "./area-lookup";
 import { fetchOsrmWithFailover, getOsrmFailureHint } from "./osrm-client";
 import { haversineDistanceKm, calculatePolylineLengthKm, calculateGeoBearing } from "./gis/geo-math";
 import { extractFeaturesFromGeoJson, extractLinesFromGeoJson } from "./gis/gis-file-parser";
@@ -597,18 +597,19 @@ export function isAdviceOnDrawnRoute(drawn: AdviceCoord[], routed: AdviceCoord[]
 function pushNumberedDetourSteps(
   lines: string[], steps: Array<{ instruction: string; meters: number }>, totalMeters: number
 ): number {
+  const travel = steps.length === 0 && Number.isFinite(totalMeters) && totalMeters > 0
+    ? [{ instruction: "ขับไปตามทางเลี่ยง", meters: totalMeters }]
+    : steps;
   let number = 2; // The separately verified departure marker is always step 1.
-  for (const { instruction, meters } of steps) {
-    const dist = meters >= 1000 ? `${(meters / 1000).toFixed(1)} กม.` : `${Math.round(meters)} ม.`;
-    const showDistance = Number.isFinite(meters) && meters >= 1 &&
-      !(steps.length === 1 && stepRepeatsRouteTotal(meters, totalMeters));
-    lines.push(`${number++}. ${instruction}${showDistance ? ` (ระยะทาง ${dist})` : ""}`);
+  for (const { instruction, meters } of travel) {
+    const distance = formatDetourAdviceStepDistance(meters);
+    lines.push(`${number++}. ${instruction}${distance ? ` (ระยะทาง ${distance})` : ""}`);
   }
   return number;
 }
 
 function pushDetourAdviceMetrics(lines: string[], meters: number, seconds: number) {
-  if (Number.isFinite(meters) && meters > 0) lines.push(`- รวมระยะทางเลี่ยง: ${(meters / 1000).toFixed(1)} กม.`);
+  if (Number.isFinite(meters) && meters > 0) lines.push(`- รวมระยะทางเลี่ยง: ${(meters / 1000).toFixed(2)} กม.`);
   if (Number.isFinite(seconds) && seconds > 0) lines.push(`- ใช้เวลาเดินทางประมาณ ${Math.max(1, Math.round(seconds / 60))} นาที`);
 }
 
@@ -627,20 +628,16 @@ async function buildSingleDirectionAdvice(
   const startAddr = start ?? unknown;
   const endAddr = end ?? unknown;
   const tag = (area: typeof unknown) => area.tambon && area.amphoe ? formatAreaTag(area) : "(ยังไม่ยืนยันพื้นที่)";
+  const [originPin, destinationPin] = label.includes("จุด B → จุด A") ? ["B", "A"] : ["A", "B"];
   const startHwyStr = relatedHighwayNo ? formatHighwayOrRuralPrefix(relatedHighwayNo) : "หมุดต้นทาง";
   const dirHeader = formatDirectionHeader(label, startAddr, endAddr);
-  const endLine = (n: number) => `${n}. จุดสิ้นสุด: ถึงหมุดปลายทาง ${tag(endAddr)}`;
+  const endLine = (n: number) => `${n}. จุดสิ้นสุด: จุด ${destinationPin} ${tag(endAddr)}`;
   if (drawn.length < 2) return `${dirHeader}\n- ยังไม่มีแนวเส้นที่ยืนยัน กรุณาตรวจแนวเส้นและกรอกคำแนะนำก่อนเผยแพร่`;
-
-  const routeAreas = await traceDetourRouteAreas(drawn);
-  const routeAreaLine = `- พื้นที่ตามแนวเส้นที่เลือก: ${routeAreas.map((area) =>
-    area ? `ต.${area.tambon} อ.${area.amphoe}` : "ช่วงที่ต้องตรวจสอบพื้นที่"
-  ).join(" → ")}`;
 
   // Tier 1: Google Maps Routes API (through secure Edge proxy)
   const googleRoute = await computeGoogleRouteHybrid(queryPoints, "TRAFFIC_UNAWARE");
   if (googleRoute?.steps.length && isAdviceOnDrawnRoute(drawn, googleRoute.coords)) {
-    const lines = [dirHeader, `1. จุดเริ่มต้น: บริเวณ ${startHwyStr} ${tag(startAddr)}`];
+    const lines = [dirHeader, `1. จุดเริ่มต้น: จุด ${originPin} บริเวณ ${startHwyStr} ${tag(startAddr)}`];
     const totalMeters = googleRoute.distanceMeters || calculatePolylineLengthKm(drawn) * 1000;
     const steps = googleRoute.steps.flatMap(step => {
       const maneuver = String(step.maneuver || "").toUpperCase();
@@ -651,7 +648,6 @@ async function buildSingleDirectionAdvice(
     });
     lines.push(endLine(pushNumberedDetourSteps(lines, steps, totalMeters)));
     pushDetourAdviceMetrics(lines, totalMeters, googleRoute.durationSeconds);
-    lines.push(routeAreaLine);
     return lines.join("\n");
   }
 
@@ -806,7 +802,7 @@ async function buildSingleDirectionAdvice(
     });
 
     const initHwy = formatRefRoadPrefix(osrmSteps[0]?.ref, startHwyStr);
-    const lines = [dirHeader, `1. จุดเริ่มต้น: บริเวณ ${initHwy} ${tag(startAddr)}`];
+    const lines = [dirHeader, `1. จุดเริ่มต้น: จุด ${originPin} บริเวณ ${initHwy} ${tag(startAddr)}`];
     const totalMeters = totalDistanceM || calculatePolylineLengthKm(drawn) * 1000;
     const steps = consolidated.flatMap(step => {
       if (step.distanceM < 35 && !/(เลี้ยว|เบี่ยง|กลับรถ|วงเวียน|สุดทาง|ทางออก|ทางเชื่อม)/.test(step.action)) return [];
@@ -816,11 +812,16 @@ async function buildSingleDirectionAdvice(
     lines.push(endLine(pushNumberedDetourSteps(lines, steps, totalMeters)));
     pushDetourAdviceMetrics(lines, totalMeters, totalDurationS);
 
-    lines.push(routeAreaLine);
     return lines.join("\n");
   }
 
-  return `${dirHeader}\n- ยังยืนยันจุดเลี้ยวให้ตรงกับแนวเส้นบนแผนที่ไม่ได้ กรุณาตรวจแนวเส้นและกรอกคำแนะนำก่อนเผยแพร่\n${routeAreaLine}`;
+  // The saved geometry supports distance, not a guessed maneuver or a passability claim.
+  const lines = [dirHeader, `1. จุดเริ่มต้น: จุด ${originPin} ${tag(startAddr)}`];
+  const totalMeters = calculatePolylineLengthKm(drawn) * 1000;
+  lines.push(endLine(pushNumberedDetourSteps(lines, [], totalMeters)));
+  pushDetourAdviceMetrics(lines, totalMeters, 0);
+  lines.push("- ยังยืนยันจุดเลี้ยวให้ตรงกับแนวเส้นบนแผนที่ไม่ได้ กรุณาตรวจแนวเส้นและกรอกคำแนะนำก่อนเผยแพร่");
+  return lines.join("\n");
 }
 
 export interface AutoDetourAdviceOptions {
