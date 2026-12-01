@@ -30,10 +30,13 @@ export function parseLongdoArea(input: unknown): LongdoArea | null {
   return { province, district:text(v.district), subdistrict:text(v.subdistrict) };
 }
 
-function request(endpoint:string, params:Record<string,string>, signal?:AbortSignal) {
+const PLACE_SEARCH_TIMEOUT_MS = 22_000;
+const REVERSE_LOOKUP_TIMEOUT_MS = 12_000;
+
+function request(endpoint:string, params:Record<string,string>, timeoutMs:number, signal?:AbortSignal) {
   const url = new URL(endpoint);
   url.search = new URLSearchParams({...params,key:KEY??"",locale:"th"}).toString();
-  const deadline = AbortSignal.timeout(12_000);
+  const deadline = AbortSignal.timeout(timeoutMs);
   return fetch(url, { credentials:"omit", referrerPolicy:"strict-origin-when-cross-origin",
     signal:signal ? AbortSignal.any([signal,deadline]) : deadline });
 }
@@ -41,7 +44,7 @@ function request(endpoint:string, params:Record<string,string>, signal?:AbortSig
 export async function searchLongdoPlaces(query:string, signal?:AbortSignal) {
   if (!KEY || query.length < 3) return [];
   const res = await request("https://search.longdo.com/mapsearch/json/search",
-    { keyword:query.slice(0,160), lon:"101.25", lat:"6.86", limit:"8" }, signal);
+    { keyword:query.slice(0,160), lon:"101.25", lat:"6.86", limit:"8" }, PLACE_SEARCH_TIMEOUT_MS, signal);
   if (!res.ok) throw new Error("place lookup unavailable");
   return parseLongdoPlaces(await res.json());
 }
@@ -49,7 +52,7 @@ export async function searchLongdoPlaces(query:string, signal?:AbortSignal) {
 export async function lookupLongdoArea([lon,lat]:[number,number], signal:AbortSignal) {
   if (!KEY || !inThailand(lon,lat)) return null;
   const res = await request("https://api.longdo.com/map/services/address",
-    { lon:lon.toFixed(6), lat:lat.toFixed(6), noelevation:"1", noroad:"1" }, signal);
+    { lon:lon.toFixed(6), lat:lat.toFixed(6), noelevation:"1", noroad:"1" }, REVERSE_LOOKUP_TIMEOUT_MS, signal);
   if (!res.ok) throw new Error("area lookup unavailable");
   return parseLongdoArea(await res.json());
 }

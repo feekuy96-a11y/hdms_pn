@@ -7,7 +7,7 @@ import { lookupLongdoArea, searchLongdoPlaces, type LongdoArea } from "@/lib/lon
 
 type Point = [number, number];
 type Place = Awaited<ReturnType<typeof searchLongdoPlaces>>[number];
-type LookupResult = { kind:"empty" } | { kind:"loading" } | { kind:"error" } |
+type LookupResult = { kind:"empty" } | { kind:"loading"; slow?:boolean } | { kind:"error" } |
   { kind:"places"; places:Place[] } |
   { kind:"area"; state:"pending" | "ready" | "error"; area:LongdoArea | null; point:Point };
 const neutral:LookupResult = {kind:"empty"};
@@ -21,6 +21,11 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
   const [armed,setArmed] = useState(false);
   const [result,setResult] = useState<LookupResult>(neutral);
   const [selectedPoint, setSelectedPoint] = useState<Point | null>(null);
+  useEffect(()=>{
+    if (result.kind!=="loading") return;
+    const timer=window.setTimeout(()=>setResult(current=>current.kind==="loading"?{...current,slow:true}:current),8_000);
+    return ()=>window.clearTimeout(timer);
+  },[result.kind]);
 
   useEffect(() => {
     if (!selectedPoint) return;
@@ -47,6 +52,7 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
   function close(keepPlaceMarker = false) {
     current.current?.abort();
     setArmed(false);
+    setResult(neutral);
     if (!keepPlaceMarker) setSelectedPoint(null);
     dialog.current?.close();
     trigger.current?.focus({preventScroll:true});
@@ -133,7 +139,7 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
       <form className="mt-2 flex gap-2" onSubmit={event=>{
         event.preventDefault();
         const value = query.trim();
-        if (value.length < 3) return;
+        if (value.length < 3 || result.kind==="loading") return;
         const signal = start().signal;
         void searchLongdoPlaces(value,signal).then(places=>{
           if (!signal.aborted) setResult({kind:"places",places});
@@ -144,16 +150,16 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
         <input type="search" ref={input} aria-label="ชื่อสถานที่" value={query} maxLength={160}
           onChange={event=>{current.current?.abort();setQuery(event.target.value);setResult(neutral);}}
           placeholder="เช่น โรงพยาบาลปัตตานี" className="min-h-11 min-w-0 flex-1 rounded-xl border border-surface bg-surface-panel px-3 text-sm" />
-        <button type="submit" disabled={query.trim().length<3} className="hdms-map-link min-h-11 shrink-0 rounded-xl border border-surface px-3 font-semibold disabled:opacity-50">ค้นหา</button>
+        <button type="submit" disabled={query.trim().length<3||result.kind==="loading"} className="hdms-map-link min-h-11 shrink-0 rounded-xl border border-surface px-3 font-semibold disabled:opacity-50">ค้นหา</button>
       </form>
       <div className="mt-2 flex flex-wrap gap-2 text-xs">
         <button type="button" className="hdms-map-link inline-flex min-h-11 items-center gap-1 rounded-xl border border-surface px-2"
-          onClick={()=>{current.current?.abort();dialog.current?.close();setArmed(true);}}><MapPin size={15} aria-hidden="true" />เลือกจุดบนแผนที่</button>
+          onClick={()=>{current.current?.abort();setResult(neutral);dialog.current?.close();setArmed(true);}}><MapPin size={15} aria-hidden="true" />เลือกจุดบนแผนที่</button>
         <button type="button" className="hdms-map-link min-h-11 rounded-xl border border-surface px-2"
           onClick={()=>{const center=map.wrapLatLng(map.getCenter());loadArea([center.lng,center.lat]);}}>ใช้กึ่งกลางแผนที่</button>
       </div>
       <div role="status" className="mt-3 space-y-2 text-sm">
-        {result.kind==="loading" && <p>กำลังค้นหาจาก Longdo Map…</p>}
+        {result.kind==="loading" && <p>{result.slow?"Longdo Map ตอบช้ากว่าปกติ กำลังรอผลจากคำค้นเดิม…":"กำลังค้นหาจาก Longdo Map…"}</p>}
         {result.kind==="error" && <p>Longdo Map ยังไม่ตอบ ลองค้นหาอีกครั้ง</p>}
         {result.kind==="places" && (result.places.length ? <ul className="max-h-56 overflow-y-auto">
           {result.places.map(place=><li key={place.id}><button type="button"
