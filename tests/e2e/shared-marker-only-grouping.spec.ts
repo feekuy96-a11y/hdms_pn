@@ -133,3 +133,73 @@ for (const admin of [false, true]) {
     await expect(nav).toHaveAttribute("data-direction", "REVERSE");
   });
 }
+
+test("citizen keeps active road mask through split and grouped markers", async ({ page, isMobile, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  const data = {
+    ...payload,
+    floodRoutes: payload.floodRoutes.map(f => f.id === "F-UNRELATED" ? { ...f, route_no: "42" } : f),
+    detourRoutes: payload.detourRoutes.map(d => ({ ...d, flood_id_ref: d.id === "PAIR" ? "F-LEFT" : "F-UNRELATED" })),
+  };
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await page.route(/\/functions\/v1\/hdms-api\/?$/, route => route.fulfill({ json: data }));
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await page.goto(base + "/");
+  const hit = (el: Locator) => isMobile ? el.tap() : el.click();
+  const nav = page.getByRole("navigation", { name: "เมนูประชาชน" });
+  const openList = async () => { if (isMobile) await hit(nav.getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true })); };
+  const openMap = async () => {
+    if (isMobile) await hit(page.getByRole("button", { name: "ปิดรายการสายทาง", exact: true }));
+  };
+  await openList();
+  const road = page.getByRole("button", { name: "ทล.43", exact: true }).filter({ visible: true });
+  const filters = page.getByRole("group", { name: "ตัวกรองรายการหน้าประชาชน" }).filter({ visible: true });
+  const mobileRoad = filters.getByRole("combobox", { name: "สายทาง", exact: true });
+  const assertSelectedRoad = async () => {
+    if (isMobile) await expect(filters.locator("select[data-hdms-select-value]")).toHaveValue("43");
+    else await expect(road).toHaveAttribute("aria-pressed", "true");
+  };
+  if (isMobile) {
+    await hit(mobileRoad);
+    await hit(filters.getByRole("option", { name: "ทล.43", exact: true }));
+  } else await hit(road);
+  await assertSelectedRoad();
+  await openMap();
+  const map = page.locator("[data-hdms-map]");
+  const layers = map.locator("[data-public-layer-opacities]");
+  const layerButton = map.getByRole("button", { name: "เลเยอร์", exact: true });
+  const panel = map.getByRole("region", { name: "เลเยอร์และสัญลักษณ์แผนที่", exact: true });
+  const assertMask = async (visibleMarkers: number) => {
+    await expect(map.locator(".doh-detour-symbol:visible")).toHaveCount(visibleMarkers);
+    await expect(map.locator(".doh-map-capsule-pin:visible")).toHaveCount(1);
+    await expect.poll(() => layers.evaluate(el => {
+      const result = JSON.parse(el.getAttribute("data-public-layer-opacities") ?? "{}");
+      const on = (record: Record<string, number | boolean> = {}) => Object.keys(record).filter(k => Boolean(record[k])).sort();
+      return [on(result.floods), on(result.detours), on(result.interactive?.detours)];
+    })).toEqual([["F-LEFT", "F-RIGHT"], ["PAIR"], ["PAIR"]]);
+    await expect.poll(() => map.locator(".doh-dir-arrow-icon:visible > div").evaluateAll(nodes => {
+      const projected = new Map<number, string>();
+      for (const node of nodes) {
+        const y = Math.round(node.parentElement!.getBoundingClientRect().top);
+        projected.set(y, (node as HTMLElement).style.transform.includes("180deg") ? "west" : "east");
+      }
+      return Array.from(projected).sort(([a], [b]) => a-b).map(([, direction]) => direction);
+    })).toEqual(["east", "west"]);
+    await expect(map.locator(".doh-detour-popup:visible")).toHaveCount(0);
+  };
+  await assertMask(1);
+  await hit(layerButton);
+  await hit(panel.getByText("ตั้งค่าเพิ่มเติม", { exact: true }));
+  await hit(panel.getByRole("button", { name: "แยกตามทิศทาง", exact: true }));
+  await hit(layerButton);
+  await assertMask(2);
+  await hit(layerButton);
+  const grouped = panel.getByRole("button", { name: "รวมทางเลี่ยง", exact: true });
+  if (!(await grouped.isVisible())) await hit(panel.getByText("ตั้งค่าเพิ่มเติม", { exact: true }));
+  await hit(grouped);
+  await hit(layerButton);
+  await assertMask(1);
+  await openList();
+  await assertSelectedRoad();
+});
