@@ -1,5 +1,5 @@
 import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
-import { publicFloodAffectedDistance } from "@/lib/public-route-distance";
+import { publicFloodAffectedDistance as floodAffectedDistance } from "@/lib/public-route-distance";
 import { cleanPublicDetourAdvice } from "@/lib/public-detour-guidance";
 import {
   SystemDataPayload,
@@ -261,7 +261,7 @@ export function bindFloodMapPopup(
     // the node so a refreshed layout does not replace its mounted mini-map.
     if (!content) {
       const template = document.createElement("template");
-      template.innerHTML = buildFloodPopupHtml(flood, detourCount, publicMode).trim();
+      template.innerHTML = buildFloodPopupHtml(flood, detourCount).trim();
       content = template.content.firstElementChild as HTMLElement;
     }
     return content;
@@ -807,7 +807,7 @@ export function resolvePopupTrafficStatus(flood: FloodRoute): { label: string; b
   };
 }
 
-export function buildFloodPopupHtml(flood: FloodRoute, detourCount = 0, publicMode = false): string {
+export function buildFloodPopupHtml(flood: FloodRoute, detourCount = 0): string {
   const meta = parseFloodDirectionMeta(flood.direction_meta, flood);
   const waterKnown = meta.waterLevelKnown;
   const lanesText = resolveRecordedFloodImpact(flood, meta);
@@ -820,7 +820,7 @@ export function buildFloodPopupHtml(flood: FloodRoute, detourCount = 0, publicMo
   const relativeUpdate = formatPopupRelativeUpdate(flood.updated_at || meta.updatedAt);
   const safeId = escapeHtml(flood.id);
   const kmText = `กม.${formatKmPost(flood.km_start)} – ${formatKmPost(flood.km_end)}`;
-  const affectedDistance = publicMode ? publicFloodAffectedDistance(flood) : null;
+  const affectedDistance = floodAffectedDistance(flood);
 
   const isClosed = flood.traffic_status === "CLOSED";
   const statusThemeClass = isClosed
@@ -895,7 +895,7 @@ export function buildFloodPopupHtml(flood: FloodRoute, detourCount = 0, publicMo
           <span class="font-medium tabular-nums">${escapeHtml(kmText)}</span>
         </div>
 
-        ${affectedDistance ? `<div class="citizen-flood-measured-length flex items-center gap-1.5 tabular-nums">
+        ${affectedDistance ? `<div data-flood-affected-distance class="citizen-flood-measured-length hdms-guide-copy flex items-center gap-1.5 font-semibold tabular-nums">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><path d="m7 3-4 18m14-18 4 18M12 3v3m0 3v3m0 3v3m0 2v1"/></svg>
           <span>ระยะช่วงน้ำท่วม <strong>${escapeHtml(affectedDistance)}</strong></span>
         </div>` : ""}

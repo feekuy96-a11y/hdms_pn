@@ -1061,6 +1061,11 @@ test.describe("Admin Shared GIS Focus Mode", () => {
         geometry: { type: "LineString", coordinates: [[101.18, 6.85], [101.22, 6.85]] },
       }] },
     }];
+    await page.route(/https:\/\/(?:[a-z]+\.)?tile\.openstreetmap\.org\//, (route) =>
+      route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>' }));
+    await page.route(/^https:\/\/ms\.longdo\.com\//, (route) =>
+      route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>' }));
+    const placeLookupEnabled = Boolean(process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY?.trim());
     await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
     await page.goto(`${base}/admin/`);
     const map = page.locator("[data-hdms-map]").first();
@@ -1074,7 +1079,12 @@ test.describe("Admin Shared GIS Focus Mode", () => {
       await page.getByRole("button", { name: theme.mode, exact: true }).click();
       const tools = map.getByRole("group", { name: "เครื่องมือแผนที่" });
       const toggle = tools.getByRole("button", { name: "เลเยอร์", exact: true });
-      await expect(tools.getByRole("button")).toHaveCount(4);
+      await expect(map).toHaveAttribute("data-active-base-map", "longdo");
+      const placeLookup = tools.getByRole("button", { name: "ค้นหาสถานที่ Longdo", exact: true });
+      const requiredNames = ["Zoom in", "Zoom out", "ตำแหน่งของฉัน", "เลเยอร์", ...(placeLookupEnabled ? ["ค้นหาสถานที่ Longdo"] : [])];
+      await expect(tools.getByRole("button")).toHaveCount(requiredNames.length);
+      for (const name of requiredNames) await expect(tools.getByRole("button", { name, exact: true })).toBeVisible();
+      if (!placeLookupEnabled) await expect(placeLookup).toHaveCount(0);
       await expect(toggle).toHaveCSS("background-color", theme.surface);
       await expect(toggle).toHaveCSS("color", theme.ink);
       await expect(zoom).toHaveCSS("color", theme.ink);
@@ -1103,12 +1113,12 @@ test.describe("Admin Shared GIS Focus Mode", () => {
       const routeList = map.getByRole("tooltip", { name: "รายชื่อทางหลวงสายหลัก", exact: true });
       await expect(routeList).toHaveCSS("background-color", theme.surface);
       await expect(routeList.getByText("ทล.42", { exact: true })).toHaveCSS("color", theme.primaryCode);
-      await expect(legend.getByRole("button", { name: "Longdo", exact: true })).toBeVisible();
-      await expect(legend.getByRole("button", { name: "ดาวเทียม", exact: true })).toBeVisible();
-      const choice = legend.getByRole("button", { name: "ถนน OSM", exact: true });
-      await choice.click();
-      await expect(choice).toHaveCSS("background-color", theme.active);
-      await expect(choice).toHaveAttribute("aria-pressed", "true");
+      const choice = legend.getByRole("combobox", { name: "เลือกแผนที่ฐาน", exact: true });
+      await expect(choice.getByRole("option")).toHaveText(["Longdo", "ถนน OSM", "ดาวเทียม"]);
+      await choice.selectOption("road");
+      await expect(choice).toHaveValue("road");
+      await expect(map).toHaveAttribute("data-active-base-map", "road");
+      await expect(placeLookup).toHaveCount(0);
       for (const pane of [".leaflet-tile-pane", ".leaflet-overlay-pane", ".leaflet-marker-pane"]) {
         await expect(map.locator(pane)).toHaveCSS("filter", "none");
       }
@@ -1116,6 +1126,8 @@ test.describe("Admin Shared GIS Focus Mode", () => {
       for (const tone of ["danger", "warning"]) {
         await expect(legend.locator(`[data-map-tone=${tone}]`)).toBeVisible();
       }
+      await choice.selectOption("longdo");
+      await expect(map).toHaveAttribute("data-active-base-map", "longdo");
       await legend.getByRole("button", { name: "ย่อแถบควบคุมเลเยอร์" }).click();
     }
   });

@@ -45,7 +45,7 @@ for (const admin of [false, true]) {
       await expect(hint).toBeVisible();
       await layers.hover();
       await expect(hint).toHaveCount(0);
-      const basemap = panel.getByRole("button", { name: "ดาวเทียม", exact: true });
+      const basemap = panel.getByRole("combobox", { name: "เลือกแผนที่ฐาน", exact: true });
       await basemap.focus();
       await page.keyboard.press("Tab");
       await expect(primary).toBeFocused();
