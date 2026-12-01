@@ -62,7 +62,7 @@ export interface UseLongdoPopupBridgeParams {
 
 /**
  * Registers global popup DOM event handlers (window.__toggleDetourPopupDir,
- * __openFloodDossier, __openDetourGoogleMaps, etc.) and cleans them up on unmount.
+ * __openFloodDossier, __openDetourModal, etc.) and cleans them up on unmount.
  */
 export function useLongdoPopupBridge({
   leafletMapRef,
@@ -131,18 +131,26 @@ export function useLongdoPopupBridge({
       setPreviewPointPhoto({ url, title: title || "ภาพทางเข้าเส้นทางเลี่ยง" });
     };
 
-    (window as any).__openDetourGoogleMaps = (safeId: string, dir?: "FORWARD" | "REVERSE") => {
-      const routes = systemDataRef.current.detourRoutes || [];
-      const detour = routes.find((d) => String(d.id || "").replace(/[^a-zA-Z0-9_-]/g, "_") === safeId);
-      if (!detour) return;
-      const targetDir = dir || activeDirMap[safeId] || defaultDetourDirection(detour.direction_mode) || "FORWARD";
-      const nav = resolveDetourGoogleMapsNavigation(detour, targetDir, systemDataRef.current.floodRoutes || []);
-      if (nav.url) {
-        window.open(nav.url, "_blank", "noopener,noreferrer");
-      } else if (nav.warning) {
-        alert(nav.warning);
+    const handleMapsClick = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-map-detour-navigation]") : null;
+      if (!link || !link.hasAttribute("href")) return;
+      const detour = (systemDataRef.current.detourRoutes || []).find((route) => route.id === link.dataset.routeId);
+      const direction = link.dataset.direction;
+      const nav = detour && (direction === "FORWARD" || direction === "REVERSE")
+        ? resolveDetourGoogleMapsNavigation(detour, direction, systemDataRef.current.floodRoutes || [])
+        : undefined;
+      if (!nav?.url) {
+        event.preventDefault();
+        link.removeAttribute("href");
+        link.setAttribute("aria-disabled", "true");
+        link.tabIndex = -1;
+        if (nav?.warning) alert(nav.warning);
+        return;
       }
+      if (link.href !== nav.url) link.href = nav.url;
     };
+    // Capture before Leaflet stops bubbling; let the native link open Maps.
+    document.addEventListener("click", handleMapsClick, true);
 
     (window as any).__toggleDetourPopupDir = (id: string, dir: "FORWARD" | "REVERSE", confirmed = false) => {
       const routes = systemDataRef.current.detourRoutes || [];
@@ -154,26 +162,25 @@ export function useLongdoPopupBridge({
       const revBtn = document.getElementById(`detour-btn-rev-${id}`);
       const fwdDesc = document.getElementById(`detour-desc-fwd-${id}`);
       const revDesc = document.getElementById(`detour-desc-rev-${id}`);
-      const navSub = document.getElementById(`detour-nav-subtext-${id}`);
       if (!fwdBtn || !revBtn || !fwdDesc || !revDesc) return;
 
-      const navBtn = document.getElementById(`detour-nav-btn-${id}`) as HTMLButtonElement | null;
-      const guarded = navBtn?.hasAttribute("data-public-detour-choice");
-      if (navBtn?.hasAttribute("data-auto-forward-detour") && route) {
+      const navBtn = document.getElementById(`detour-nav-btn-${id}`) as HTMLAnchorElement | null;
+      const navSub = navBtn?.querySelector(".doh-detour-nav-sub");
+      if (navBtn && route && confirmed) {
         const navigation = resolveDetourGoogleMapsNavigation(route, dir, systemDataRef.current.floodRoutes || []);
-        navBtn.disabled = !navigation.isValid;
-        if (navigation.isValid) {
+        navBtn.dataset.direction = dir;
+        if (navigation.url) {
+          navBtn.href = navigation.url;
           navBtn.removeAttribute("aria-disabled");
+          navBtn.removeAttribute("tabindex");
           navBtn.removeAttribute("title");
         } else {
+          navBtn.removeAttribute("href");
           navBtn.setAttribute("aria-disabled", "true");
-          if (navigation.warning) navBtn.title = navigation.warning;
+          navBtn.tabIndex = -1;
+          navBtn.title = navigation.warning ?? "";
         }
-      } else if (navBtn && guarded && confirmed) {
-        navBtn.disabled = false;
-        navBtn.removeAttribute("aria-disabled");
       }
-      const canUpdateSub = !guarded || Boolean(navBtn && !navBtn.disabled);
 
       if (dir === "FORWARD") {
         fwdBtn.setAttribute("aria-pressed", "true");
@@ -182,7 +189,7 @@ export function useLongdoPopupBridge({
         fwdDesc.classList.add("block");
         revDesc.classList.remove("block");
         revDesc.classList.add("hidden");
-        if (navSub && canUpdateSub) navSub.textContent = navBtn?.dataset.fwd || "(ขาไป A ➔ B)";
+        if (navSub) navSub.textContent = navBtn?.dataset.fwd || "(ขาไป A ➔ B)";
       } else {
         revBtn.setAttribute("aria-pressed", "true");
         fwdBtn.setAttribute("aria-pressed", "false");
@@ -190,7 +197,7 @@ export function useLongdoPopupBridge({
         revDesc.classList.add("block");
         fwdDesc.classList.remove("block");
         fwdDesc.classList.add("hidden");
-        if (navSub && canUpdateSub) navSub.textContent = navBtn?.dataset.rev || "(ขากลับ B ➔ A)";
+        if (navSub) navSub.textContent = navBtn?.dataset.rev || "(ขากลับ B ➔ A)";
       }
     };
 
@@ -201,7 +208,7 @@ export function useLongdoPopupBridge({
       delete (window as any).__toggleDetourPopupDir;
       delete (window as any).__openDetourModal;
       delete (window as any).__openDetourPointPhoto;
-      delete (window as any).__openDetourGoogleMaps;
+      document.removeEventListener("click", handleMapsClick, true);
       delete (window as any).__getDetourCurrentDir;
     };
   }, []);

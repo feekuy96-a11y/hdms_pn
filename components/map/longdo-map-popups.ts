@@ -493,6 +493,35 @@ export function hasSeparateDetourLines(
     !forward.every((point, i) => same(point, reverse[reverse.length - 1 - i]));
 }
 
+function buildMapGoogleNavigation(
+  detourId: string,
+  direction: DetourDirection,
+  navigation: ReturnType<typeof resolveDetourGoogleMapsNavigation> | undefined,
+  subtitle: string,
+  attributes = "",
+): string {
+  const url = navigation?.url;
+  const warning = navigation?.warning;
+  return `<a role="link" ${attributes} data-map-detour-navigation data-route-id="${escapeHtml(detourId)}" data-direction="${direction}"
+    ${url ? `href="${escapeHtml(url)}"` : 'aria-disabled="true" tabindex="-1"'}
+    ${warning ? `title="${escapeHtml(warning)}"` : ""}
+    target="_blank" rel="noopener noreferrer"
+    class="doh-detour-nav-btn w-full min-h-[2.75rem] py-2 px-3 bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950 rounded-xl flex items-center justify-between gap-2 shadow-md transition touch-manipulation cursor-pointer aria-disabled:opacity-40 aria-disabled:cursor-not-allowed">
+          <div class="flex items-center gap-2 min-w-0">
+            <div class="doh-detour-nav-pin doh-detour-nav-icon w-6 h-6 rounded-full flex items-center justify-center shrink-0 shadow-sm" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+            </div>
+            <div class="text-left min-w-0">
+              <div class="doh-detour-nav-label font-black text-xs leading-tight">ดูบน Google Map</div>
+              <div class="doh-detour-nav-sub text-[11px] font-bold leading-tight mt-0.5">
+                ${escapeHtml(subtitle)}
+              </div>
+            </div>
+          </div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+  </a>`;
+}
+
 export function buildDetourPopupHtml(
   detour: DetourRoute,
   defaultDir: DetourDirection = "FORWARD",
@@ -506,25 +535,16 @@ export function buildDetourPopupHtml(
   const recorded = isRecordedDetourDirection(publicMode ? detour.direction_mode : dirMode);
   const needsPublicChoice = publicMode && detour.direction_mode === "TWO_WAY";
   const startsForward = publicMode && autoForward && isDetourDirectionAllowed(detour.direction_mode, "FORWARD");
-  const initialNavigation = startsForward
-    ? resolveDetourGoogleMapsNavigation(detour, "FORWARD", systemData?.floodRoutes)
-    : undefined;
   const forwardLabel = publicMode ? publicDetourDirectionText(detour, "FORWARD").label : "ขาไป A → B";
   const reverseLabel = publicMode ? publicDetourDirectionText(detour, "REVERSE").label : "ขากลับ B → A";
   const fwdAllowed = isDetourDirectionAllowed(dirMode, "FORWARD");
   const revAllowed = isDetourDirectionAllowed(dirMode, "REVERSE");
   const isRev = !startsForward && revAllowed && (!fwdAllowed || defaultDir === "REVERSE");
-
-  const navigationData = needsPublicChoice || initialNavigation
-    ? `${initialNavigation ? "data-auto-forward-detour" : "data-public-detour-choice"} data-fwd="${escapeHtml(forwardLabel)}" data-rev="${escapeHtml(reverseLabel)}"`
-    : "";
-  const navigationDisabled = initialNavigation
-    ? initialNavigation.isValid ? "" : `disabled aria-disabled="true" title="${escapeHtml(initialNavigation.warning || "เส้นทางยังไม่พร้อมสำหรับการนำทาง")}"`
-    : needsPublicChoice ? 'disabled aria-disabled="true"'
-    : recorded ? "" : 'disabled aria-disabled="true" title="รอเจ้าหน้าที่ตรวจสอบทิศทางเดินรถ"';
-  const navigationDirection = initialNavigation
-    ? `document.getElementById('detour-btn-rev-${safeId}')?.getAttribute('aria-pressed') === 'true' ? 'REVERSE' : 'FORWARD'`
-    : `window.__getDetourCurrentDir ? window.__getDetourCurrentDir('${safeId}') : '${defaultDir}'`;
+  const selectedDirection = isRev ? "REVERSE" : "FORWARD";
+  const awaitingChoice = needsPublicChoice && !startsForward;
+  const initialNavigation = awaitingChoice ? undefined : resolveDetourGoogleMapsNavigation(detour, selectedDirection, systemData?.floodRoutes);
+  const navigationData = `data-fwd="${escapeHtml(forwardLabel)}" data-rev="${escapeHtml(reverseLabel)}"`;
+  const navigationSubtitle = awaitingChoice ? "เลือกฝั่งที่คุณจะเริ่มเดินทาง" : isRev ? reverseLabel : forwardLabel;
 
   const linkedEvents = systemData ? getLinkedEventsForDetour(detour, systemData) : [];
   const linked = linkedEvents[0]?.primaryFlood ?? null;
@@ -649,27 +669,7 @@ export function buildDetourPopupHtml(
 
       <!-- ส่วนที่ 5: ปุ่มดำเนินการ (CTA อำพันทอง + ปุ่มโฟกัสแผนที่ ≥ 44px) -->
       <div class="doh-detour-actions pt-2 border-t border-surface flex flex-col sm:grid sm:grid-cols-2 gap-2 shrink-0">
-        <button
-          type="button"
-          id="detour-nav-btn-${safeId}"
-          ${navigationData}
-          ${navigationDisabled}
-          onclick="window.__openDetourGoogleMaps && window.__openDetourGoogleMaps('${safeId}', ${navigationDirection})"
-          class="doh-detour-nav-btn w-full min-h-[2.75rem] py-2 px-3 bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950 rounded-xl flex items-center justify-between gap-2 shadow-md transition touch-manipulation cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          <div class="flex items-center gap-2 min-w-0">
-            <div class="doh-detour-nav-pin doh-detour-nav-icon w-6 h-6 rounded-full flex items-center justify-center shrink-0 shadow-sm" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-            </div>
-            <div class="text-left min-w-0">
-              <div class="doh-detour-nav-label font-black text-xs leading-tight">${publicMode ? "ดูบน Google Map" : "ดูบน Google Maps"}</div>
-              <div id="detour-nav-subtext-${safeId}" class="doh-detour-nav-sub text-[11px] font-bold leading-tight mt-0.5">
-                ${needsPublicChoice && !initialNavigation ? "เลือกฝั่งที่คุณจะเริ่มเดินทาง" : publicMode ? escapeHtml(isRev ? reverseLabel : forwardLabel) : isRev ? "(ขากลับ B ➔ A)" : "(ขาไป A ➔ B)"}
-              </div>
-            </div>
-          </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="shrink-0" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-        </button>
+        ${buildMapGoogleNavigation(detour.id, selectedDirection, initialNavigation, navigationSubtitle, `id="detour-nav-btn-${safeId}" ${navigationData}`)}
 
         <button
           type="button"
@@ -793,15 +793,14 @@ export function getPublicMapDetourEndpointLabel(detour: DetourRoute, point: "STA
   const direction = isDetourDirectionAllowed(detour.direction_mode, preferred)
     ? preferred : defaultDetourDirection(detour.direction_mode);
   const title = point === "START" ? "จุด A" : "จุด B";
-  if (!direction) return { title, trip: "ยังไม่ยืนยันทิศทาง", direction, action: null };
+  if (!direction) return { title, trip: "ยังไม่ยืนยันทิศทาง", direction, startsHere: false };
   const startsHere = direction === preferred;
-  const directionText = direction === "FORWARD" ? "A ไป B" : "B ไป A";
   const directionArrow = direction === "FORWARD" ? "A → B" : "B → A";
   return {
     title,
-    trip: `${startsHere ? "จุดเริ่มต้น" : "จุดสิ้นสุด"}ขา ${directionText}`,
+    trip: `${startsHere ? "ต้นทาง" : "ปลายทาง"} ${directionArrow}`,
     direction,
-    action: startsHere ? `เลือกนำทาง ${directionArrow}` : `ดูทิศทางที่เปิด ${directionArrow}`,
+    startsHere,
   };
 }
 
@@ -874,17 +873,18 @@ export function buildMapDetourEndpointPopup(
   point: "START" | "END",
   photo: DetourPointPhoto | null | undefined,
   direction: DetourDirection,
-  _floodRoutes: FloodRoute[],
+  floodRoutes: FloodRoute[],
   pin: { lat: number; lon: number },
   publicMode: boolean,
 ): string {
   const photoUrl = normalizeMediaUrl(photo?.url);
   const safePhotoUrl = /^(?:https?:\/\/|data:image\/(?:png|jpe?g|webp|gif);base64,)/i.test(photoUrl) ? escapeHtml(photoUrl) : "";
   const { area, caption, coordinate } = getDetourEndpointTextDetails(photo, pin);
-  const mapTrip = publicMode ? getPublicMapDetourEndpointLabel(detour, point) : null;
-  const { title, trip } = mapTrip || getPublicDetourEndpointLabel(detour, point, direction, false);
+  const mapTrip = getPublicMapDetourEndpointLabel(detour, point);
+  const { title, trip } = mapTrip;
   const letter = point === "START" ? "A" : "B";
-  const endpointNav = coordinate ? `https://www.google.com/maps/dir/?api=1&destination=${pin.lat.toFixed(6)},${pin.lon.toFixed(6)}&travelmode=driving` : "";
+  const departure = mapTrip.startsHere ? mapTrip.direction : null;
+  const navigation = departure ? resolveDetourGoogleMapsNavigation(detour, departure, floodRoutes) : undefined;
   const photoControl = publicMode
     ? 'data-public-photo'
     : `onclick="const img=this.querySelector('img'); if(img) window.__openDetourPointPhoto?.(img.src,img.alt)"`;
@@ -902,7 +902,7 @@ export function buildMapDetourEndpointPopup(
       <div class="hdms-endpoint-body" data-endpoint-scroll tabindex="0" role="region" aria-label="รายละเอียดจุดและคำแนะนำทางเลี่ยง">
         ${safePhotoUrl ? `
           <button type="button" data-endpoint-photo ${photoControl} aria-haspopup="dialog" aria-label="เปิดภาพขนาดเต็ม ${escapeHtml(title)}" class="hdms-endpoint-photo">
-            <img src="${safePhotoUrl}" alt="ภาพ${publicMode ? "" : "จุด "}${escapeHtml(title)}" class="citizen-detour-photo-image">
+            <img src="${safePhotoUrl}" alt="ภาพ${escapeHtml(title)}" class="citizen-detour-photo-image">
             <span class="hdms-endpoint-zoom" aria-hidden="true">${endpointIcon("expand")} ขยายภาพ</span>
             <span data-photo-error hidden>โหลดภาพตัวอย่างไม่สำเร็จ · แตะเพื่อลองเปิดภาพ</span>
           </button>` : ""}
@@ -915,11 +915,8 @@ export function buildMapDetourEndpointPopup(
         ${buildEndpointDirectionGuide(detour, mapTrip?.direction || direction, publicMode)}
       </div>
       <footer class="citizen-endpoint-actions hdms-endpoint-actions">
-            ${publicMode
-              ? `${mapTrip?.action ? `<button type="button" data-detour-id="${escapeHtml(detour.id)}" data-endpoint-choose>${escapeHtml(mapTrip?.action)}</button>` : ""}
-                <button type="button" data-endpoint-focus>ดูตำแหน่งบนแผนที่</button>`
-              : `${endpointNav ? `<a href="${escapeHtml(endpointNav)}" target="_blank" rel="noopener noreferrer">🧭 ดูบน Google Maps</a>` : '<p aria-disabled="true">ไม่มีพิกัดนำทาง</p>'}
-                <button type="button" data-detour-id="${escapeHtml(detour.id)}" onclick="window.__openDetourModal?.(this.dataset.detourId)">ดูคำแนะนำทางเลี่ยง</button>`}
+        ${departure ? buildMapGoogleNavigation(detour.id, departure, navigation, departure === "FORWARD" ? "A → B" : "B → A") : ""}
+        ${publicMode ? '<button type="button" data-endpoint-focus>ดูตำแหน่งบนแผนที่</button>' : ""}
       </footer>
     </section>
   `;
@@ -1051,19 +1048,12 @@ export function bindPublicEndpointInspector(
     detach?.();
     const handleClick = (click: MouseEvent) => {
       const control = click.target instanceof Element
-        ? click.target.closest<HTMLButtonElement>("[data-endpoint-choose], [data-endpoint-focus]")
+        ? click.target.closest<HTMLButtonElement>("[data-endpoint-focus]")
         : null;
       if (!control || !container.contains(control) || !control.closest("[data-detour-endpoint]")) return;
-      const detourId = control.dataset.detourId;
-      if (detourId) {
-        map.closePopup();
-        (window as unknown as { __openDetourModal?: (id: string, direction?: DetourDirection) => void })
-          .__openDetourModal?.(detourId, point === "START" ? "FORWARD" : "REVERSE");
-      } else if (control.hasAttribute("data-endpoint-focus")) {
-        map.closePopup();
-        if (keepFocusBarClear) map.panTo(marker.getLatLng(), { animate: false });
-        openFocus();
-      }
+      map.closePopup();
+      if (keepFocusBarClear) map.panTo(marker.getLatLng(), { animate: false });
+      openFocus();
     };
     const handleKeyDown = (key: KeyboardEvent) => {
       if (key.key !== "Escape" || !(key.target instanceof Element) || !key.target.closest("[data-detour-endpoint]")) return;

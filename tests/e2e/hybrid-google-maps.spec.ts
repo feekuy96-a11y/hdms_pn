@@ -296,7 +296,7 @@ test.describe("Public detour endpoints on mobile", () => {
       await page.locator(`.hdms-focus-endpoint.doh-detour-photo-${point}`).press("Enter");
       const popup = page.locator(".hdms-endpoint-card");
       await expect(popup.locator(".hdms-endpoint-detail")).toHaveCount(3);
-      await expect(popup.locator(".hdms-endpoint-header")).toContainText(portal === "admin" ? "B · จุดสิ้นสุด" : "จุด A");
+      await expect(popup.locator(".hdms-endpoint-header")).toContainText(portal === "admin" ? "จุด B" : "จุด A");
       const contrast = await popup.locator(".hdms-endpoint-pin svg").evaluate(svg => {
         const pin = svg.querySelector("path")!;
         const letter = svg.querySelector("text")!;
@@ -315,19 +315,16 @@ test.describe("Public detour endpoints on mobile", () => {
       await expect(popup.locator(".citizen-endpoint-caption")).toHaveText(photo(portal === "admin").caption);
       const photoButton = popup.getByRole("button", { name: /เปิดภาพขนาดเต็ม/ });
       await expect.poll(() => photoButton.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-      const nav = popup.getByRole("link", { name: "ดูบน Google Maps" });
-      if (portal === "admin") await expect(nav).toHaveAttribute("href", /^https:\/\/www.google.com\/maps\/dir/);
-      else {
-        await expect(nav).toHaveCount(0);
-        await expect(popup.getByRole("button", { name: "เลือกนำทาง A → B" })).toBeInViewport();
-      }
-      const action = popup.getByRole("button", { name: portal === "admin" ? "ดูคำแนะนำทางเลี่ยง" : "ดูตำแหน่งบนแผนที่" });
-      await expect(action).toBeInViewport();
+      const nav = popup.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
+      await expect(nav).toHaveAttribute("href", /^https:\/\/www.google.com\/maps\/dir/);
+      await expect(nav).toBeInViewport();
+      if (portal === "public") await expect(popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" })).toBeInViewport();
+      await expect(popup.getByRole("button", { name: "ดูคำแนะนำทางเลี่ยง" })).toHaveCount(0);
       const close = page.getByRole("button", { name: "Close popup", exact: true });
       await expect(close).toBeInViewport();
       const guide = popup.locator("[data-endpoint-guide]");
-      await expect(guide).toContainText("ขาไป A → B");
-      await expect(guide).toContainText("ผ่านสะพาน");
+      await expect(guide).toContainText(portal === "admin" ? "ขากลับ B → A" : "ขาไป A → B");
+      if (portal === "public") await expect(guide).toContainText("ผ่านสะพาน");
       await expect(guide.getByRole("listitem")).toHaveCount(3);
       const scrollRegion = popup.getByRole("region", { name: "รายละเอียดจุดและคำแนะนำทางเลี่ยง" });
       await scrollRegion.press("End");
@@ -335,7 +332,7 @@ test.describe("Public detour endpoints on mobile", () => {
       await expect(guide.getByText("สภาพเส้นทาง", { exact: true })).toBeInViewport();
       await expect(guide.getByText("ระยะทางรวม", { exact: true })).toBeAttached();
       const estimate = guide.locator("[data-detour-estimate]");
-      await expect(estimate).toHaveText("ประมาณ 34 นาที");
+      await expect(estimate).toHaveText(portal === "admin" ? "ประมาณ 6 นาที" : "ประมาณ 34 นาที");
       const metricsFit = await estimate.evaluate(el => {
         const card = el.closest(".doh-detour-metric-card")!;
         const bounds = card.getBoundingClientRect();
@@ -352,7 +349,7 @@ test.describe("Public detour endpoints on mobile", () => {
       });
       expect(metricsFit).toEqual({ fits: true, singleLine: true, equalHeight: true, equalWidth: true });
       await expect(guide.getByText("ผิวลาดยาง ระวังทางแคบ", { exact: true })).toBeVisible();
-      await expect(action).toBeInViewport();
+      await expect(nav).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`endpoint-guide-${portal}.png`), animations: "disabled" });
       await scrollRegion.evaluate(el => { el.scrollTop = 0; });
       // Capture after the one-time popup reveal, not mid-animation.
@@ -402,8 +399,8 @@ test.describe("Public detour endpoints on mobile", () => {
       await expect(page.getByTestId("gis-focus-mode-bar")).toContainText(scenario.focus);
 
       for (const [letter, pin, role] of [
-        ["A", "start", "จุดเริ่มต้นขา A ไป B"],
-        ["B", "end", "จุดเริ่มต้นขา B ไป A"],
+        ["A", "start", "ต้นทาง A → B"],
+        ["B", "end", "ต้นทาง B → A"],
       ] as const) {
         const marker = page.locator(`.hdms-focus-endpoint.doh-detour-photo-${pin}`);
         await expect(marker).toBeVisible();

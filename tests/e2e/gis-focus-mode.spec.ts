@@ -1235,7 +1235,7 @@ test("public focus endpoint markers inspect A and B without changing travel dire
   const popup = page.locator("[data-detour-endpoint]");
   const leafletPopup = page.locator(".leaflet-popup");
   await expect(popup.getByRole("heading", { name: "จุด A" })).toBeVisible();
-  await expect(pointA).toHaveAccessibleName("จุด A (จุดเริ่มต้นขา A ไป B)");
+  await expect(pointA).toHaveAccessibleName("จุด A (ต้นทาง A → B)");
   await expect(popup.locator(".citizen-endpoint-caption")).toHaveText("ทะเบียนภาพจุด A");
   const guide = popup.locator("[data-endpoint-guide]");
   await expect(guide).toContainText("สะพานกลางทาง");
@@ -1256,7 +1256,7 @@ test("public focus endpoint markers inspect A and B without changing travel dire
   await expect(popup).toHaveCount(0);
   await expect(pointA).toBeFocused();
 
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
+  await expect(pointB).toHaveAccessibleName("จุด B (ต้นทาง B → A)");
   await pointB.press("Enter");
   await expect(leafletPopup).toHaveCount(1);
   await expect(popup.getByRole("heading", { name: "จุด B" })).toBeVisible();
@@ -1384,13 +1384,13 @@ test("public overview A and B use the same anchored inspector, retaining the cho
     await zoomIn.click();
     await expect.poll(zoomLevel).toBeGreaterThan(previous);
   }
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
+  await expect(pointB).toHaveAccessibleName("จุด B (ต้นทาง B → A)");
   await symbol.press("Enter");
   await page.locator(".doh-detour-popup").locator('button[id^="detour-btn-rev-"]').click();
   await page.locator(".leaflet-popup-close-button").click();
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
+  await expect(pointB).toHaveAccessibleName("จุด B (ต้นทาง B → A)");
   await zoomIn.click();
-  await expect(pointB).toHaveAccessibleName("จุด B (จุดเริ่มต้นขา B ไป A)");
+  await expect(pointB).toHaveAccessibleName("จุด B (ต้นทาง B → A)");
   await pointB.press("Enter");
   const popup = page.locator("[data-detour-endpoint]");
   await expect(popup.getByRole("heading", { name: "จุด B" })).toBeVisible();
@@ -1404,7 +1404,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
 
-  await expect(pointA).toHaveAccessibleName("จุด A (จุดเริ่มต้นขา A ไป B)");
+  await expect(pointA).toHaveAccessibleName("จุด A (ต้นทาง A → B)");
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
@@ -1424,7 +1424,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   expect(await page.locator(".leaflet-map-pane").first().evaluate(el => getComputedStyle(el).transform)).toBe(mapBeforeScroll);
   await expect.poll(() => popup.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   const actions = popup.locator(".citizen-endpoint-actions");
-  await expect(actions.locator(":scope > :first-child")).toHaveText("เลือกนำทาง A → B");
+  await expect(actions.locator(":scope > :first-child")).toHaveText(/ดูบน Google Map\s*A → B/);
   const locate = actions.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" });
   await expect(locate).toBeInViewport();
   await expect(page.locator(".leaflet-popup")).toHaveCount(1);
@@ -1433,7 +1433,7 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   await expect(popup).toHaveCount(0);
 });
 
-test("public recommendation requires a direction choice and both endpoints link to that choice", async ({ page, isMobile }) => {
+test("public recommendation preserves its choice while endpoints open the matching direction directly", async ({ page, isMobile }) => {
   const data = createMockPayload();
   await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: data }));
   await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
@@ -1459,12 +1459,10 @@ test("public recommendation requires a direction choice and both endpoints link 
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-start").press("Enter");
     const popup = page.locator("[data-detour-endpoint]");
-    await expect(maps(popup)).toHaveCount(0);
-    await expect(popup.getByRole("button", { name: /^เลือกนำทาง/ })).toBeVisible();
+    await expect(maps(popup)).toHaveAttribute("href", /origin=6.78%2C101.13/);
     await page.keyboard.press("Escape");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-end").press("Enter");
-    await expect(maps(popup)).toHaveCount(0);
-    await expect(popup.getByRole("button", { name: /^เลือกนำทาง/ })).toBeVisible();
+    await expect(maps(popup)).toHaveAttribute("href", /origin=6.81%2C101.17/);
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
   }
 });
@@ -1485,7 +1483,7 @@ for (const mode of ["TWO_WAY", "FORWARD_ONLY", "REVERSE_ONLY"] as const) {
       .getByRole("button", { name: /เส้นทางเลี่ยง ปน\.2043/ }).click();
     const detail = page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
     const focusButton = detail.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true });
-    let expectedDirection = mode === "REVERSE_ONLY" ? "REVERSE" : "FORWARD";
+    const expectedDirection = mode === "REVERSE_ONLY" ? "REVERSE" : "FORWARD";
     const activate = (control: typeof focusButton) => isMobile ? control.tap() : control.click();
     await activate(focusButton);
     const bar = page.getByTestId("gis-focus-mode-bar");
@@ -1510,33 +1508,24 @@ for (const mode of ["TWO_WAY", "FORWARD_ONLY", "REVERSE_ONLY"] as const) {
       const popup = page.locator("[data-detour-endpoint]");
       const startsHere = mode === "TWO_WAY" || mode === `${preferred}_ONLY`;
       const legalDirection = mode === "TWO_WAY" ? preferred : mode === "FORWARD_ONLY" ? "FORWARD" : "REVERSE";
-      const directionLabel = legalDirection === "FORWARD" ? "A ไป B" : "B ไป A";
       const directionArrow = legalDirection === "FORWARD" ? "A → B" : "B → A";
       await expect(popup.getByRole("heading", { name: label })).toBeVisible();
-      await expect(popup.locator(".citizen-endpoint-trip-direction")).toHaveText(`${startsHere ? "จุดเริ่มต้น" : "จุดสิ้นสุด"}ขา ${directionLabel}`);
-      await activate(popup.getByRole("button", { name: `${startsHere ? "เลือกนำทาง" : "ดูทิศทางที่เปิด"} ${directionArrow}`, exact: true }));
-      await expect(popup).toHaveCount(0);
-      await expect(detail).toBeVisible();
-      const navigation = detail.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
-      const directionButton = (direction: string) => detail.locator(`[data-public-detour-direction="${direction}"]`);
-      if (mode !== "TWO_WAY") {
-        const invalid = mode === "FORWARD_ONLY" ? "REVERSE" : "FORWARD";
-        await expect(directionButton(invalid)).toBeDisabled();
-        if (preferred === invalid) {
-          await expect(detail.getByText(/จุดนี้ไม่ใช่ฝั่งเริ่มเดินทาง/)).toBeVisible();
-          await expect(navigation).toHaveCount(0);
-          await activate(directionButton(invalid === "FORWARD" ? "REVERSE" : "FORWARD"));
-        }
+      await expect(popup.locator(".citizen-endpoint-trip-direction")).toHaveText(`${startsHere ? "ต้นทาง" : "ปลายทาง"} ${directionArrow}`);
+      const link = popup.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
+      await expect(popup.getByRole("button", { name: "ดูคำแนะนำทางเลี่ยง" })).toHaveCount(0);
+      if (startsHere) {
+        const href = await link.getAttribute("href");
+        const url = new URL(href!);
+        expect(url.searchParams.get("origin")).toBe(legalDirection === "REVERSE" ? "6.81,101.17" : "6.78,101.13");
+        expect(url.searchParams.get("destination")).toBe(legalDirection === "REVERSE" ? "6.78,101.13" : "6.81,101.17");
+        await page.context().route("https://www.google.com/maps/dir/**", route => route.fulfill({ body: "Maps navigation test" }));
+        const [openedPage] = await Promise.all([page.waitForEvent("popup"), activate(link)]);
+        await openedPage.waitForURL(href!);
+        await openedPage.close();
       } else {
-        expectedDirection = preferred;
+        await expect(link).toHaveCount(0);
       }
-      await expect(directionButton(expectedDirection)).toHaveAttribute("aria-pressed", "true");
-      const href = await navigation.getAttribute("href");
-      expect(href).toBeTruthy();
-      expect(new URL(href!).searchParams.get("origin")).toBe(expectedDirection === "REVERSE" ? "6.81,101.17" : "6.78,101.13");
-      await activate(focusButton);
       await confirmFocus();
-      await openMarker();
       await activate(popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true }));
       await expect(popup).toHaveCount(0);
       await confirmFocus();
