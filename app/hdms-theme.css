@@ -224,3 +224,15 @@
   color: var(--text-primary);
   border: 1px solid var(--hdms-control-edge);
 }
+
+/* A route step highlights its action only. Road/place names stay ordinary. */
+.hdms-guide-step-lead {
+  display: flex;
+  align-items: start;
+  gap: .35em;
+  min-inline-size: 0;
+}
+.hdms-guide-step-text { min-inline-size: 0; overflow-wrap: anywhere; }
+.hdms-guide-step-text .doh-detour-step-detail[data-guide-body] { margin: 0; font: inherit; }
+.hdms-guide-action { font-weight: 700; }
+:is([data-citizen-theme], [data-admin-theme]) .hdms-guide-action { color: var(--status-warning-low-ink); }

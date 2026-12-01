@@ -40,9 +40,20 @@ for (const theme of ["ธีมสว่าง", "ธีมมืด"]) {
     const surface = text.locator("xpath=ancestor::div[contains(@class,'max-h-48')]");
     const ratio = await contrast(text, surface);
     expect(ratio).toBeGreaterThanOrEqual(4.5);
+    const forwardStep = text.locator("xpath=ancestor::*[@data-guidance-maneuver]");
+    for (const part of [forwardStep.locator("strong"), forwardStep.locator("[data-guide-body]")]) {
+      await expect(part).toBeVisible();
+      expect(await contrast(part, surface)).toBeGreaterThanOrEqual(4.5);
+    }
     const second = page.getByRole("dialog").getByText("เลี้ยวซ้ายเข้าสู่ทางหลวงชนบท", { exact: true });
     await expect(second).toBeVisible();
     expect(await contrast(second, surface)).toBeGreaterThanOrEqual(4.5);
+    const turnStep = second.locator("xpath=ancestor::*[@data-guidance-maneuver]");
+    const action = turnStep.locator("strong");
+    const road = turnStep.locator("[data-guide-body]");
+    await expect(action).toHaveText("เลี้ยวซ้ายเข้าสู่");
+    await expect(road).toHaveText("ทางหลวงชนบท");
+    for (const part of [action, road]) expect(await contrast(part, surface)).toBeGreaterThanOrEqual(4.5);
     const backward = page.getByRole("dialog").getByRole("button", { name: /ขากลับ/ });
     await backward.click();
     const reverse = page.getByRole("dialog").getByText("ตรงไปตามขากลับที่ตรวจสอบแล้ว", { exact: true });

@@ -182,8 +182,8 @@ test.describe("Public detour endpoints on mobile", () => {
       return buildMapDetourEndpointPopup(route, point, null, direction, [], marker, true);
     };
     expect(render("FORWARD")).toContain('data-guidance-maneuver="turn_left"');
-    expect(render("FORWARD")).toContain(">เลี้ยวซ้าย</span>");
-    expect(render("FORWARD")).toContain(">ผ่านโรงเรียน</p>");
+    expect(render("FORWARD")).toContain('hdms-guide-action">เลี้ยวซ้าย</strong>');
+    expect(render("FORWARD")).toContain("data-guide-body>ผ่านโรงเรียน</span>");
     expect(render("FORWARD").match(/doh-detour-step-title/g)).toHaveLength(1);
     expect(render("REVERSE")).toContain("ยังไม่มีคำแนะนำเลี้ยวทีละขั้นสำหรับทิศทางขากลับ");
     expect(render("REVERSE")).not.toContain("เลี้ยวซ้ายผ่านโรงเรียน");

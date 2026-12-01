@@ -104,6 +104,8 @@ export interface DetourTimelineStep {
   title: string;
   detail: string;
   badge: string;
+  /** Original separator before the body of a recognized saved maneuver. */
+  inlineSeparator?: string;
 }
 
 export interface DetourTimelinePresentation {
@@ -166,7 +168,9 @@ export function presentSavedDetourStep(raw: string, stepNumber: number): DetourT
   for (const { prefix, iconType, title } of STEP_PREFIXES) {
     const lead = text.match(prefix)?.[0];
     if (!lead) continue;
-    let detail = text.slice(lead.length).replace(/^\s*[:：]\s*/, "").trim();
+    const suffix = text.slice(lead.length);
+    const inlineSeparator = suffix.match(/^\s*(?:[:：]\s*)?/)?.[0] ?? "";
+    let detail = suffix.slice(inlineSeparator.length).trimEnd();
     // A saved departure may also carry the first travelled segment. The
     // start badge describes a map position, not the length of that segment.
     if (iconType === "start" && distance) detail = [detail, distance[0].trim()].filter(Boolean).join(" ");
@@ -175,7 +179,7 @@ export function presentSavedDetourStep(raw: string, stepNumber: number): DetourT
     const content = iconType === "start" || iconType === "end"
       ? presentDetourEndpointStation(detail)
       : { detail, badge: distance?.[1] || "" };
-    return { stepNumber, iconType, title: title || lead, ...content };
+    return { stepNumber, iconType, title: title || lead, ...content, inlineSeparator };
   }
   const labelled = text.match(/^(คำแนะนำ|ใช้ทางออก|ใช้ทางเชื่อม|เลี้ยว)\s*[:：]\s*(.+)$/);
   return { stepNumber, iconType: "instruction", title: labelled?.[1] || text, detail: labelled?.[2] || "", badge: distance?.[1] || "" };

@@ -12,37 +12,16 @@ import { splitDetourAdviceByDirection } from "@/lib/gis-utils";
 import { cleanPublicDetourAdvice, publicDetourDirectionText } from "@/lib/public-detour-guidance";
 import { formatPublicRouteDistance } from "@/lib/public-route-distance";
 import { escapeHtml } from "./popup-html-escape";
-
-function getDetourStepIconSvg(iconType: DetourTimelineStep["iconType"]): string {
-  switch (iconType) {
-    case "start":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" class="hdms-guide-icon doh-detour-step-icon--start shrink-0" aria-hidden="true"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>`;
-    case "end":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--end shrink-0" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>`;
-    case "turn_right":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--turn shrink-0" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg>`;
-    case "turn_left":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--turn shrink-0" aria-hidden="true"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg>`;
-    case "slight_right":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--guide shrink-0" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>`;
-    case "slight_left":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--guide shrink-0" aria-hidden="true"><line x1="17" y1="17" x2="7" y2="7"/><polyline points="17 7 7 7 7 17"/></svg>`;
-    case "uturn":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--uturn shrink-0" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg>`;
-    case "roundabout":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--guide shrink-0" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
-    case "instruction":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" class="hdms-guide-icon shrink-0" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>`;
-    case "straight":
-      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon doh-detour-step-icon--turn shrink-0" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`;
-  }
-}
+import { detourGuidanceArrowheads, detourGuidancePaths, getDetourGuidanceDisplay } from "@/lib/detour-guidance-display";
 
 export function buildDetourStepsHtml(steps: DetourTimelineStep[]): string {
   return steps
     .map((step, idx) => {
       const isLast = idx === steps.length - 1;
-      const iconSvg = getDetourStepIconSvg(step.iconType);
+      const { prefix, action, separator, body, below } = getDetourGuidanceDisplay(step);
+      const paths = detourGuidancePaths[step.iconType].map(path => `<path d="${path}"/>`).join("");
+      const arrowhead = detourGuidanceArrowheads[step.iconType];
+      const paint = step.iconType === "start" ? 'fill="currentColor"' : 'fill="none" stroke="currentColor"';
 
       return `
       <li class="doh-detour-step-row relative flex items-start" data-guidance-maneuver="${step.iconType}">
@@ -52,15 +31,15 @@ export function buildDetourStepsHtml(steps: DetourTimelineStep[]): string {
         </div>
         <div class="doh-detour-step-card hdms-guide-card flex-1 min-w-0 rounded-lg border shadow-sm">
           <div class="doh-detour-step-top">
-            <div class="doh-detour-step-lead">
-              ${iconSvg}
-              <span class="doh-detour-step-title hdms-guide-title font-bold text-xs font-heading break-words">${escapeHtml(step.title)}</span>
+            <div class="doh-detour-step-lead hdms-guide-step-lead">
+              <svg width="15" height="15" viewBox="0 0 24 24" ${paint} stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="hdms-guide-icon shrink-0" aria-hidden="true" data-guide-glyph="${step.iconType}">${arrowhead ? `<polyline points="${arrowhead}"/>` : ""}${paths}</svg>
+              <span class="hdms-guide-step-text">${escapeHtml(prefix)}${action ? `<strong class="doh-detour-step-title hdms-guide-title hdms-guide-action">${escapeHtml(action)}</strong>` : ""}${body ? `${action ? escapeHtml(separator) : ""}<span class="${action ? "doh-detour-step-detail hdms-guide-copy" : "doh-detour-step-title hdms-guide-copy"}" data-guide-body>${escapeHtml(body)}</span>` : ""}</span>
             </div>
             ${step.badge ? `<span class="doh-detour-step-badge hdms-guide-badge shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold">
               ${escapeHtml(step.badge)}
             </span>` : ""}
           </div>
-          ${step.detail ? `<p class="doh-detour-step-detail hdms-guide-copy mt-1 text-xs leading-relaxed break-words [overflow-wrap:anywhere]">${escapeHtml(step.detail)}</p>` : ""}
+          ${below ? `<p class="doh-detour-step-detail hdms-guide-copy mt-1 text-xs leading-relaxed break-words [overflow-wrap:anywhere]">${escapeHtml(below)}</p>` : ""}
         </div>
       </li>
     `;

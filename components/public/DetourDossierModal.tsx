@@ -1,28 +1,21 @@
 "use client";
 
 import React from "react";
+import { DetourGuidanceLead } from "@/components/DetourGuidanceStep";
+import { getDetourGuidanceDisplay } from "@/lib/detour-guidance-display";
 import { DetourRouteMiniMap } from "@/components/map/DetourRouteMiniMap";
 import { DetourLongdoComparison } from "./DetourLongdoComparison";
 import { DetourEndpointDetailsCard } from "./DetourEndpointDetailsCard";
 import {
   ArrowLeftRight,
-  ArrowUp,
-  ArrowUpLeft,
-  ArrowUpRight,
   BookOpen,
   CheckCircle2,
   Clock,
-  CornerUpLeft,
-  CornerUpRight,
   ExternalLink,
-  Flag,
   Link2,
-  List,
   MapPin,
   Milestone,
-  RefreshCw,
   Route,
-  Undo2,
   X,
 } from "lucide-react";
 import type { DetourRoute, SystemDataPayload } from "@/db/default-data";
@@ -39,33 +32,8 @@ import {
   getDetourTimelinePresentation,
   isDetourDirectionAllowed,
   isRecordedDetourDirection,
-  type DetourTimelineStep,
 } from "@/lib/detour-presentation";
 
-function renderStepIcon(iconType: DetourTimelineStep["iconType"]) {
-  switch (iconType) {
-    case "start":
-      return <MapPin aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "end":
-      return <Flag aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "turn_left":
-      return <CornerUpLeft aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "turn_right":
-      return <CornerUpRight aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "slight_left":
-      return <ArrowUpLeft aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "slight_right":
-      return <ArrowUpRight aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "uturn":
-      return <Undo2 aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "roundabout":
-      return <RefreshCw aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "instruction":
-      return <List aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-    case "straight":
-      return <ArrowUp aria-hidden="true" className="w-4 h-4 hdms-guide-icon shrink-0 stroke-[2.5]" />;
-  }
-}
 import { getLinkedEventsForDetour } from "@/lib/event-detour-links";
 import { normalizeMediaUrl } from "@/lib/flood-event-schema";
 import {
@@ -287,37 +255,35 @@ export function DetourDossierModal({
                       />
                     )}
 
-                    {timeline.steps.map((st) => (
-                      <div key={st.stepNumber} className="doh-detour-step-row relative flex items-start" data-guidance-maneuver={st.iconType}>
-                        {/* Step Number Circle */}
-                        <div
-                          aria-hidden="true"
-                          className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full hdms-guide-number text-xs font-black shadow-md"
-                        >
-                          {st.stepNumber}
-                        </div>
-
-                        {/* Step Card */}
-                        <div className="citizen-detour-step doh-detour-step-card hdms-guide-card flex-1 min-w-0 rounded-lg border shadow-sm">
-                          <div className="doh-detour-step-top">
-                            <div className="doh-detour-step-lead">
-                              {renderStepIcon(st.iconType)}
-                              <span className="doh-detour-step-title font-heading font-bold hdms-guide-title break-words">
-                                {st.title}
-                              </span>
-                            </div>
-                            {st.badge && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
-                              {st.badge}
-                            </span>}
+                    {timeline.steps.map((st) => {
+                      const { below } = getDetourGuidanceDisplay(st);
+                      return (
+                        <div key={st.stepNumber} className="doh-detour-step-row relative flex items-start" data-guidance-maneuver={st.iconType}>
+                          {/* Step Number Circle */}
+                          <div
+                            aria-hidden="true"
+                            className="relative z-10 flex h-7 w-7 shrink-0 items-center justify-center rounded-full hdms-guide-number text-xs font-black shadow-md"
+                          >
+                            {st.stepNumber}
                           </div>
-                          {st.detail && (
-                            <p className="doh-detour-step-detail hdms-guide-copy break-words">
-                              {st.detail}
-                            </p>
-                          )}
+
+                          {/* Step Card */}
+                          <div className="citizen-detour-step doh-detour-step-card hdms-guide-card flex-1 min-w-0 rounded-lg border shadow-sm">
+                            <div className="doh-detour-step-top">
+                              <DetourGuidanceLead step={st} />
+                              {st.badge && <span className="doh-detour-step-badge hdms-guide-badge rounded-md border font-mono">
+                                {st.badge}
+                              </span>}
+                            </div>
+                            {below && (
+                              <p className="doh-detour-step-detail hdms-guide-copy break-words">
+                                {below}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="hdms-guide-card hdms-guide-warning rounded-2xl border p-3.5 text-xs leading-relaxed">

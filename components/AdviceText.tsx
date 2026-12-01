@@ -1,5 +1,7 @@
 import React from "react";
 import { parseAdviceText } from "@/lib/advice-format";
+import { DetourGuidanceLead } from "./DetourGuidanceStep";
+import { getDetourGuidanceDisplay } from "@/lib/detour-guidance-display";
 import { presentSavedDetourStep } from "@/lib/detour-presentation";
 
 // Shows detour advice the way the owner's document does: a bold direction heading, numbered steps with a bold
@@ -41,16 +43,27 @@ export function AdviceText({
         }
         if (block.kind === "step") {
           const step = presentSavedDetourStep([block.label, block.text].filter(Boolean).join(" "), Number(block.number));
-          const badge = (step.iconType === "start" || step.iconType === "end") ? step.badge : "";
-          const label = badge ? block.label || `${step.title}:` : block.label;
+          const { below: formattedBelow } = getDetourGuidanceDisplay(step);
+          const below = block.label && !step.badge ? block.text : formattedBelow;
+          const endpoint = step.iconType === "start" || step.iconType === "end";
+          const recordedMeters = step.badge.match(/^([0-9]+(?:\.[0-9]+)?)\s*(กม\.|ม\.)$/);
+          // Keep tiny legacy distances as part of staff prose, so an
+          // unsupported distance is not promoted to a validated metric badge.
+          const unverifiedBadge = !!recordedMeters && Number(recordedMeters[1]) * (recordedMeters[2] === "กม." ? 1000 : 1) <= 1;
+          const legacySuffix = unverifiedBadge ? block.text.match(/\s*\([^()]*\)\s*$/)?.[0] ?? "" : "";
+          const shownStep = block.label ? { ...step, title: block.label } :
+            { ...step, detail: step.detail + legacySuffix };
+
           return (
-            <div key={index} className="flex flex-wrap items-start gap-[0.5em]" data-advice-step={block.number}>
-              <span className="w-[1.667em] shrink-0 text-right font-bold tabular-nums text-amber-300">{block.number}.</span>
-              <span className="min-w-0 flex-1 break-words" data-advice-step-detail>
-                {label && <strong className="font-bold text-amber-200">{label} </strong>}
-                {badge ? step.detail : block.text}
-              </span>
-              {badge && <span className="doh-detour-step-badge hdms-guide-badge shrink-0 rounded-full border px-2 py-0.5 font-semibold">{badge}</span>}
+            <div key={index} className="flex flex-wrap items-start gap-[0.5em]" data-advice-step={block.number} data-guidance-maneuver={step.iconType}>
+              <span className="w-[1.667em] shrink-0 text-right font-semibold tabular-nums hdms-guide-copy">{block.number}.</span>
+              <div className="min-w-0 flex-1 break-words" data-advice-step-detail>
+                {step.iconType === "instruction" ? <span className="hdms-guide-copy">{block.text}</span> : <>
+                  <DetourGuidanceLead step={shownStep} inlineEndpointBody={endpoint ? below : undefined} />
+                  {!endpoint && below && <p className="doh-detour-step-detail hdms-guide-copy">{below}</p>}
+                </>}
+              </div>
+              {step.iconType !== "instruction" && !unverifiedBadge && step.badge && <span className="doh-detour-step-badge hdms-guide-badge shrink-0 rounded-full border px-2 py-0.5 font-semibold">{step.badge}</span>}
             </div>
           );
         }
