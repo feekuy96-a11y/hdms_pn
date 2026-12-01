@@ -152,8 +152,17 @@ test("citizen keeps active road mask through split and grouped markers", async (
   const openMap = async () => { if (isMobile) await hit(nav.getByRole("button", { name: "แผนที่", exact: true })); };
   await openList();
   const road = page.getByRole("button", { name: "ทล.43", exact: true }).filter({ visible: true });
-  await hit(road);
-  await expect(road).toHaveAttribute("aria-pressed", "true");
+  const filters = page.getByRole("group", { name: "ตัวกรองรายการหน้าประชาชน" }).filter({ visible: true });
+  const mobileRoad = filters.getByRole("combobox", { name: "สายทาง", exact: true });
+  const assertSelectedRoad = async () => {
+    if (isMobile) await expect(filters.locator("select[data-hdms-select-value]")).toHaveValue("43");
+    else await expect(road).toHaveAttribute("aria-pressed", "true");
+  };
+  if (isMobile) {
+    await hit(mobileRoad);
+    await hit(filters.getByRole("option", { name: "ทล.43", exact: true }));
+  } else await hit(road);
+  await assertSelectedRoad();
   await openMap();
   const map = page.locator("[data-hdms-map]");
   const layers = map.locator("[data-public-layer-opacities]");
@@ -190,5 +199,5 @@ test("citizen keeps active road mask through split and grouped markers", async (
   await hit(layerButton);
   await assertMask(1);
   await openList();
-  await expect(road).toHaveAttribute("aria-pressed", "true");
+  await assertSelectedRoad();
 });
