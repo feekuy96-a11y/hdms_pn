@@ -16,10 +16,11 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   test.skip(!enabled,"Build with a fixture key");
   if (isMobile) await page.setViewportSize({width:320,height:568});
   let searches=0, reverse=0, fail=false;
+  const longName = "โรงพยาบาลปัตตานี (ทดสอบ) อาคารบริการการแพทย์เฉพาะทางและศูนย์ประสานงานผู้ป่วยนอกเมืองปัตตานี";
   const cors={"access-control-allow-origin":"*"};
   await page.route("https://search.longdo.com/mapsearch/json/search?**",r=>{
     searches++;
-    return r.fulfill({json:{data:[{id:"pattani",name:"โรงพยาบาลปัตตานี (ทดสอบ)",lon:101.249,lat:6.869}]},headers:cors});
+    return r.fulfill({json:{data:[{id:"pattani",name:longName,address:"ถนนหนองจิก ตำบลสะบารัง อำเภอเมืองปัตตานี จังหวัดปัตตานี",lon:101.249,lat:6.869},{id:"second",name:"สถานพยาบาลอีกแห่ง",lon:101.25,lat:6.86}]},headers:cors});
   });
   await page.route("https://api.longdo.com/map/services/address?**",r=>{
     reverse++;
@@ -36,6 +37,20 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   const result=dialog.getByRole("button",{name:/โรงพยาบาลปัตตานี \(ทดสอบ\)/});
   await expect(result).toBeVisible();
   expect(searches).toBe(1);
+  const checkRows = async ()=>{
+    const row = await result.boundingBox();
+    const sub = await dialog.getByRole("button",{name:/สถานพยาบาลอีกแห่ง/}).boundingBox();
+    expect(row?.width).toBeGreaterThan(220);
+    expect(sub?.y).toBeGreaterThanOrEqual((row?.y??0)+(row?.height??0));
+    const overflow = await dialog.evaluate(el=>el.scrollWidth>el.clientWidth);
+    expect(overflow).toBe(false);
+  };
+  await checkRows();
+  if(isMobile){
+    await page.setViewportSize({width:390,height:740});
+    await checkRows();
+    await page.setViewportSize({width:320,height:568});
+  }
   await result.click();
   await expect(dialog).toBeHidden();
   await trigger.click();
@@ -45,7 +60,20 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
     await dialog.getByRole("button",{name:"เลือกจุดบนแผนที่",exact:true}).click();
     await expect(page.getByText("แตะพื้นที่ว่างบนแผนที่เพื่อดูชื่อพื้นที่")).toBeVisible();
     expect(reverse).toBe(0);
-    await page.locator(".hdms-map-canvas").click({position:{x:350,y:270}});
+    const canvas = page.locator(".hdms-map-canvas");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("map canvas missing");
+    const x = box.x+350, y = box.y+270;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+42,y+16,{steps:6});
+    await page.mouse.up();
+    // Some browsers suppress this click; force the follow-up to cover those that emit it.
+    await canvas.dispatchEvent("click",{clientX:x+42,clientY:y+16,button:0});
+    await expect(dialog).toBeHidden();
+    expect(reverse).toBe(0);
+    await expect(page.getByText("แตะพื้นที่ว่างบนแผนที่เพื่อดูชื่อพื้นที่")).toBeVisible();
+    await canvas.click({position:{x:350,y:270}});
   }
   await expect(dialog.getByText(region,{exact:true})).toBeVisible();
   expect(reverse).toBe(1);
@@ -56,5 +84,11 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
   await page.getByRole("button",{name:"เลเยอร์",exact:true}).click();
-  await expect(page.getByRole("region",{name:"เลเยอร์และสัญลักษณ์แผนที่"})).toBeVisible();
+  const layers=page.getByRole("region",{name:"เลเยอร์และสัญลักษณ์แผนที่"});
+  await expect(layers).toBeVisible();
+  await layers.getByRole("button",{name:"ถนน OSM",exact:true}).click();
+  await expect(trigger).toHaveCount(0);
+  if(!await layers.isVisible()) await page.getByRole("button",{name:"เลเยอร์",exact:true}).click();
+  await layers.getByRole("button",{name:"Longdo",exact:true}).click();
+  await expect(trigger).toBeVisible();
 });
