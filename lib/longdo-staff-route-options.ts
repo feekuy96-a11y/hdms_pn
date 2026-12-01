@@ -1,4 +1,6 @@
 export type StaffRoutePoint = [number, number];
+export type StaffDirectionMode = "TWO_WAY" | "FORWARD_ONLY" | "REVERSE_ONLY";
+export type StaffDirection = "FORWARD" | "REVERSE";
 export type StaffAlternative = { id: number; line: StaffRoutePoint[][] };
 const MAX_OPTIONS = 3;
 const MAX_FEATURES = 500;
@@ -17,6 +19,18 @@ function meters(a: StaffRoutePoint, b: StaffRoutePoint) {
 
 export function isStaffDraftLine(line: StaffRoutePoint[]): boolean {
   return line.length >= 2 && line.length <= MAX_POINTS && line.every(point) && meters(line[0], line[line.length - 1]) >= 5;
+}
+
+export function staffDraftForDirection(
+  forward: StaffRoutePoint[], reverse: StaffRoutePoint[], mode: StaffDirectionMode,
+  direction: StaffDirection, sharedTwoWay: boolean,
+): StaffRoutePoint[] {
+  if (direction === "FORWARD") return mode === "REVERSE_ONLY" ? [] : forward;
+  if (mode === "FORWARD_ONLY") return [];
+  if (reverse.length) return reverse;
+  // This is only the independent request's input and the draft reference on
+  // the comparison map. It can never be used as a Longdo result.
+  return mode === "TWO_WAY" && sharedTwoWay && isStaffDraftLine(forward) ? forward.slice().reverse() : [];
 }
 
 export function parseStaffAlternatives(data: unknown, draft: StaffRoutePoint[]): StaffAlternative[] {

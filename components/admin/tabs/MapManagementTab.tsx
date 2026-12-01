@@ -192,7 +192,15 @@ export function MapManagementTab({
   const needsCarriagewayChoice = bothDirections && !effectiveCarriageway;
   const twoWayDividedDetour = routeMode === "DETOUR" && bothDirections && effectiveCarriageway === "DIVIDED";
   const supportsTwoWayLineEdit = twoWayDividedDetour || isDividedBothFlood;
+  // Hydration may infer SHARED for legacy records. Only an explicit choice
+  // in this draft authorizes the preview to swap endpoints for a new request.
+  const staffDraftScope = `${routeMode}:${editingRoute?.id || routeEditId || "new"}`;
+  const [staffSharedDraftScope, setStaffSharedDraftScope] = React.useState<string | null>(null);
+  if (staffSharedDraftScope !== null && staffSharedDraftScope !== staffDraftScope) {
+    setStaffSharedDraftScope(null);
+  }
   const changeCarriagewayChoice = (value: "" | "SHARED" | "DIVIDED") => {
+    setStaffSharedDraftScope(routeMode === "DETOUR" && value === "SHARED" ? staffDraftScope : null);
     if (value === effectiveCarriageway) return;
     setCarriagewayChoice(value);
     routingRequest.current += 1;
@@ -480,6 +488,7 @@ export function MapManagementTab({
 
   // Clear Route
   const handleClearRoute = () => {
+    setStaffSharedDraftScope(null);
     resetFreeGeometryHistory(true);
     resetFloodSituationState();
     resetBaseFormState(offlineForm.pauseLocalStorage || isAdminFormOffline() || (editingRoute?.type === "FLOOD" && Boolean(routeEditId)));
@@ -655,7 +664,7 @@ export function MapManagementTab({
         <DraftRecoveryBanner
           recoverableDraft={offlineForm.pauseLocalStorage ? null : recoverableDraft}
           routeEditId={routeEditId}
-          onRestore={handleRestoreSavedDraft}
+          onRestore={() => { setStaffSharedDraftScope(null); handleRestoreSavedDraft(); }}
           onClear={() => {
             clearAdminMapDraft();
             setRecoverableDraft(null);
@@ -739,6 +748,7 @@ export function MapManagementTab({
           detourGoogleMapsUrlFwd, setDetourGoogleMapsUrlFwd,
           detourGoogleMapsUrlRev, setDetourGoogleMapsUrlRev,
           draftCoordinates, draftReverseCoordinates,
+          staffSharedTwoWay: detourDirectionMode === "TWO_WAY" && carriagewayChoice === "SHARED" && staffSharedDraftScope === staffDraftScope,
           onGenerateAdvice: handleGenerateDetourAdviceClick,
         }}
         floodProps={{

@@ -6,8 +6,8 @@ import { ActionButton } from "@/components/admin/ui";
 import { createDetourComparisonLimiter } from "@/lib/detour-longdo-review";
 import { canUseConfiguredLongdoPreview } from "@/lib/longdo-staff-preview-origin";
 import {
-  fetchStaffAlternatives, isStaffDraftLine, shouldShowStaffFixture, staffFixtureAlternatives,
-  type StaffAlternative, type StaffRoutePoint,
+  fetchStaffAlternatives, isStaffDraftLine, shouldShowStaffFixture, staffDraftForDirection, staffFixtureAlternatives,
+  type StaffAlternative, type StaffDirectionMode, type StaffRoutePoint,
 } from "@/lib/longdo-staff-route-options";
 
 type Mode = "fixture" | "live" | "off";
@@ -23,25 +23,27 @@ const clientMode = (): Mode => {
   return canUseConfiguredLongdoPreview(optIn, window.location.origin, approvedOrigin, browserKey) ? "live" : "off";
 };
 
-export function StaffLongdoRoutePreview({ forward, reverse, directionMode }: {
+export function StaffLongdoRoutePreview({ forward, reverse, directionMode, sharedTwoWay }: {
   forward: StaffRoutePoint[];
   reverse: StaffRoutePoint[];
-  directionMode: "TWO_WAY" | "FORWARD_ONLY" | "REVERSE_ONLY";
+  directionMode: StaffDirectionMode;
+  sharedTwoWay: boolean;
 }) {
   const mode = useSyncExternalStore(listen, clientMode, serverMode);
   if (mode === "off") return null;
-  return <DirectionPreview forward={forward} reverse={reverse} directionMode={directionMode} mode={mode} />;
+  return <DirectionPreview forward={forward} reverse={reverse} directionMode={directionMode} sharedTwoWay={sharedTwoWay} mode={mode} />;
 }
 
-function DirectionPreview({ forward, reverse, directionMode, mode }: {
+function DirectionPreview({ forward, reverse, directionMode, sharedTwoWay, mode }: {
   forward: StaffRoutePoint[];
   reverse: StaffRoutePoint[];
-  directionMode: "TWO_WAY" | "FORWARD_ONLY" | "REVERSE_ONLY";
+  directionMode: StaffDirectionMode;
+  sharedTwoWay: boolean;
   mode: Exclude<Mode, "off">;
 }) {
   const [requested, select] = useState<"FORWARD" | "REVERSE">("FORWARD");
   const direction = directionMode === "REVERSE_ONLY" ? "REVERSE" : directionMode === "FORWARD_ONLY" ? "FORWARD" : requested;
-  const line = direction === "FORWARD" ? forward : reverse;
+  const line = useMemo(() => staffDraftForDirection(forward, reverse, directionMode, direction, sharedTwoWay), [forward, reverse, directionMode, direction, sharedTwoWay]);
   const fingerprint = useMemo(() => JSON.stringify(line), [line]);
   return <section aria-label="เทียบแนวทางเลี่ยงสำหรับเจ้าหน้าที่" className="hdms-guide-card space-y-2 rounded-lg border p-3 text-xs">
     <h3 className="hdms-guide-title font-bold">เทียบแนวทางเลี่ยง Longdo ก่อนบันทึก</h3>

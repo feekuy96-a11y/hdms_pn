@@ -53,6 +53,14 @@ test("staff Longdo fixture chooses an alternative without replacing the HDMS dra
   expect(hits.slice(calls)).not.toContain("upsertDetourRouteAction");
   await panel.getByRole("button", { name: "B → A", exact: true }).click();
   await expect(choice).toHaveCount(0);
-  await expect(calculate).toBeDisabled();
+  await expect(calculate).toBeEnabled();
+  await calculate.click();
+  await expect(panel.getByRole("status")).toHaveText("พบ 3 แนวที่แสดงได้");
+  if (isMobile) await choice.tap();
+  else { await choice.focus(); await choice.press("Enter"); }
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+  await expect(a).toHaveValue(savedA);
+  await expect(b).toHaveValue(savedB);
+  expect(hits.slice(calls)).not.toContain("upsertDetourRouteAction");
 });
 
