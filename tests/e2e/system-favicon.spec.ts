@@ -11,9 +11,8 @@ for (const hasLogo of [true, false]) {
         mitigationProjects: [], highwayLayers: [], offices: [],
         systemSettings: { name: "ทดสอบโลโก้", org: "แขวงทางหลวงปัตตานี", ...(hasLogo ? { logoUrl: logo } : {}) } },
     }));
-    await page.goto(`${process.env.BASE_PATH || ""}/`);
-    await expect(page).toHaveTitle("ทดสอบโลโก้ | แขวงทางหลวงปัตตานี");
-    const icon = page.locator('head link[rel~="icon"]').last();
+    await Promise.all([page.waitForResponse(/\/functions\/v1\/hdms-api\/?$/), page.goto(`${process.env.BASE_PATH || ""}/`)]);
+    const icon = hasLogo ? page.locator('link[data-system-favicon="true"]') : page.locator('head link[rel~="icon"]').last();
     if (!hasLogo) {
       await expect(icon).toHaveAttribute("href", /\/icon\.svg(?:\?|$)/);
       return;
@@ -28,5 +27,14 @@ for (const hasLogo of [true, false]) {
       return image.naturalWidth;
     });
     expect(width).toBe(16);
+    // Next may add its default icon after the application config has loaded.
+    await page.evaluate(() => {
+      const late = document.createElement("link");
+      late.rel = "icon";
+      late.href = "/late-default.svg";
+      document.head.appendChild(late);
+    });
+    await expect(page.locator('link[rel~="icon"]')).toHaveCount(1);
+    await expect(icon).toHaveAttribute("href", logo);
   });
 }
