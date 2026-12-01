@@ -18,6 +18,8 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   if (isMobile) await page.setViewportSize({width:320,height:568});
   let searches=0, reverse=0, fail=false;
   const reversePoints:string[] = [];
+  await page.route(/https:\/\/(?:ms\.longdo\.com|(?:[a-z]+\.)?tile\.openstreetmap\.org)\//,r=>
+    r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>'}));
   const longName = "โรงพยาบาลปัตตานี (ทดสอบ) อาคารบริการการแพทย์เฉพาะทางและศูนย์ประสานงานผู้ป่วยนอกเมืองปัตตานี";
   const cors={"access-control-allow-origin":"*"};
   await page.route("https://search.longdo.com/mapsearch/json/search?**",r=>{
@@ -110,11 +112,11 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   await page.getByRole("button",{name:"เลเยอร์",exact:true}).click();
   const layers=page.getByRole("region",{name:"เลเยอร์และสัญลักษณ์แผนที่"});
   await expect(layers).toBeVisible();
-  await layers.getByRole("button",{name:"ถนน OSM",exact:true}).click();
+  await layers.getByRole("combobox",{name:"เลือกแผนที่ฐาน",exact:true}).selectOption("road");
   await expect(trigger).toHaveCount(0);
   await expect(page.locator(".hdms-longdo-selected-point")).toHaveCount(0);
   if(!await layers.isVisible()) await page.getByRole("button",{name:"เลเยอร์",exact:true}).click();
-  await layers.getByRole("button",{name:"Longdo",exact:true}).click();
+  await layers.getByRole("combobox",{name:"เลือกแผนที่ฐาน",exact:true}).selectOption("longdo");
   await expect(trigger).toBeVisible();
 });
 

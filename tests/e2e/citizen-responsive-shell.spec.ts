@@ -2,6 +2,10 @@ import { expect, test } from "@playwright/test";
 import { resolveCitizenOfficeDirectory } from "../../components/public/citizen-office-directory";
 
 const base = process.env.BASE_PATH || "";
+const mockStreetTiles = async (page: import("@playwright/test").Page) => {
+  await page.route(/https:\/\/(?:[a-z]+\.)?tile\.openstreetmap\.org\//, route =>
+    route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>' }));
+};
 const date = "2026-11-25T07:20:00.000Z";
 const coords = [[101.186, 6.881], [101.205, 6.892]];
 const payload = {
@@ -106,6 +110,7 @@ test("mobile shortcuts fit with 44px hit regions and desktop keeps the existing 
 });
 
 test("citizen theme inverts active filters without dimming the basemap or overlays", async ({ page }) => {
+  await mockStreetTiles(page);
   await page.route("**/functions/v1/hdms-api", (route) => route.fulfill({ json: payload }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + "/");
@@ -155,10 +160,10 @@ test("citizen theme inverts active filters without dimming the basemap or overla
   await layers.click();
   const legend = page.getByRole("region", { name: "เลเยอร์และสัญลักษณ์แผนที่" });
   await expect(legend).toHaveCSS("background-color", "rgb(26, 45, 62)");
-  const street = legend.getByRole("button", { name: "ถนน OSM", exact: true });
-  await street.click();
-  await expect(street).toHaveCSS("background-color", "rgb(172, 209, 226)");
-  await expect(street).toHaveAttribute("aria-pressed", "true");
+  const street = legend.getByRole("combobox", { name: "เลือกแผนที่ฐาน", exact: true });
+  await street.selectOption("road");
+  await expect(street).toHaveValue("road");
+  await expect(page.locator("[data-hdms-map]")).toHaveAttribute("data-active-base-map", "road");
   await expect(legend.locator(".hdms-map-symbol svg").first()).toBeVisible();
   await layers.click();
   await nav.getByRole("button", { name: "ติดต่อ", exact: true }).click();
@@ -388,6 +393,7 @@ test("public route dock moves left on desktop without changing mobile navigation
 });
 
 test("public map starts with four grouped tools and keeps one layer panel and the same viewport", async ({ page, isMobile }) => {
+  await mockStreetTiles(page);
   await page.route("**/functions/v1/hdms-api", (route) => route.fulfill({ json: payload }));
   await page.setViewportSize({ width: isMobile ? 320 : 1280, height: isMobile ? 568 : 900 });
   await page.goto(base + "/");
@@ -433,10 +439,11 @@ test("public map starts with four grouped tools and keeps one layer panel and th
     await expect(panel.getByRole("heading", { name: "แผนที่ฐาน", exact: true })).toBeVisible();
     await expect(panel.getByRole("heading", { name: "แสดงบนแผนที่", exact: true })).toBeVisible();
     expect(await panel.locator(".citizen-visibility label").evaluateAll(rows => rows.every(row => row.getBoundingClientRect().height >= 44))).toBe(true);
-    await expect(panel.getByRole("button", { name: "Longdo", exact: true })).toBeAttached();
-    await expect(panel.getByRole("button", { name: "ดาวเทียม", exact: true })).toBeAttached();
-    await panel.getByRole("button", { name: "ถนน OSM", exact: true }).click();
-    await expect(panel.getByRole("button", { name: "ถนน OSM", exact: true })).toHaveAttribute("aria-pressed","true");
+    const selector = panel.getByRole("combobox", { name: "เลือกแผนที่ฐาน", exact: true });
+    await expect(selector.getByRole("option")).toHaveText(["Longdo", "ถนน OSM", "ดาวเทียม"]);
+    await selector.selectOption("road");
+    await expect(selector).toHaveValue("road");
+    await expect(page.locator("[data-hdms-map]")).toHaveAttribute("data-active-base-map", "road");
     await panel.getByText("ตั้งค่าเพิ่มเติม", { exact: true }).click();
     await expect(panel.getByRole("button", { name: "แยกช่วง", exact: true })).toBeVisible();
     await panel.getByText("คำอธิบายสัญลักษณ์", { exact: true }).click();

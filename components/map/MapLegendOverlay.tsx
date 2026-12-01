@@ -12,6 +12,13 @@ import legendHint from "./HighwayTypeHint.module.css";
 import { MapStatusRow } from "./MapStatusRow";
 import { isFloodLineVisibleOnCurrentMap } from "./longdo-map-popups";
 
+export const MAP_BASE_LABELS = {
+  longdo: "Longdo",
+  road: "ถนน OSM",
+  sat: "ดาวเทียม",
+} as const;
+export type MapBaseKey = keyof typeof MAP_BASE_LABELS;
+
 export interface MapSidePaneControl {
   controlsId: string;
   openLabel: string;
@@ -50,8 +57,10 @@ interface MapLegendOverlayProps {
   legendRouteList: "MAIN_HIGHWAY" | "SECOND_HIGHWAY" | null;
   setLegendRouteList: (list: "MAIN_HIGHWAY" | "SECOND_HIGHWAY" | null) => void;
   legendRoutes: (type: "MAIN_HIGHWAY" | "SECOND_HIGHWAY") => { code: string; name: string }[];
-  activeBaseMap: "road" | "sat" | "longdo";
-  switchBaseMap: (key: "road" | "sat" | "longdo") => void;
+  activeBaseMap: MapBaseKey;
+  pendingBaseMap?: MapBaseKey | null;
+  baseMapStatus?: string | null;
+  switchBaseMap: (key: MapBaseKey) => void;
   resetCamera: () => void;
   locateUser: () => void;
   onZoomIn: () => void;
@@ -100,6 +109,8 @@ export function MapLegendOverlay({
   setLegendRouteList,
   legendRoutes,
   activeBaseMap,
+  pendingBaseMap,
+  baseMapStatus,
   switchBaseMap,
   resetCamera,
   locateUser,
@@ -222,7 +233,24 @@ export function MapLegendOverlay({
   const floodSwatch = mapStyles.flood?.color || LAYER_CONFIG.FLOOD_RED_LINE.color;
   const detourSwatch = mapStyles.detour?.color || LAYER_CONFIG.DETOUR_YELLOW_LINE.color;
 
-  const baseMapChooser = (
+  const baseMapChooser = publicMode ? (
+    <>
+      <select
+        aria-label="เลือกแผนที่ฐาน"
+        value={pendingBaseMap || activeBaseMap}
+        onChange={(event) => {
+          const key = event.currentTarget.value;
+          if (Object.hasOwn(MAP_BASE_LABELS, key)) switchBaseMap(key as MapBaseKey);
+        }}
+        className="hdms-citizen-basemap-select hdms-map-control w-full min-w-0 rounded-lg"
+      >
+        {(Object.keys(MAP_BASE_LABELS) as MapBaseKey[]).map((key) => (
+          <option key={key} value={key}>{MAP_BASE_LABELS[key]}</option>
+        ))}
+      </select>
+      <p role="status" className="hdms-map-muted text-xs leading-snug empty:hidden">{baseMapStatus}</p>
+    </>
+  ) : (
             <div className="citizen-basemap-options hdms-contrast-switch mt-2.5 pt-2 border-t border-slate-800 grid grid-cols-3 gap-[0.333em] text-[0.75rem]/[1.1rem] font-heading font-bold">
               <button
                 type="button"

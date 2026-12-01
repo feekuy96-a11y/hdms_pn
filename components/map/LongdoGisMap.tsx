@@ -5,7 +5,7 @@ import "leaflet/dist/leaflet.css";
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
-import { MapLegendOverlay, type MapSidePaneControl } from "./MapLegendOverlay";
+import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
@@ -188,10 +188,13 @@ export function LongdoGisMap({
   const floodLinesRef = useRef<Record<string, FloodLineEntry & { baseOpacity: number; filterOpacity: number }>>({});
   const detourLinesRef = useRef<Array<AnimatedLineEntry & { id: string; filterOpacity: number }>>([]);
   const userLocationMarkerRef = useRef<any>(null);
-  const baseLayersRef = useRef<Record<string, any>>({});
-  const currentBaseKeyRef = useRef<string>("longdo");
+  const baseLayersRef = useRef<Partial<Record<MapBaseKey, import("leaflet").TileLayer>>>({});
+  const currentBaseKeyRef = useRef<MapBaseKey>("longdo");
+  const cancelBaseMapLoadRef = useRef<(() => void) | null>(null);
 
-  const [activeBaseMap, setActiveBaseMap] = useState<"road" | "sat" | "longdo">("longdo");
+  const [activeBaseMap, setActiveBaseMap] = useState<MapBaseKey>("longdo");
+  const [pendingBaseMap, setPendingBaseMap] = useState<MapBaseKey | null>(null);
+  const [baseMapStatus, setBaseMapStatus] = useState<string | null>(null);
   const [isLayerControlCollapsed, setIsLayerControlCollapsed] = useState(true);
   const [weatherLiveTest, setWeatherLiveTest] = useState(false);
   const [weatherMapLocation, setWeatherMapLocation] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -495,6 +498,7 @@ export function LongdoGisMap({
     return () => {
       isMounted = false;
       initialResizeTimers.forEach(clearTimeout);
+      cancelBaseMapLoadRef.current?.();
       setIsMapPopupOpen(false);
       setMapReady(false);
       if (leafletMapRef.current) {
@@ -575,18 +579,74 @@ export function LongdoGisMap({
     return () => { container.style.cursor = ""; };
   }, [adminPickMode]);
 
-  // 3. Switch Base Map Tile
-  const switchBaseMap = (key: "road" | "sat" | "longdo") => {
+  // Preserve the current raster and the same Leaflet camera/overlay objects while
+  // the citizen's requested background proves it can draw a visible tile.
+  const switchBaseMap = (key: MapBaseKey) => {
     const map = leafletMapRef.current;
-    const baseLayers = baseLayersRef.current;
-    if (!map || !baseLayers[key]) return;
-
-    if (baseLayers[currentBaseKeyRef.current]) {
-      map.removeLayer(baseLayers[currentBaseKeyRef.current]);
+    const layers = baseLayersRef.current;
+    const requested = layers[key];
+    if (!map || !requested) return;
+    cancelBaseMapLoadRef.current?.();
+    if (key === currentBaseKeyRef.current) {
+      setPendingBaseMap(null);
+      setBaseMapStatus(null);
+      return;
     }
-    baseLayers[key].addTo(map);
-    currentBaseKeyRef.current = key;
-    setActiveBaseMap(key);
+
+    const previousKey = currentBaseKeyRef.current;
+    const previous = layers[previousKey];
+    const commit = () => {
+      requested.setOpacity(1);
+      currentBaseKeyRef.current = key;
+      setActiveBaseMap(key);
+    };
+    if (!publicMode) {
+      if (previous) map.removeLayer(previous);
+      requested.addTo(map);
+      commit();
+      return;
+    }
+
+    setPendingBaseMap(key);
+    setBaseMapStatus(`กำลังโหลดแผนที่ ${MAP_BASE_LABELS[key]}…`);
+    let finished = false;
+    let loadedTiles = 0;
+    let failedTiles = 0;
+    const detach = () => {
+      clearTimeout(timer);
+      requested.off("tileload", onTileLoad);
+      requested.off("tileerror", onTileError);
+      requested.off("load", onLoad);
+      cancelBaseMapLoadRef.current = null;
+    };
+    const finish = (keepNewLayer: boolean, report: boolean) => {
+      if (finished) return;
+      finished = true;
+      detach();
+      if (keepNewLayer) {
+        if (previous) map.removeLayer(previous);
+        commit();
+      } else {
+        map.removeLayer(requested);
+        requested.setOpacity(1);
+      }
+      if (report) {
+        setPendingBaseMap(null);
+        setBaseMapStatus(keepNewLayer ? null : `โหลด ${MAP_BASE_LABELS[key]} ไม่สำเร็จ ยังแสดง ${MAP_BASE_LABELS[previousKey]}`);
+      }
+    };
+    const onTileLoad = () => { loadedTiles++; };
+    const onTileError = () => { failedTiles++; };
+    const onLoad = () => finish(loadedTiles > 0 && loadedTiles >= failedTiles, true);
+    const timer = setTimeout(() => finish(false, true), 10_000);
+    cancelBaseMapLoadRef.current = () => finish(false, false);
+    requested.setOpacity(0);
+    requested.on("tileload", onTileLoad).on("tileerror", onTileError).on("load", onLoad);
+    try {
+      requested.addTo(map);
+    } catch {
+      finish(false, true);
+    }
   };
 
   const resetCamera = () => {
@@ -1363,6 +1423,8 @@ export function LongdoGisMap({
         setLegendRouteList={setLegendRouteList}
         legendRoutes={legendRoutes}
         activeBaseMap={activeBaseMap}
+        pendingBaseMap={pendingBaseMap}
+        baseMapStatus={baseMapStatus}
         switchBaseMap={switchBaseMap}
         resetCamera={resetCamera}
         locateUser={locateUser}
