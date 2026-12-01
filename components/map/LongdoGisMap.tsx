@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
+import { LONGDO_VECTOR_BASEMAPS_ENABLED, LONGDO_VECTOR_PROFILES, isLongdoVectorBase, type LongdoVectorBase } from "./longdo-vector-base-profiles";
+import { stageVectorBasemap } from "./stage-vector-basemap";
+import vectorStyle from "./VectorBasemap.module.css";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
 import { MapWeatherHistory } from "./MapWeatherHistory";
@@ -191,8 +194,18 @@ export function LongdoGisMap({
   const baseLayersRef = useRef<Partial<Record<MapBaseKey, import("leaflet").TileLayer>>>({});
   const currentBaseKeyRef = useRef<MapBaseKey>("longdo");
   const cancelBaseMapLoadRef = useRef<(() => void) | null>(null);
+  const vectorHosts = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
+  const activeVector = useRef<{ slot: 0 | 1; close: () => void } | null>(null);
+  const afterBaseCommit = useRef<{ key: MapBaseKey; close: () => void } | null>(null);
+  const [vectorSlot, setVectorSlot] = useState<0 | 1 | null>(null);
 
   const [activeBaseMap, setActiveBaseMap] = useState<MapBaseKey>("longdo");
+  useLayoutEffect(() => {
+    const transition = afterBaseCommit.current;
+    if (transition?.key !== activeBaseMap) return;
+    afterBaseCommit.current = null;
+    transition.close();
+  }, [activeBaseMap]);
   const [pendingBaseMap, setPendingBaseMap] = useState<MapBaseKey | null>(null);
   const [baseMapStatus, setBaseMapStatus] = useState<string | null>(null);
   const [isLayerControlCollapsed, setIsLayerControlCollapsed] = useState(true);
@@ -499,6 +512,8 @@ export function LongdoGisMap({
       isMounted = false;
       initialResizeTimers.forEach(clearTimeout);
       cancelBaseMapLoadRef.current?.();
+      afterBaseCommit.current = null;
+      activeVector.current?.close();
       setIsMapPopupOpen(false);
       setMapReady(false);
       if (leafletMapRef.current) {
@@ -579,9 +594,91 @@ export function LongdoGisMap({
     return () => { container.style.cursor = ""; };
   }, [adminPickMode]);
 
+  function switchVector(key: LongdoVectorBase) {
+    const map = leafletMapRef.current as import("leaflet").Map | null;
+    const layers = baseLayersRef.current;
+    if (!map || !layers.longdo || !LONGDO_VECTOR_BASEMAPS_ENABLED) return;
+    cancelBaseMapLoadRef.current?.();
+    if (currentBaseKeyRef.current === key) {
+      setPendingBaseMap(null);
+      setBaseMapStatus(null);
+      return;
+    }
+    if (typeof WebGL2RenderingContext === "undefined") {
+      setPendingBaseMap(null);
+      setBaseMapStatus("อุปกรณ์นี้ไม่รองรับแผนที่เวกเตอร์ ยังแสดงแผนที่เดิม");
+      return;
+    }
+    const prior = layers[currentBaseKeyRef.current];
+    const priorVector = activeVector.current;
+    const slot = priorVector?.slot === 0 ? 1 : 0;
+    const host = vectorHosts.current[slot];
+    if (!host) return;
+    const fallback = layers.longdo;
+    const fallbackAdded = !map.hasLayer(fallback);
+    if (fallbackAdded) fallback.addTo(map);
+    prior?.bringToFront();
+    const { credits } = LONGDO_VECTOR_PROFILES[key];
+    let shown = false;
+    let closed = false;
+    let failing = false;
+    const handle = { slot, close } as const;
+    function close() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(deadline);
+      stop();
+      if (shown) map?.attributionControl?.removeAttribution(credits);
+      if (activeVector.current === handle) activeVector.current = null;
+      if (cancelBaseMapLoadRef.current === cancel) cancelBaseMapLoadRef.current = null;
+    }
+    function cancel() {
+      close();
+      if (fallbackAdded && !shown) map?.removeLayer(fallback);
+    }
+    function fail() {
+      if (closed || failing) return;
+      failing = true;
+      if (shown && activeVector.current === handle) {
+        cancelBaseMapLoadRef.current?.();
+        currentBaseKeyRef.current = "longdo";
+        afterBaseCommit.current = { key: "longdo", close };
+        setVectorSlot(null);
+        setActiveBaseMap("longdo");
+      } else {
+        cancel();
+        if (shown) return;
+      }
+      setPendingBaseMap(null);
+      setBaseMapStatus(`โหลด ${MAP_BASE_LABELS[key]} ไม่สำเร็จ ยังแสดง ${MAP_BASE_LABELS[currentBaseKeyRef.current]}`);
+    }
+    setPendingBaseMap(key);
+    setBaseMapStatus(`กำลังโหลดแผนที่ ${MAP_BASE_LABELS[key]}…`);
+    const deadline = window.setTimeout(fail, 10_000);
+    cancelBaseMapLoadRef.current = cancel;
+    const stop = stageVectorBasemap(host, map, key, () => {
+      if (closed || failing) return;
+      shown = true;
+      clearTimeout(deadline);
+      cancelBaseMapLoadRef.current = null;
+      afterBaseCommit.current = { key, close: () => {
+        priorVector?.close();
+        if (prior && prior !== fallback) map.removeLayer(prior);
+      } };
+      map.attributionControl?.addAttribution(credits);
+      currentBaseKeyRef.current = key;
+      activeVector.current = handle;
+      setVectorSlot(slot);
+      setActiveBaseMap(key);
+      setPendingBaseMap(null);
+      setBaseMapStatus(null);
+    }, fail);
+  }
+
   // Preserve the current raster and the same Leaflet camera/overlay objects while
   // the requested background proves it can draw a visible tile.
   const switchBaseMap = (key: MapBaseKey) => {
+    if (isLongdoVectorBase(key)) return switchVector(key);
     const map = leafletMapRef.current;
     const layers = baseLayersRef.current;
     const requested = layers[key];
@@ -599,7 +696,21 @@ export function LongdoGisMap({
       requested.setOpacity(1);
       currentBaseKeyRef.current = key;
       setActiveBaseMap(key);
+      if (isLongdoVectorBase(previousKey)) {
+        const priorVector = activeVector.current;
+        setVectorSlot(null);
+        afterBaseCommit.current = { key, close: () => {
+          priorVector?.close();
+          if (key !== "longdo" && layers.longdo) map.removeLayer(layers.longdo);
+        } };
+      }
     };
+    if (isLongdoVectorBase(previousKey) && key === "longdo" && map.hasLayer(requested)) {
+      commit();
+      setPendingBaseMap(null);
+      setBaseMapStatus(null);
+      return;
+    }
     setPendingBaseMap(key);
     setBaseMapStatus(`กำลังโหลดแผนที่ ${MAP_BASE_LABELS[key]}…`);
     let finished = false;
@@ -1369,7 +1480,12 @@ export function LongdoGisMap({
   const showReadOnlyTools = mapReady && !isFocusMode && !isEditingMap;
 
   return (
-    <div data-hdms-map data-active-base-map={activeBaseMap} data-public-filter-counts={`flood:${highlightFloodIds.length};detour:${highlightDetourIds.length}`} className={`relative ${className} ${isMapPopupOpen ? "doh-map-popup-open" : ""} overflow-hidden w-full h-full`}>
+    <div data-hdms-map data-active-base-map={activeBaseMap} data-public-filter-counts={`flood:${highlightFloodIds.length};detour:${highlightDetourIds.length}`} className={`relative ${vectorSlot !== null ? vectorStyle.active : ""} ${className} ${isMapPopupOpen ? "doh-map-popup-open" : ""} overflow-hidden w-full h-full`}>
+      {LONGDO_VECTOR_BASEMAPS_ENABLED && ([0, 1] as const).map(slot => (
+        <div key={slot} ref={element => { vectorHosts.current[slot] = element; }}
+          className={`${vectorStyle.host} ${vectorSlot === slot ? vectorStyle.shown : ""}`}
+          data-vector-slot={slot} aria-hidden="true" />
+      ))}
       <div
         ref={mapContainerRef}
         className="hdms-map-canvas w-full h-full relative z-0"

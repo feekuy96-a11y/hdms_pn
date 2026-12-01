@@ -17,10 +17,10 @@
     "check": "npm run lint && npm run typecheck && npm run build",
     "check:deploy": "npm run lint && npm run typecheck && npm run build:pages",
     "generate:admin-boundaries": "node scripts/build-admin-boundaries.mjs",
-    "predev": "npm run generate:admin-boundaries",
-    "prebuild": "npm run generate:admin-boundaries",
-    "prebuild:server": "npm run generate:admin-boundaries",
-    "prebuild:pages": "npm run generate:admin-boundaries"
+    "predev": "npm run generate:admin-boundaries && node scripts/prepare-vector-basemap-worker.mjs",
+    "prebuild": "npm run generate:admin-boundaries && node scripts/prepare-vector-basemap-worker.mjs",
+    "prebuild:server": "npm run generate:admin-boundaries && node scripts/prepare-vector-basemap-worker.mjs",
+    "prebuild:pages": "npm run generate:admin-boundaries && node scripts/prepare-vector-basemap-worker.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -37,6 +37,7 @@
     "jszip": "^3.10.2",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.77.0",
+    "maplibre-gl": "6.9.0",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-chartjs-2": "^5.2.0",

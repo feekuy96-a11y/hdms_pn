@@ -11,9 +11,12 @@ import type { AdministrativeBoundaryControls } from "./useAdministrativeBoundari
 import legendHint from "./HighwayTypeHint.module.css";
 import { MapStatusRow } from "./MapStatusRow";
 import { isFloodLineVisibleOnCurrentMap } from "./longdo-map-popups";
+import { LONGDO_VECTOR_BASEMAPS_ENABLED, isLongdoVectorBase } from "./longdo-vector-base-profiles";
 
 export const MAP_BASE_LABELS = {
   longdo: "Longdo",
+  "longdo-osm": "Longdo OSM Vector (ทดลอง)",
+  "longdo-political": "Longdo เขตการปกครอง (ทดลอง)",
   road: "ถนน OSM",
   sat: "ดาวเทียม",
 } as const;
@@ -244,7 +247,7 @@ export function MapLegendOverlay({
         }}
         className="hdms-basemap-select hdms-map-control w-full min-w-0 rounded-lg"
       >
-        {(Object.keys(MAP_BASE_LABELS) as MapBaseKey[]).map((key) => (
+        {(Object.keys(MAP_BASE_LABELS) as MapBaseKey[]).filter(key => !isLongdoVectorBase(key) || LONGDO_VECTOR_BASEMAPS_ENABLED).map((key) => (
           <option key={key} value={key}>{MAP_BASE_LABELS[key]}</option>
         ))}
       </select>
