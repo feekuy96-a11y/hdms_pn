@@ -1017,6 +1017,7 @@ export default function HomePage() {
           {viewingDetourModal && (
             <DetourDossierModal
               viewingDetourModal={viewingDetourModal}
+              canComparePublishedDetour={readState === "ready" && !testPreview}
               savedDisplayLabel={savedDisplayLabel}
               systemData={systemData}
               modalDetourDirection={modalDetourDirection}
