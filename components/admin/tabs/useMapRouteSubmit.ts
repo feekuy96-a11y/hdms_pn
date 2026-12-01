@@ -40,9 +40,10 @@ import {
   FloodPhotoItem,
   FloodSegmentDirectionMeta,
   parseFloodDirectionMeta,
+  resolveFloodWaterReading,
+  resolveEffectiveRoadSide,
   encodeFloodImpactParts,
   generateNextEventCode,
-  resolveEffectiveRoadSide,
   mapTrafficStatusToDetail,
   mapDetailToDbStatus,
   detectOverlappingFloodSegments,
@@ -254,7 +255,31 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
     (roadSide === "LEFT" && directionCode !== "A_TO_B") ||
     (roadSide === "RIGHT" && directionCode !== "B_TO_A") ||
     (roadSide === "BOTH" && directionCode !== "BOTH");
-  const invalidWaterReading = (value: string | number) => value === "" || !Number.isFinite(Number(value)) || Number(value) < 0;
+  const editedFlood = routeMode === "FLOOD" ? systemData.floodRoutes.find(f => f.id === routeEditId) : undefined;
+  const editedMeta = editedFlood ? parseFloodDirectionMeta(editedFlood.direction_meta, editedFlood) : undefined;
+  const legacyUnknown = (direction: "A_TO_B" | "B_TO_A") => {
+    if (!editedFlood || !editedMeta) return false;
+    if (!isDividedBothFlood) {
+      return direction === "A_TO_B" && resolveEffectiveRoadSide(editedFlood) === roadSide &&
+        editedMeta.directionCode === directionCode &&
+        !resolveFloodWaterReading(editedFlood.direction_meta, editedFlood.water_level_cm).known;
+    }
+    if (!editedMeta.eventId || editedMeta.eventId !== selectedParentEventId) return false;
+    const matching = systemData.floodRoutes.filter(f => {
+      const meta = parseFloodDirectionMeta(f.direction_meta, f);
+      return meta.eventId === editedMeta.eventId && meta.directionCode === direction &&
+        resolveEffectiveRoadSide(f) === (direction === "A_TO_B" ? "LEFT" : "RIGHT");
+    });
+    return matching.length === 1 && !resolveFloodWaterReading(matching[0].direction_meta, matching[0].water_level_cm).known;
+  };
+  const invalidWaterReading = (value: string | number, allowLegacyBlank: boolean) => {
+    if (value === "") return !allowLegacyBlank;
+    if (typeof value === "string" && value.trim() === "") return true;
+    const numeric = Number(value);
+    return !Number.isFinite(numeric) || numeric < 0 || numeric > 10000;
+  };
+  const invalidForwardReading = invalidWaterReading(routeWaterLevel, legacyUnknown("A_TO_B"));
+  const invalidReverseReading = invalidWaterReading(reverseRouteWaterLevel, legacyUnknown("B_TO_A"));
   const showFloodValidation = (target: FloodSaveTarget, message: string) => {
     setFloodValidation({ target, message });
     requestAnimationFrame(() => {
@@ -266,9 +291,9 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
   const activeFloodValidation = routeMode === "FLOOD" && floodValidation && (
     floodValidation.target === "flood-road-side" ? invalidFloodSide :
     floodValidation.target === "flood-section-name-input" ? !sectionName.trim() :
-    floodValidation.target === "flood-water-level-reverse" ? isDividedBothFlood && reverseWaterLevelKnown && invalidWaterReading(reverseRouteWaterLevel) :
+    floodValidation.target === "flood-water-level-reverse" ? isDividedBothFlood && invalidReverseReading :
     floodValidation.target === "flood-water-level-forward" || floodValidation.target === "flood-water-level-single"
-      ? waterLevelKnown && invalidWaterReading(routeWaterLevel) :
+      ? invalidForwardReading :
     draftCoordinates.length < 2 || needsCarriagewayChoice || (isDividedBothFlood && draftReverseCoordinates.length < 2)
   ) ? floodValidation : null;
   useEffect(() => setFloodValidation(null), [routeMode, routeEditId]);
@@ -353,12 +378,12 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
         showFloodValidation("flood-section-name-input", "กรุณาระบุชื่อตอนควบคุมหรือบริเวณที่เกิดเหตุ");
         return;
       }
-      if (waterLevelKnown && invalidWaterReading(routeWaterLevel)) {
-        showFloodValidation(isDividedBothFlood ? "flood-water-level-forward" : "flood-water-level-single", "กรุณาระบุระดับน้ำตั้งแต่ 0 ซม. หรือเลือกยังไม่ทราบค่าระดับน้ำ");
+      if (invalidForwardReading) {
+        showFloodValidation(isDividedBothFlood ? "flood-water-level-forward" : "flood-water-level-single", "กรุณาระบุระดับน้ำตั้งแต่ 0 ถึง 10,000 ซม. ตามค่าที่วัดได้");
         return;
       }
-      if (isDividedBothFlood && reverseWaterLevelKnown && invalidWaterReading(reverseRouteWaterLevel)) {
-        showFloodValidation("flood-water-level-reverse", "กรุณาระบุระดับน้ำขากลับตั้งแต่ 0 ซม. หรือเลือกยังไม่ทราบค่าระดับน้ำ");
+      if (isDividedBothFlood && invalidReverseReading) {
+        showFloodValidation("flood-water-level-reverse", "กรุณาระบุระดับน้ำขากลับตั้งแต่ 0 ถึง 10,000 ซม. ตามค่าที่วัดได้");
         return;
       }
     }
@@ -369,7 +394,7 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
     const numSLon = startPair?.[1] ?? Number(startLon);
     const numELat = endPair?.[0] ?? Number(endLat);
     const numELon = endPair?.[1] ?? Number(endLon);
-    const numWaterLevel = Number(routeWaterLevel) || 0;
+    const numWaterLevel = waterLevelKnown && routeWaterLevel !== "" ? Number(routeWaterLevel) : undefined;
 
     if (draftCoordinates.length < 2 && (!numSLat || !numELat || isNaN(numSLat) || isNaN(numELat))) {
       if (routeMode === "FLOOD") showFloodValidation("flood-geometry-validation-target", "กรุณากำหนดจุดพิกัดเริ่มต้นและสิ้นสุดบนแผนที่");
@@ -564,7 +589,7 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
           district: effectiveDistrict,
           subdistrict: effectiveSubdistrict,
           sectionName: sectionName || "จุดรายงานน้ำท่วม",
-          waterLevelCm: waterLevelKnown ? numWaterLevel : 0,
+          waterLevelCm: numWaterLevel,
           trafficStatus: dbTrafficStatus,
           isActive: !saveAsDraft,
           latStart: numSLat || undefined,
@@ -589,7 +614,7 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
         const revELat = reverseCoords[reverseCoords.length - 1] ? reverseCoords[reverseCoords.length - 1][1] : numSLat;
         const revELon = reverseCoords[reverseCoords.length - 1] ? reverseCoords[reverseCoords.length - 1][0] : numSLon;
 
-        const numRevWaterLevel = Number(reverseRouteWaterLevel || 0);
+        const numRevWaterLevel = reverseWaterLevelKnown && reverseRouteWaterLevel !== "" ? Number(reverseRouteWaterLevel) : undefined;
         const reverseImpact = encodeFloodImpactParts(reverseAffectedParts);
         const { lanesSummary: revLanesSummary, shoulderSummary: revShoulderSummary } = buildAffectedPartSummary(reverseImpact.affectedParts);
         const revTrafficStatus = (reverseRouteStatus as string) === "PENDING_VERIFICATION" ? "WARNING" : reverseRouteStatus;
@@ -633,7 +658,7 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
           district: revEffectiveDistrict,
           subdistrict: revEffectiveSubdistrict,
           sectionName: sectionName || "จุดรายงานน้ำท่วม",
-          waterLevelCm: reverseWaterLevelKnown ? numRevWaterLevel : 0,
+          waterLevelCm: numRevWaterLevel,
           trafficStatus: revTrafficStatus,
           isActive: !saveAsDraft,
           latStart: revSLat || undefined,
@@ -732,7 +757,7 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
         district: effectiveDistrict,
         subdistrict: effectiveSubdistrict,
         sectionName: sectionName || "จุดรายงานน้ำท่วม",
-        waterLevelCm: waterLevelKnown ? numWaterLevel : 0,
+        waterLevelCm: numWaterLevel,
         trafficStatus: dbTrafficStatus,
         detourRefId,
         detourName: detourName || "เส้นทางเลี่ยงน้ำท่วม",

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import type { Marker } from "leaflet";
+import type { LatLng, Marker, Polyline } from "leaflet";
 import { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
 import { buildDetourPopupHtml, detourMapNavigationCaption, detourMapNavigationLabel } from "./detour-map-popup";
@@ -411,6 +411,8 @@ export function useLongdoRouteLayers({
         });
       };
 
+      let forwardLine: Polyline | undefined;
+
       // Draw forward A->B line if mode is TWO_WAY or FORWARD_ONLY
       if (dirMode !== "REVERSE_ONLY" && fwdCoords.length >= 2) {
         const latLngs = fwdCoords.map(toLeafletLatLng);
@@ -427,6 +429,7 @@ export function useLongdoRouteLayers({
           opacity: detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity,
           renderer,
         }).addTo(group);
+        forwardLine = polyline;
         polyline.__dohFilterId = detour.id;
         polyline.__dohBaseOpacity = detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity;
         detourLinesRef.current.push({
@@ -476,9 +479,24 @@ export function useLongdoRouteLayers({
             baseOpacity: detourStyle?.opacity ?? LAYER_CONFIG.DETOUR_YELLOW_LINE.opacity,
             filterOpacity: 1,
           });
-          bindSharedMapPopup(L, map, revPolyline, "detour", publicMode, () => popupFor("REVERSE", true));
+          const reversePopupIsExplicit = (anchor?: LatLng) => {
+            if (!grouped || !forwardLine?.options.interactive || !anchor) return true;
+            // Canvas gives the topmost (reverse) stroke the click when both
+            // directions are hit at this zoom. Keep that common hit generic.
+            const point = map.latLngToLayerPoint(anchor);
+            const nearest = forwardLine.closestLayerPoint(point);
+            const hitRadius = forwardWeightForHit + (renderer?.options.tolerance ?? 0);
+            return !nearest || point.distanceTo(nearest) > hitRadius;
+          };
+          const forwardWeightForHit = (forwardLine?.options.weight ?? 0) / 2;
+          bindSharedMapPopup(L, map, revPolyline, "detour", publicMode, () =>
+            reversePopupIsExplicit(revPolyline.getPopup()?.getLatLng()) ? popupFor("REVERSE", true) : popupFor("FORWARD", false)
+          );
           if (!grouped) addDirectionMarker(revLatLngs, "REVERSE", true);
-          revPolyline.on("popupopen", () => activateDirection("REVERSE", true));
+          revPolyline.on("popupopen", () => {
+            const explicit = reversePopupIsExplicit(revPolyline.getPopup()?.getLatLng());
+            activateDirection(explicit ? "REVERSE" : "FORWARD", explicit);
+          });
           revPolyline.on("click", (e: any) => {
             L.DomEvent.stopPropagation(e);
             revPolyline.openPopup(e.latlng);

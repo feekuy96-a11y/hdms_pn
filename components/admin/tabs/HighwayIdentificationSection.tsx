@@ -11,8 +11,6 @@ import {
   ChevronDown,
   X,
   Layers,
-  MapPin,
-  RotateCw,
 } from "lucide-react";
 import { DETOUR_DIRECTION_MODES, DetourDirectionModeType, RoadSideType } from "@/lib/constants";
 import { FloodDirectionCode, groupFloodRoutesIntoEvents, generateNextEventCode, parseFloodDirectionMeta } from "@/lib/flood-event-schema";
@@ -22,6 +20,8 @@ export type FloodParentEvent = ReturnType<typeof groupFloodRoutesIntoEvents>[num
 export type HighwayOption = ReturnType<typeof getAvailableHighwayRoutes>[number];
 
 import { FloodSaveError, type FloodSaveValidation } from "./flood-save-validation";
+import { FloodStartAreaLookup } from "./FloodStartAreaLookup";
+import type { LongdoArea } from "@/lib/longdo-public-places";
 
 export interface HighwayIdentificationSectionProps {
   validation?: FloodSaveValidation | null;
@@ -44,8 +44,6 @@ export interface HighwayIdentificationSectionProps {
   villageOrLandmark: string;
   setVillageOrLandmark: (val: string) => void;
   setReporterName: (name: string) => void;
-  handleFetchLocationFromCoords: () => Promise<void>;
-  isFetchingAddress: boolean;
   highwayComboboxRef: React.RefObject<HTMLDivElement | null>;
   isHighwayDropdownOpen: boolean;
   setIsHighwayDropdownOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -60,8 +58,6 @@ export interface HighwayIdentificationSectionProps {
   setDirectionCode: (code: FloodDirectionCode) => void;
   roadSide: RoadSideType;
   setRoadSide: (side: RoadSideType) => void;
-  isSelectedHighwayDivided: boolean;
-  ensureReverseFloodGeometry: () => void;
   setDraftReverseCoordinates?: (coords: [number, number][]) => void;
   setDraftReverseWaypoints?: (pts: [number, number][]) => void;
   setFreeEditTarget: (target: "FORWARD" | "REVERSE") => void;
@@ -76,12 +72,9 @@ export interface HighwayIdentificationSectionProps {
   onDetourCarriagewayChange: (value: "" | "SHARED" | "DIVIDED") => void;
   detourDirectionMode: DetourDirectionModeType;
   setDetourDirectionMode: (mode: DetourDirectionModeType) => void;
-  isGeocoding: boolean;
   startLon: number | string;
   startLat: number | string;
-  endLon: number | string;
-  endLat: number | string;
-  handleAutoGeocode: (lon: number, lat: number, target: "START" | "END") => Promise<void>;
+  setStartArea: (area: LongdoArea) => void;
 }
 
 export function HighwayIdentificationSection({
@@ -105,8 +98,6 @@ export function HighwayIdentificationSection({
   villageOrLandmark,
   setVillageOrLandmark,
   setReporterName,
-  handleFetchLocationFromCoords,
-  isFetchingAddress,
   highwayComboboxRef,
   isHighwayDropdownOpen,
   setIsHighwayDropdownOpen,
@@ -121,8 +112,6 @@ export function HighwayIdentificationSection({
   setDirectionCode,
   roadSide,
   setRoadSide,
-  isSelectedHighwayDivided,
-  ensureReverseFloodGeometry,
   setDraftReverseCoordinates,
   setDraftReverseWaypoints,
   setFreeEditTarget,
@@ -137,12 +126,9 @@ export function HighwayIdentificationSection({
   onDetourCarriagewayChange,
   detourDirectionMode,
   setDetourDirectionMode,
-  isGeocoding,
   startLon,
   startLat,
-  endLon,
-  endLat,
-  handleAutoGeocode,
+  setStartArea,
 }: HighwayIdentificationSectionProps) {
   return (
     <FormSection step={1} title="ข้อมูลสายทางและพื้นที่" description="ระบุทางหลวง ช่วง กม. และบริเวณที่เกิดเหตุ">
@@ -279,25 +265,7 @@ export function HighwayIdentificationSection({
           )}
 
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-              <label htmlFor="flood-village-landmark-input" className="text-xs font-medium text-slate-200">จุดสังเกตหน้างาน / หมู่บ้าน / ตำบล–อำเภอ</label>
-              <button
-                type="button"
-                onClick={async () => {
-                  await handleFetchLocationFromCoords();
-                  if (startLon && startLat) {
-                    await handleAutoGeocode(Number(startLon), Number(startLat), "START");
-                    if (endLon && endLat) await handleAutoGeocode(Number(endLon), Number(endLat), "END");
-                  }
-                }}
-                disabled={isFetchingAddress || isGeocoding}
-                className="min-h-10 text-[11px] text-sky-300 hover:text-sky-200 bg-sky-950/60 border border-sky-800/80 px-3 py-2 rounded-lg flex items-center gap-1.5 font-heading cursor-pointer disabled:opacity-50 transition"
-                title="ดึงชื่อหมู่บ้าน ตำบล และอำเภอจากพิกัดจุดเริ่มต้น"
-              >
-                {isFetchingAddress || isGeocoding ? <RotateCw className="w-3 h-3 animate-spin" aria-hidden="true" /> : <MapPin className="w-3 h-3" aria-hidden="true" />}
-                <span>{isFetchingAddress || isGeocoding ? "กำลังดึงพิกัด..." : "📍 ดึงตำแหน่ง-ตำบล/อำเภอจากพิกัด"}</span>
-              </button>
-            </div>
+            <FloodStartAreaLookup longitude={startLon} latitude={startLat} onArea={setStartArea} />
             <input
               id="flood-village-landmark-input"
               type="text"
@@ -517,7 +485,6 @@ export function HighwayIdentificationSection({
               onClick={() => {
                 setDirectionCode("BOTH");
                 setRoadSide("BOTH");
-                if (isSelectedHighwayDivided) ensureReverseFloodGeometry();
               }}
               className={`min-h-10 rounded-lg px-3 py-2 text-[11px] font-heading font-bold border transition cursor-pointer ${directionCode === "BOTH" && roadSide === "BOTH" ? "border-amber-400 bg-amber-500/20 text-amber-200" : "border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600"}`}
             >
@@ -535,7 +502,7 @@ export function HighwayIdentificationSection({
             >
               <Wand2 className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" /> หาแนวเส้นจากช่วง กม.
             </button>
-            <span className="text-[10px] text-slate-400">ระบบจะตัดเฉพาะช่วงเส้นทางหลวงตาม กม. เริ่มต้น–สิ้นสุด</span>
+            <span className="text-[10px] text-slate-400">ใส่พิกัด A/B และแนวเส้นประมาณจากตอนควบคุมที่ตรงกัน แทนพิกัดเดิมของร่างเมื่อกด</span>
           </div>
         </div>
       )}
