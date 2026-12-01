@@ -675,8 +675,8 @@ test.describe("Hybrid Google Maps Lookup & Detour Navigation", () => {
 
       expect(advice).toContain("ต.ปะนาเระ อ.ปะนาเระ");
       expect(edgeCalls.some(call => call.action === "reverseGeocodeGoogleAction")).toBe(false);
-      expect(advice).toContain("เลี้ยวซ้าย: เข้าสู่ ทางหลวงชนบท ปน.2010 (ระยะทาง 3.4 กม.)");
-      expect(advice).toContain("รวมระยะทางเลี่ยง: 4.2 กม.");
+      expect(advice).toContain("เลี้ยวซ้าย: เข้าสู่ ทางหลวงชนบท ปน.2010 (ระยะทาง 3.35 กม.)");
+      expect(advice).toContain("รวมระยะทางเลี่ยง: 4.20 กม.");
       expect(advice).toContain("ประมาณ 6 นาที");
 
       const routeCall = edgeCalls.find((c) => c.action === "computeGoogleDetourRouteAction");
@@ -684,8 +684,8 @@ test.describe("Hybrid Google Maps Lookup & Detour Navigation", () => {
       expect((routeCall?.args[0] as any)?.intermediates).toEqual([drawn[1]]);
       single = true;
       const oneStep = await generateAutoDetourAdvice(drawn[0], drawn[2], drawn, "42", [], undefined, "FORWARD_ONLY");
-      expect(oneStep).toContain("2. ตรงไป: ตาม ปน.2016");
-      expect(oneStep.match(/13\.1 กม\./g)).toHaveLength(1);
+      expect(oneStep).toContain("2. ตรงไป: ตาม ปน.2016 (ระยะทาง 13.10 กม.)");
+      expect(oneStep).toContain("รวมระยะทางเลี่ยง: 13.10 กม.");
       expect(oneStep).not.toContain("ใช้เวลาเดินทางประมาณ");
     } finally {
       globalThis.fetch = originalFetch;
@@ -760,9 +760,9 @@ test.describe("Hybrid Google Maps Lookup & Detour Navigation", () => {
 
       // Should call Google route proxy at most once per direction (and trip circuit breaker after configured:false)
       expect(googleRouteCalls).toBe(1);
-      expect(advice).toContain("เลี้ยวซ้าย: ที่ปลายถนน เข้าสู่ ถนนโยธาธิการ ปน.2003 (ระยะทาง 18 ม.)");
-      expect(advice).toContain("ตรงไป: ตาม ถนนโยธาธิการ ปน.2003 (ระยะทาง 1.2 กม.)");
-      expect(advice).toContain("ใช้ทางออกขวา: เข้าสู่ ทางเบี่ยง 418 (ระยะทาง 25 ม.)");
+      expect(advice).toContain("เลี้ยวซ้าย: ที่ปลายถนน เข้าสู่ ถนนโยธาธิการ ปน.2003 (ระยะทาง 18.00 ม.)");
+      expect(advice).toContain("ตรงไป: ตาม ถนนโยธาธิการ ปน.2003 (ระยะทาง 1.20 กม.)");
+      expect(advice).toContain("ใช้ทางออกขวา: เข้าสู่ ทางเบี่ยง 418 (ระยะทาง 25.00 ม.)");
       expect(advice).toContain("ใช้ทางออก: ตามป้ายไปยัง ทางเชื่อมทดสอบ");
       expect(advice).toContain("เข้าสู่วงเวียน: ตามป้ายมุ่งหน้าสู่ ถนนพ้นวงเวียน");
       expect(advice).not.toContain("เข้าสู่วงเวียน (เลี้ยวซ้าย)");
