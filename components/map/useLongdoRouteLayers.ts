@@ -673,9 +673,11 @@ export function useLongdoRouteLayers({
         const pinColor = evPresentation.hex;
         const pinIcon = L.divIcon(buildZoomAdaptiveFloodPinSpec(item, currentZoom, pinColor));
 
-        const primarySeg = publicMode
-          ? ev.segments.find(seg => parseFloodDirectionMeta(seg.direction_meta, seg).trafficStatusDetail === ev.mostSevereStatus) ?? ev.segments[0]
-          : ev.segments[0];
+        // Match the marker’s severity with the actual representative taken
+        // from the portal's already-visible records, not the wider registry.
+        const primarySeg = ev.segments.filter(seg =>
+          parseFloodDirectionMeta(seg.direction_meta, seg).trafficStatusDetail === ev.mostSevereStatus
+        ).sort((a, b) => String(a.id).localeCompare(String(b.id)))[0] ?? ev.segments[0];
         const clusterAriaLabel = `ทล.${ev.routeNo} (${ev.segments.length} ช่วง) ${hasReading ? "ระดับน้ำสูงสุด " : ""}${level} — ${evPresentation.label}`;
         const marker = L.marker([centerLat, centerLon], {
           icon: pinIcon,

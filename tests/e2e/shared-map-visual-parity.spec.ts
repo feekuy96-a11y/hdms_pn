@@ -161,3 +161,43 @@ test("operational map portals align shared chrome and draw the same saved and st
     expect(measurements[0]).toEqual(measurements[1]);
   }
 });
+
+
+test("both map portals open the most severe visible segment with the same flood distance", async ({ page, isMobile, baseURL }) => {
+  const visible = {
+    ...sample.floodRoutes[0], id: "PARITY-LOW", section_name: "ช่วงเผยแพร่เบา", traffic_status: "PASSABLE",
+    water_level_cm: 12, km_start: "97+100", km_end: "97+300", direction_meta: { eventId: "PARITY-E" },
+  };
+  const worst = {
+    ...visible, id: "PARITY-WORST", section_name: "ช่วงเผยแพร่ปิดทาง", traffic_status: "CLOSED",
+    water_level_cm: 45, km_start: "98+100", km_end: "99+350",
+  };
+  const tied = { ...worst, id: "PARITY-Z-TIE", section_name: "ช่วงปิดอื่นในเหตุเดียวกัน", km_end: "98+600" };
+  const hidden = { ...worst, id: "PARITY-HIDDEN", section_name: "ข้อมูลที่ไม่เผยแพร่", is_active: false };
+  const origin = new URL(baseURL!).origin;
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await page.route(/\/functions\/v1\/hdms-api\/?$/, route => {
+    const publicPayload = route.request().url().includes("getPublicSystemDataAction")
+      || Boolean(route.request().postData()?.includes("getPublicSystemDataAction"));
+    return route.fulfill({ json: { ...sample, floodRoutes: publicPayload ? [visible, tied, worst] : [hidden, visible, worst, tied] } });
+  });
+  if (isMobile) await page.setViewportSize({ width: 360, height: 640 });
+  const observations = [];
+  for (const admin of [false, true]) {
+    await page.goto(base + (admin ? "/admin/" : "/"));
+    if (admin && isMobile) await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+    const map = page.locator("[data-hdms-map]");
+    const marker = map.getByRole("button", { name: /ทล\.43 \(3 ช่วง\).*45 ซม.*ผ่านไม่ได้/ });
+    if (isMobile) await marker.tap();
+    else await marker.press("Enter");
+    const popup = map.locator(".doh-flood-popup-card");
+    await expect(popup).toContainText("ช่วงเผยแพร่ปิดทาง");
+    await expect(popup).not.toContainText(/ข้อมูลที่ไม่เผยแพร่|ช่วงเผยแพร่เบา|ช่วงปิดอื่นในเหตุเดียวกัน/);
+    const distance = popup.locator("[data-flood-affected-distance]");
+    await expect(distance).toHaveText("ระยะช่วงน้ำท่วม 1.25 กม.");
+    observations.push(await distance.textContent());
+    await expect(popup.getByRole("button", { name: "ดูรายละเอียด", exact: true })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true })).toBeVisible();
+  }
+  expect(observations[0]).toBe(observations[1]);
+});

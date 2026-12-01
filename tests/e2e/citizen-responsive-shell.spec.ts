@@ -392,8 +392,11 @@ test("public route dock moves left on desktop without changing mobile navigation
   await expect(page.getByRole("heading", { name: "เหตุการณ์น้ำท่วม", exact: true })).toBeVisible();
 });
 
-test("public map starts with four grouped tools and keeps one layer panel and the same viewport", async ({ page, isMobile }) => {
+test("public map exposes the configured shared tools and keeps one layer panel and the same viewport", async ({ page, isMobile }) => {
   await mockStreetTiles(page);
+  await page.route(/^https:\/\/ms\.longdo\.com\//, route =>
+    route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>' }));
+  const placeLookupEnabled = Boolean(process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY?.trim());
   await page.route("**/functions/v1/hdms-api", (route) => route.fulfill({ json: payload }));
   await page.setViewportSize({ width: isMobile ? 320 : 1280, height: isMobile ? 568 : 900 });
   await page.goto(base + "/");
@@ -402,15 +405,29 @@ test("public map starts with four grouped tools and keeps one layer panel and th
   const layers = tools.getByRole("button", { name: "เลเยอร์", exact: true });
   const panel = page.getByRole("region", { name: "เลเยอร์และสัญลักษณ์แผนที่" });
   await expect(map).toBeVisible();
-  await expect(tools.getByRole("button")).toHaveCount(4);
-  const assertVerticalControlHits = () => tools.getByRole("button").evaluateAll((buttons) => {
+  const placeLookup = tools.getByRole("button", { name: "ค้นหาสถานที่ Longdo", exact: true });
+  const requiredNames = ["Zoom in", "Zoom out", "ตำแหน่งของฉัน", "เลเยอร์", ...(placeLookupEnabled ? ["ค้นหาสถานที่ Longdo"] : [])];
+  await expect(tools.getByRole("button")).toHaveCount(requiredNames.length);
+  for (const name of requiredNames) await expect(tools.getByRole("button", { name, exact: true })).toBeVisible();
+  if (!placeLookupEnabled) await expect(placeLookup).toHaveCount(0);
+  await expect.poll(() => tools.getByRole("button").evaluateAll(buttons => buttons.map(button => button.getAttribute("aria-label"))))
+    .toEqual(requiredNames);
+  const assertControlHits = () => tools.getByRole("button").evaluateAll((buttons) => {
     const rects = buttons.map((button) => button.getBoundingClientRect());
+    const shortLandscape = matchMedia("(max-width: 1023px) and (max-height: 430px) and (orientation: landscape)").matches;
+    const isRightColumn = (i: number) => i % 2 === 1 || (i === rects.length - 1 && rects.length % 2 === 1);
     return buttons.every((button, i) => {
       const r = rects[i];
-      const hit = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
-      return button.textContent?.trim() === "" && r.width >= 44 && r.height >= 44 &&
-        r.right <= innerWidth && r.bottom <= innerHeight && button.contains(hit) &&
-        (i === 0 || (r.y >= rects[i-1].bottom && Math.abs(r.x - rects[i-1].x)<1));
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const disjoint = rects.slice(0, i).every(q => q.right <= r.left + 0.5 || r.right <= q.left + 0.5 ||
+        q.bottom <= r.top + 0.5 || r.bottom <= q.top + 0.5);
+      const column = shortLandscape
+        ? Math.abs(r.x - rects[isRightColumn(i) ? 1 : 0].x) < 1 &&
+          (i % 2 === 0 || Math.abs(r.y - rects[i - 1].y) < 1) &&
+          (i < 2 || r.y >= rects[i - 2].bottom - 0.5)
+        : i === 0 || (r.y >= rects[i - 1].bottom && Math.abs(r.x - rects[i - 1].x) < 1);
+      return button.textContent?.trim() === "" && r.width >= 44 && r.height >= 44 && disjoint && column &&
+        r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && button.contains(hit);
     });
   });
   await expect(tools.getByRole("button", { name: "ตำแหน่งของฉัน", exact: true })).toBeEnabled();
@@ -425,9 +442,19 @@ test("public map starts with four grouped tools and keeps one layer panel and th
   const current = await zoom();
   for (const [width,height] of [[320,568],[568,320],[768,1024],[1440,900]]) {
     await page.setViewportSize({ width,height });
-    await expect.poll(assertVerticalControlHits).toBe(true);
+    await expect.poll(assertControlHits).toBe(true);
+    const weather = page.getByRole("button", { name: "สภาพอากาศย้อนหลัง", exact: true });
+    await expect(weather).toBeVisible();
+    await expect.poll(() => weather.evaluate((button) => {
+      const r = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      const dock = button.closest("[data-hdms-map]")?.querySelector(".citizen-map-tools")?.getBoundingClientRect();
+      return Boolean(dock && (dock.right <= r.left || r.right <= dock.left || dock.bottom <= r.top || r.bottom <= dock.top) &&
+        r.width >= 44 && r.height >= 44 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth &&
+        r.bottom <= innerHeight && button.contains(hit));
+    })).toBe(true);
     await layers.click();
-    await expect.poll(assertVerticalControlHits).toBe(true);
+    await expect.poll(assertControlHits).toBe(true);
     await expect(panel).toBeVisible();
     await expect(panel).toHaveCount(1);
     await expect(layers).toHaveAttribute("aria-expanded", "true");
@@ -444,10 +471,17 @@ test("public map starts with four grouped tools and keeps one layer panel and th
     await selector.selectOption("road");
     await expect(selector).toHaveValue("road");
     await expect(page.locator("[data-hdms-map]")).toHaveAttribute("data-active-base-map", "road");
+    await expect(placeLookup).toHaveCount(0);
     await panel.getByText("ตั้งค่าเพิ่มเติม", { exact: true }).click();
     await expect(panel.getByRole("button", { name: "แยกช่วง", exact: true })).toBeVisible();
     await panel.getByText("คำอธิบายสัญลักษณ์", { exact: true }).click();
     await expect(panel.getByText(/หมุดรูปคลื่นระบุจุดน้ำท่วม/)).toBeVisible();
+    if (placeLookupEnabled) {
+      await selector.selectOption("longdo");
+      await expect(page.locator("[data-hdms-map]")).toHaveAttribute("data-active-base-map", "longdo");
+      await expect(placeLookup).toBeVisible();
+      await expect.poll(assertControlHits).toBe(true);
+    }
     await layers.click();
     await expect(panel).toHaveCount(0);
     expect(await zoom()).toBe(current);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Marker, Map as LeafletMap } from "leaflet";
 import { MapPin, Search, X } from "lucide-react";
 import { lookupLongdoArea, searchLongdoPlaces, type LongdoArea } from "@/lib/longdo-public-places";
@@ -77,7 +77,9 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
   }
 
   useEffect(() => () => current.current?.abort(), []);
-  useEffect(() => {
+  // Remove capture listeners and release the cursor in the commit that hands
+  // the map back to a draft editor, before its cursor effect and the next click.
+  useLayoutEffect(() => {
     if (!armed) return;
     const canvas = map.getContainer();
     const previous = canvas.style.cursor;

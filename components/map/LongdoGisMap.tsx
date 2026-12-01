@@ -1363,6 +1363,12 @@ export function LongdoGisMap({
     mapContainerRef, isProgrammaticMoveRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef,
   });
 
+  // Area lookup captures map clicks while armed. Draft tools must win in both
+  // the coordinate-picking and dragging/vertex-edit flows.
+  const isEditingMap = Boolean(adminPickMode || vertexEditable || editableOfficeId ||
+    draftWaypoints.length || draftReverseWaypoints.length || draftPickMarkers.some((marker) => marker.draggable !== false));
+  const showReadOnlyTools = mapReady && !isFocusMode && !isEditingMap;
+
   return (
     <div data-hdms-map data-active-base-map={activeBaseMap} data-public-filter-counts={`flood:${highlightFloodIds.length};detour:${highlightDetourIds.length}`} className={`relative ${className} ${isMapPopupOpen ? "doh-map-popup-open" : ""} overflow-hidden w-full h-full`}>
       <div
@@ -1375,11 +1381,11 @@ export function LongdoGisMap({
         <MapCurrentWeatherCard key={focusCoordinates?.join(",") ?? "pattani"} focusCoordinates={focusCoordinates} liveTest={weatherLiveTest} mapLocation={weatherMapLocation} />
       )}
 
-      {publicMode && mapReady && !isFocusMode && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
+      {showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
 
       <MapLegendOverlay
         publicMode={publicMode}
-        placeControl={LONGDO_PLACES_AVAILABLE && activeBaseMap === "longdo" && publicMode && mapReady && !isFocusMode && leafletMapRef.current
+        placeControl={LONGDO_PLACES_AVAILABLE && activeBaseMap === "longdo" && showReadOnlyTools && leafletMapRef.current
           ? <LongdoPublicPlaceControl map={leafletMapRef.current} /> : undefined}
         publicStatusSummary={publicStatusSummary}
         isSidebarCollapsed={isSidebarCollapsed}
