@@ -382,7 +382,7 @@ export function LongdoGisMap({
           renderer: sharedRenderer,
         });
 
-        const longdoKey = process.env.NEXT_PUBLIC_LONGDO_MAP_KEY;
+        const longdoKey = process.env.NEXT_PUBLIC_LONGDO_MAP_KEY || process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY;
 
         const baseLayers = {
           road: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -1323,7 +1323,7 @@ export function LongdoGisMap({
 
       <MapLegendOverlay
         publicMode={publicMode}
-        placeControl={LONGDO_PLACES_AVAILABLE && publicMode && mapReady && !isFocusMode && leafletMapRef.current
+        placeControl={LONGDO_PLACES_AVAILABLE && activeBaseMap === "longdo" && publicMode && mapReady && !isFocusMode && leafletMapRef.current
           ? <LongdoPublicPlaceControl map={leafletMapRef.current} /> : undefined}
         publicStatusSummary={publicStatusSummary}
         isSidebarCollapsed={isSidebarCollapsed}
