@@ -33,7 +33,7 @@ export function parseLongdoArea(input: unknown): LongdoArea | null {
 function request(endpoint:string, params:Record<string,string>, signal?:AbortSignal) {
   const url = new URL(endpoint);
   url.search = new URLSearchParams({...params,key:KEY??"",locale:"th"}).toString();
-  const deadline = AbortSignal.timeout(3800);
+  const deadline = AbortSignal.timeout(12_000);
   return fetch(url, { credentials:"omit", referrerPolicy:"strict-origin-when-cross-origin",
     signal:signal ? AbortSignal.any([signal,deadline]) : deadline });
 }

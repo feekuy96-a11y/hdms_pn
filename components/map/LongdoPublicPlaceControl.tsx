@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Map as LeafletMap } from "leaflet";
+import type { Marker, Map as LeafletMap } from "leaflet";
 import { MapPin, Search, X } from "lucide-react";
 import { lookupLongdoArea, searchLongdoPlaces, type LongdoArea } from "@/lib/longdo-public-places";
 
 type Point = [number, number];
 type Place = Awaited<ReturnType<typeof searchLongdoPlaces>>[number];
 type LookupResult = { kind:"empty" } | { kind:"loading" } | { kind:"error" } |
-  { kind:"places"; places:Place[] } | { kind:"area"; area:LongdoArea | null; point:Point };
+  { kind:"places"; places:Place[] } |
+  { kind:"area"; state:"pending" | "ready" | "error"; area:LongdoArea | null; point:Point };
 const neutral:LookupResult = {kind:"empty"};
 
 export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
@@ -19,6 +20,26 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
   const [query,setQuery] = useState("");
   const [armed,setArmed] = useState(false);
   const [result,setResult] = useState<LookupResult>(neutral);
+  const [selectedPoint, setSelectedPoint] = useState<Point | null>(null);
+
+  useEffect(() => {
+    if (!selectedPoint) return;
+    let active = true;
+    let marker: Marker | undefined;
+    void import("leaflet").then(leaflet => {
+      if (!active) return;
+      const L = leaflet.default?.marker ? leaflet.default : leaflet;
+      const icon = L.divIcon({
+        className: "hdms-longdo-selected-point",
+        html: '<span aria-hidden="true" style="display:block;width:100%;height:100%;border:2px solid var(--text-primary);border-radius:50%;background:var(--focus-ring)"></span>',
+        iconSize: [18,18], iconAnchor: [9,9],
+      });
+      marker = L.marker([selectedPoint[1], selectedPoint[0]], {
+        icon, interactive: false, keyboard: false,
+      }).addTo(map);
+    }).catch(() => { /* Coordinates remain available even if the marker layer is unavailable. */ });
+    return () => { active = false; marker?.remove(); };
+  }, [map, selectedPoint]);
 
   function open() {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
@@ -29,21 +50,22 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
     dialog.current?.close();
     trigger.current?.focus({preventScroll:true});
   }
-  function start() {
+  function start(next: LookupResult = {kind:"loading"}) {
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
-    setResult({kind:"loading"});
+    setResult(next);
     return controller;
   }
   function loadArea(point:Point) {
     setArmed(false);
     open();
-    const signal = start().signal;
+    setSelectedPoint(point);
+    const signal = start({kind:"area",state:"pending",area:null,point}).signal;
     void lookupLongdoArea(point,signal).then(area=>{
-      if (!signal.aborted) setResult({kind:"area",point,area});
+      if (!signal.aborted) setResult({kind:"area",state:"ready",point,area});
     }).catch(()=>{
-      if (!signal.aborted) setResult({kind:"error"});
+      if (!signal.aborted) setResult({kind:"area",state:"error",area:null,point});
     });
   }
 
@@ -131,20 +153,25 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
       </div>
       <div role="status" className="mt-3 space-y-2 text-sm">
         {result.kind==="loading" && <p>กำลังค้นหาจาก Longdo Map…</p>}
-        {result.kind==="error" && <p>ติดต่อ Longdo Map ไม่ได้ ลองใหม่เมื่อเชื่อมต่ออินเทอร์เน็ต</p>}
+        {result.kind==="error" && <p>Longdo Map ยังไม่ตอบ ลองค้นหาอีกครั้ง</p>}
         {result.kind==="places" && (result.places.length ? <ul className="max-h-56 overflow-y-auto">
           {result.places.map(place=><li key={place.id}><button type="button"
             className="hdms-map-link flex min-h-11 w-full flex-col items-start justify-center border-b border-surface px-2 py-1.5 text-left break-words"
-            onClick={()=>{map.setView([place.center[1],place.center[0]],15);close();}}>
+            onClick={()=>{setSelectedPoint(place.center);map.setView([place.center[1],place.center[0]],15);close();}}>
             <strong>{place.name}</strong><span className="text-xs">{place.displayName}</span>
           </button></li>)}
         </ul> : <p>ไม่พบสถานที่ ลองใช้ชื่อที่เจาะจงขึ้น</p>)}
         {result.kind==="area" && <div className="space-y-1">
           <h3 className="font-bold">พื้นที่ที่เลือก</h3>
-          <p>{result.area ? [result.area.subdistrict,result.area.district,result.area.province].filter(Boolean).join(" ") : "ไม่พบชื่อพื้นที่สำหรับจุดนี้"}</p>
           <p className="text-xs">พิกัด {result.point[1].toFixed(5)}, {result.point[0].toFixed(5)}</p>
+          {result.state === "pending" && <p>กำลังดึงชื่อพื้นที่จาก Longdo Map…</p>}
+          {result.state === "ready" && <p>{result.area ? [result.area.subdistrict,result.area.district,result.area.province].filter(Boolean).join(" ") : "ไม่พบชื่อพื้นที่สำหรับจุดนี้"}</p>}
+          {result.state === "error" && <p>Longdo Map ยังไม่ส่งชื่อพื้นที่ พิกัดที่เลือกยังอยู่ด้านบน</p>}
         </div>}
       </div>
+      {result.kind === "area" && result.state === "error" && <button type="button"
+        className="hdms-map-link mt-2 min-h-11 rounded-xl border border-surface px-3 text-xs"
+        onClick={() => loadArea(result.point)}>ลองดึงชื่อพื้นที่อีกครั้ง</button>}
       <p className="mt-2 text-xs">ข้อมูลจาก Longdo Map ใช้ประกอบการดูตำแหน่ง ไม่ใช่การยืนยันแนวเขตหรือสถานะถนน</p>
     </dialog>
   </>;
