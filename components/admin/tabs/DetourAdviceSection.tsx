@@ -3,6 +3,7 @@
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { ArrowRightLeft, Clock, Navigation, Route, Sparkles } from "lucide-react";
+import { StaffLongdoRoutePreview } from "./StaffLongdoRoutePreview";
 import { AdviceText } from "@/components/AdviceText";
 import { FormSection } from "@/components/admin/ui";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
@@ -121,6 +122,8 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
           <Sparkles className="w-3 h-3" /> วิเคราะห์คำแนะนำ (ไป-กลับ)
         </button>
       </div>
+
+      <StaffLongdoRoutePreview forward={draftCoordinates} reverse={draftReverseCoordinates} directionMode={detourDirectionMode} />
 
       <textarea
         id="detour-advice-textarea"
