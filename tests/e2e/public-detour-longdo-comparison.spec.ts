@@ -67,14 +67,18 @@ test("request is GET, sends only reversed-direction endpoints plus provider para
   )).rejects.toThrow();
 });
 
-test("public comparison is opt-in, uses Longdo tiles, and resets per published direction", async ({ page }) => {
+test("public comparison waits beyond 12s, times out once, and retries only on request", async ({ page }) => {
   test.skip(process.env.NEXT_PUBLIC_HDMS_LONGDO_DETOUR_COMPARE_KEY !== keys, "mock-enabled build only");
   const endpointPairs: string[] = [];
   const actions: string[] = [];
   let denyTiles = false;
   let comparisonTiles = 0;
   const time = new Date("2026-12-01T08:00:00Z");
-  await page.clock.setFixedTime(time);
+  await page.clock.install({ time });
+  let releaseForward!: () => void;
+  const pendingForward = new Promise<void>((resolve) => { releaseForward = resolve; });
+  let releaseTimedOut!: () => void;
+  const pendingTimedOut = new Promise<void>((resolve) => { releaseTimedOut = resolve; });
   await page.route("**/functions/v1/hdms-api", async (route) => {
     actions.push((route.request().postDataJSON() as { action: string }).action);
     await route.fulfill({ json: {
@@ -94,6 +98,12 @@ test("public comparison is opt-in, uses Longdo tiles, and resets per published d
     expect(route.request().method()).toBe("GET");
     const params = new URL(route.request().url()).searchParams;
     endpointPairs.push(`${params.get("flon")}/${params.get("tlon")}`);
+    if (endpointPairs.length === 1) await pendingForward;
+    if (endpointPairs.length === 2) {
+      await pendingTimedOut;
+      await route.abort().catch(() => { /* The page may have already aborted at its timeout. */ });
+      return;
+    }
     await route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: result });
   });
   await page.goto(`${process.env.BASE_PATH || ""}/`);
@@ -112,7 +122,16 @@ test("public comparison is opt-in, uses Longdo tiles, and resets per published d
   await expect(review.getByRole("heading")).toContainText("A → B");
   expect(endpointPairs).toEqual([]);
   expect(comparisonTiles).toBe(0);
+  const guidance = dialog.getByRole("region", { name: "คำแนะนำเส้นทาง", exact: true });
+  const forwardAdvice = await guidance.innerText();
   await review.getByRole("button", { name: "เปรียบเทียบแนวเส้น" }).click();
+  await expect.poll(() => endpointPairs).toEqual(["101.237/101.279"]);
+  await page.clock.fastForward(13_000);
+  await expect(review.getByRole("status")).toContainText("ระบบยังรอผลจาก Longdo");
+  await expect(review.getByRole("button", { name: "กำลังเปรียบเทียบ…" })).toBeDisabled();
+  expect(await guidance.innerText()).toBe(forwardAdvice);
+  expect(endpointPairs).toEqual(["101.237/101.279"]);
+  releaseForward();
   const candidate = review.getByRole("button", { name: /^2\. ช่วง 3/ });
   await expect(review.getByRole("region", { name: "แผนที่เทียบแนวเส้น HDMS และ Longdo" })).toBeVisible();
   await candidate.click();
@@ -120,19 +139,28 @@ test("public comparison is opt-in, uses Longdo tiles, and resets per published d
   await expect(review.locator(".leaflet-overlay-pane path")).toHaveCount(5);
   expect(comparisonTiles).toBeGreaterThan(0);
   await expect(review.getByRole("link", { name: /นำทาง|Google/ })).toHaveCount(0);
+  expect(await guidance.innerText()).toBe(forwardAdvice);
   await directions.getByRole("button").last().click();
   await expect(review.getByRole("heading")).toContainText("B → A");
   await expect(candidate).toHaveCount(0);
+  const reverseAdvice = await guidance.innerText();
   expect(endpointPairs).toEqual(["101.237/101.279"]);
   await review.getByRole("button", { name: "เปรียบเทียบแนวเส้น" }).click();
-  await expect(review.getByText("รออย่างน้อย 5 วินาทีแล้วลองอีกครั้ง")).toBeVisible();
-  expect(endpointPairs).toEqual(["101.237/101.279"]);
+  await expect.poll(() => endpointPairs).toEqual(["101.237/101.279", "101.279/101.237"]);
+  await page.clock.fastForward(23_000);
+  await expect(review.getByRole("status")).toContainText("Longdo ใช้เวลาตอบนานเกินกำหนด");
+  expect(await guidance.innerText()).toBe(reverseAdvice);
+  const retry = review.getByRole("button", { name: "ลองเปรียบเทียบอีกครั้ง" });
+  await expect(retry).toBeEnabled();
+  await page.clock.fastForward(6_000);
+  expect(endpointPairs).toEqual(["101.237/101.279", "101.279/101.237"]);
+  releaseTimedOut();
   denyTiles = true;
-  await page.clock.setFixedTime(new Date(time.getTime() + 6000));
-  await review.getByRole("button", { name: "เปรียบเทียบแนวเส้น" }).click();
+  await retry.click();
   await expect(review.getByText(/โหลดแผนที่ Longdo ไม่สำเร็จ/)).toBeVisible();
   await expect(candidate).toHaveCount(0);
-  expect(endpointPairs).toEqual(["101.237/101.279", "101.279/101.237"]);
+  expect(await guidance.innerText()).toBe(reverseAdvice);
+  expect(endpointPairs).toEqual(["101.237/101.279", "101.279/101.237", "101.279/101.237"]);
   expect(actions.length).toBeGreaterThan(0);
   expect(actions.every((action) => action === "getPublicSystemDataAction")).toBe(true);
 });

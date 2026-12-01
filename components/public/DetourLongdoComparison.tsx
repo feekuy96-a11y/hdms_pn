@@ -13,6 +13,8 @@ import { DetourLongdoComparisonMap } from "./DetourLongdoComparisonMap";
 
 const browserKey = process.env.NEXT_PUBLIC_HDMS_LONGDO_DETOUR_COMPARE_KEY;
 const requestBudget = createDetourComparisonLimiter();
+const SLOW_RESPONSE_MS = 12_000;
+const ROUTE_TIMEOUT_MS = 22_000;
 type Result = Awaited<ReturnType<typeof requestDetourLongdoReview>>;
 
 export function DetourLongdoComparison({ detour, direction }: { detour: DetourRoute; direction: DetourDirection }) {
@@ -25,11 +27,15 @@ export function DetourLongdoComparison({ detour, direction }: { detour: DetourRo
 function Comparison({ line, direction, apiKey }: {
   line: [number, number][]; direction: DetourDirection; apiKey: string;
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "error" | "offline" | "cooldown" | "limit" | Result>("idle");
+  const [state, setState] = useState<"idle" | "loading" | "slow" | "timeout" | "error" | "offline" | "cooldown" | "limit" | Result>("idle");
   const [mapReady, setMapReady] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => {
+    const controller = active.current;
+    active.current = null;
+    controller?.abort();
+  }, []);
 
   async function run() {
     if (active.current) return;
@@ -44,21 +50,28 @@ function Comparison({ line, direction, apiKey }: {
     }
     const controller = new AbortController();
     active.current = controller;
-    const timeout = window.setTimeout(() => controller.abort(), 12_000);
+    const slow = window.setTimeout(() => {
+      if (active.current === controller) setState("slow");
+    }, SLOW_RESPONSE_MS);
+    const timeout = window.setTimeout(() => controller.abort(), ROUTE_TIMEOUT_MS);
     setSelected(null);
     setMapReady(false);
     setState("loading");
     try {
-      setState(await requestDetourLongdoReview(line, apiKey, controller.signal));
+      const comparison = await requestDetourLongdoReview(line, apiKey, controller.signal);
+      if (active.current === controller) setState(comparison);
     } catch {
-      setState("error");
+      if (active.current === controller) setState(controller.signal.aborted ? "timeout" : "error");
     } finally {
+      window.clearTimeout(slow);
       window.clearTimeout(timeout);
-      active.current = null;
+      if (active.current === controller) active.current = null;
     }
   }
 
   const result = typeof state === "object" ? state : null;
+  const pending = state === "loading" || state === "slow";
+  const canRetry = state === "timeout" || state === "error";
   return (
     <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-300"
       aria-label="เปรียบเทียบแนวเส้นจาก Longdo">
@@ -67,11 +80,13 @@ function Comparison({ line, direction, apiKey }: {
         เพื่อเปรียบเทียบเท่านั้น ไม่ใช่เส้นทางแนะนำหรือข้อมูลยืนยันว่าผ่านได้ ให้ยึดประกาศและคำแนะนำของแขวงทางหลวง
       </p>
       <p>เมื่อกดเปรียบเทียบ ระบบจะส่งเฉพาะพิกัดต้นทางและปลายทางที่เผยแพร่แล้วให้ Longdo ไม่แก้แนวเส้นหรือคำแนะนำเดิม</p>
-      <button type="button" onClick={run} disabled={state === "loading" || state === "limit" || Boolean(result)}
+      <button type="button" onClick={run} disabled={pending || state === "limit" || Boolean(result)}
         className="min-h-10 rounded-lg border border-sky-700 px-3 py-2 font-bold text-sky-200 disabled:opacity-60">
-        {state === "loading" ? "กำลังเปรียบเทียบ…" : result ? "เปรียบเทียบแล้ว" : "เปรียบเทียบแนวเส้น"}
+        {pending ? "กำลังเปรียบเทียบ…" : result ? "เปรียบเทียบแล้ว" : canRetry ? "ลองเปรียบเทียบอีกครั้ง" : "เปรียบเทียบแนวเส้น"}
       </button>
       <div role="status">
+        {state === "slow" && <p>ระบบยังรอผลจาก Longdo คำแนะนำทางเลี่ยงเดิมยังเปิดดูได้ตามปกติ</p>}
+        {state === "timeout" && <p>Longdo ใช้เวลาตอบนานเกินกำหนด คำแนะนำทางเลี่ยงเดิมยังเปิดดูได้ตามปกติ</p>}
         {state === "error" && <p>เปรียบเทียบไม่สำเร็จ คำแนะนำทางเลี่ยงเดิมยังใช้ดูได้ตามปกติ</p>}
         {state === "offline" && <p>ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อเปรียบเทียบแนวเส้น</p>}
         {state === "cooldown" && <p>รออย่างน้อย 5 วินาทีแล้วลองอีกครั้ง</p>}
