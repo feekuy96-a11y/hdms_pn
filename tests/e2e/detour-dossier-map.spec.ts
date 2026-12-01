@@ -115,27 +115,22 @@ test("citizen requires a named direction before navigation and omits unsupported
 
 test("citizen generic detour marker and line both start with active A to B navigation", async ({ page, isMobile }) => {
   await mockRoutes(page);
-  await page.addInitScript(() => {
-    const urls: string[] = [];
-    Object.assign(window, { __detourMapsUrls: urls });
-    window.open = (url) => { urls.push(String(url)); return null; };
-  });
+  await page.context().route("https://www.google.com/maps/dir/**", route => route.fulfill({ body: "Maps navigation test" }));
   await page.goto(`${base}/`);
   const marker = page.locator(".doh-detour-symbol").first();
   await expect(marker).toBeVisible();
   const popup = page.locator(".doh-detour-popup");
-  const maps = popup.getByRole("button", { name: /^ดูบน Google Map(?: |$)/ });
+  const maps = popup.getByRole("link", { name: /^ดูบน Google Map(?: |$)/ });
   const forwardLabel = "จาก ทล.42 ไป ทล.4061";
   const reverseLabel = "จาก ทล.4061 ไป ทล.42";
   const checkNavigation = async (title: string, origin: string, destination: string) => {
     await expect(popup.getByRole("button", { name: title, exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(maps).toBeEnabled();
     await expect(maps).toContainText(title);
-    await maps.click();
-    const openedUrl = await page.evaluate(() =>
-      (window as Window & { __detourMapsUrls?: string[] }).__detourMapsUrls?.pop()
-    );
-    const url = new URL(openedUrl!);
+    const [openedPage] = await Promise.all([page.waitForEvent("popup"), maps.click()]);
+    await openedPage.waitForURL("https://www.google.com/maps/dir/**");
+    const url = new URL(openedPage.url());
+    await openedPage.close();
     expect(url.searchParams.get("origin")).toBe(origin);
     expect(url.searchParams.get("destination")).toBe(destination);
   };

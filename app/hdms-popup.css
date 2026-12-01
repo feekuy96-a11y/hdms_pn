@@ -366,6 +366,16 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
   text-align: center;
   text-decoration: none;
 }
+.hdms-popup-map .hdms-endpoint-card .hdms-endpoint-actions a.doh-detour-nav-btn {
+  display: flex;
+  justify-content: space-between;
+  gap: .35rem;
+  text-align: start;
+  border-radius: .75rem;
+  background: var(--cta-primary-bg);
+  color: var(--cta-primary-text);
+}
+.hdms-popup-map .hdms-endpoint-card .hdms-endpoint-actions > :only-child { grid-column: 1 / -1; }
 .hdms-endpoint-card .hdms-endpoint-actions p { margin: 0; grid-column: 1 / -1; }
 .hdms-endpoint-card :is(a,button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -3px; }
 
