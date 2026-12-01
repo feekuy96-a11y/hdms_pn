@@ -1459,10 +1459,12 @@ test("public recommendation preserves its choice while endpoints open the matchi
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-start").press("Enter");
     const popup = page.locator("[data-detour-endpoint]");
-    await expect(maps(popup)).toHaveAttribute("href", /origin=6.78%2C101.13/);
+    const hrefA = await maps(popup).getAttribute("href");
+    expect(new URL(hrefA!).searchParams.get("origin")).toBe("6.78,101.13");
     await page.keyboard.press("Escape");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-end").press("Enter");
-    await expect(maps(popup)).toHaveAttribute("href", /origin=6.81%2C101.17/);
+    const hrefB = await maps(popup).getAttribute("href");
+    expect(new URL(hrefB!).searchParams.get("origin")).toBe("6.81,101.17");
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
   }
 });

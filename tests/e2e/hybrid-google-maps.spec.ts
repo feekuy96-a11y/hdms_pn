@@ -134,7 +134,7 @@ test.describe("Public detour endpoints on mobile", () => {
           popup.locator(".hdms-guide-title:visible").first(),
           popup.locator(".hdms-guide-copy:visible").first(),
           distanceBadge,
-          popup.locator("[id^=detour-nav-subtext]"),
+          popup.locator(".doh-detour-nav-sub"),
           forward,
           reverse,
         ];
