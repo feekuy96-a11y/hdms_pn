@@ -7,6 +7,8 @@ import React, { useEffect, useRef } from "react";
 import { type DetourPointPhoto, SystemDataPayload } from "@/db/default-data";
 import {
   EMPTY_DETOUR_PHOTO_LOCATION,
+  type BeginEndpointAreaLookup,
+  type DraftEndpoint,
   type DetourPhotoLocationState,
 } from "@/components/admin/tabs/useMapRouteFormState";
 import {
@@ -67,7 +69,7 @@ export interface UseMapRouteHydrationParams {
   setRevEndLat: (v: string | number) => void;
   setRevEndLon: (v: string | number) => void;
   setStartArea: (v: { subdistrict: string; district: string } | null) => void;
-  setEndArea: (v: { subdistrict: string; district: string } | null) => void;
+  beginEndpointAreaLookup: BeginEndpointAreaLookup;
   originalRouteCoordinates: React.MutableRefObject<[number, number][]>;
   originalReverseRouteCoordinates: React.MutableRefObject<[number, number][]>;
   setDraftCoordinates: (v: [number, number][]) => void;
@@ -144,7 +146,7 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
     setRevEndLat,
     setRevEndLon,
     setStartArea,
-    setEndArea,
+    beginEndpointAreaLookup,
     originalRouteCoordinates,
     originalReverseRouteCoordinates,
     setDraftCoordinates,
@@ -193,6 +195,14 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
   // Hydrate an existing record only once per editing session. Refetches of public/full
   // geometry must not silently overwrite the officer's unsaved manual edits.
   const hydratedRouteKey = useRef<string | null>(null);
+  const lookupSavedEndpointArea = (endpoint: DraftEndpoint, lon: number, lat: number) => {
+    const request = beginEndpointAreaLookup(endpoint, lon, lat);
+    if (!request) return;
+    void localArea(lon, lat).then((area) => {
+      if (area.tambon && area.amphoe) request.apply({ subdistrict: area.tambon, district: area.amphoe });
+    });
+  };
+
   useEffect(() => {
     if (!editingRoute) { hydratedRouteKey.current = null; return; }
     const { type, id } = editingRoute;
@@ -236,20 +246,10 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
       setStartLon(flood.lon_start);
       setEndLat(flood.lat_end);
       setEndLon(flood.lon_end);
-      if (flood.lat_start && flood.lon_start) {
-        if (flood.subdistrict && flood.district) {
-          setStartArea({ subdistrict: flood.subdistrict, district: flood.district });
-        } else {
-          void localArea(Number(flood.lon_start), Number(flood.lat_start)).then((loc) => {
-            if (loc.tambon && loc.amphoe) setStartArea({ subdistrict: loc.tambon, district: loc.amphoe });
-          });
-        }
-      }
-      if (flood.lat_end && flood.lon_end) {
-        void localArea(Number(flood.lon_end), Number(flood.lat_end)).then((endLoc) => {
-          if (endLoc.tambon && endLoc.amphoe) setEndArea({ subdistrict: endLoc.tambon, district: endLoc.amphoe });
-        });
-      }
+      if (flood.subdistrict && flood.district) {
+        setStartArea({ subdistrict: flood.subdistrict, district: flood.district });
+      } else lookupSavedEndpointArea("START", Number(flood.lon_start), Number(flood.lat_start));
+      lookupSavedEndpointArea("END", Number(flood.lon_end), Number(flood.lat_end));
 
       let coords: [number, number][] = [];
       if (Array.isArray(flood.coordinates_json)) coords = flood.coordinates_json as [number, number][];
@@ -367,20 +367,10 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
       setStartLon(detour.lon_start || 0);
       setEndLat(detour.lat_end || 0);
       setEndLon(detour.lon_end || 0);
-      if (detour.lat_start && detour.lon_start) {
-        if (detour.subdistrict && detour.district) {
-          setStartArea({ subdistrict: detour.subdistrict, district: detour.district });
-        } else {
-          void localArea(Number(detour.lon_start), Number(detour.lat_start)).then((loc) => {
-            if (loc.tambon && loc.amphoe) setStartArea({ subdistrict: loc.tambon, district: loc.amphoe });
-          });
-        }
-      }
-      if (detour.lat_end && detour.lon_end) {
-        void localArea(Number(detour.lon_end), Number(detour.lat_end)).then((endLoc) => {
-          if (endLoc.tambon && endLoc.amphoe) setEndArea({ subdistrict: endLoc.tambon, district: endLoc.amphoe });
-        });
-      }
+      if (detour.subdistrict && detour.district) {
+        setStartArea({ subdistrict: detour.subdistrict, district: detour.district });
+      } else lookupSavedEndpointArea("START", Number(detour.lon_start), Number(detour.lat_start));
+      lookupSavedEndpointArea("END", Number(detour.lon_end), Number(detour.lat_end));
 
       let coords: [number, number][] = [];
       if (Array.isArray(detour.coordinates_json)) coords = detour.coordinates_json as [number, number][];

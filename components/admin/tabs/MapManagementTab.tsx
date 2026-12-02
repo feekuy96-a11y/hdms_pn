@@ -118,7 +118,7 @@ export function MapManagementTab({
   const {
     routeMode, setRouteMode, routingRequest, originalRouteCoordinates, originalReverseRouteCoordinates,
     routeEditId, setRouteEditId, routeNo, setRouteNo, kmStart, setKmStart, kmEnd, setKmEnd,
-    sectionName, setSectionName, startArea, setStartArea, endArea, setEndArea,
+    sectionName, setSectionName, startArea, setStartArea, endArea, setEndArea, beginEndpointAreaLookup,
     sectionNameManuallyEdited, reporterName, setReporterName,
     selectedHighwayName, setSelectedHighwayName, isHighwayDropdownOpen, setIsHighwayDropdownOpen,
     highwaySearchQuery, setHighwaySearchQuery, highwayComboboxRef,
@@ -139,7 +139,7 @@ export function MapManagementTab({
     startCoordinateText, setStartCoordinateText, endCoordinateText, setEndCoordinateText,
     revStartLat, setRevStartLat, revStartLon, setRevStartLon, revEndLat, setRevEndLat, revEndLon, setRevEndLon,
     revStartCoordinateText, setRevStartCoordinateText, revEndCoordinateText, setRevEndCoordinateText,
-    snappingStatusText, setSnappingStatusText, setIsGeocoding,
+    snappingStatusText, setSnappingStatusText,
     fieldImages, setFieldImages, isSubmitting, setIsSubmitting, saveAsDraft, setSaveAsDraft,
     detailedPhotos, setDetailedPhotos, parentEventMode, setParentEventMode,
     selectedParentEventId, setSelectedParentEventId, eventCode, setEventCode, eventTitle, setEventTitle,
@@ -218,7 +218,7 @@ export function MapManagementTab({
     supportsTwoWayLineEdit, onDraftPickMarkersChange,
     sectionNameManuallyEdited, startArea, endArea,
     selectedHighwaySectionName: selectedHighwayOption?.sectionName,
-    routeNo, setSectionName,
+    routeNo, sectionName, setSectionName,
   });
 
   // Freehand Vertex Editing & Reverse Endpoints Hook
@@ -352,7 +352,7 @@ export function MapManagementTab({
     setRevEndLat,
     setRevEndLon,
     setStartArea,
-    setEndArea,
+    beginEndpointAreaLookup,
     originalRouteCoordinates,
     originalReverseRouteCoordinates,
     setDraftCoordinates,
@@ -441,7 +441,7 @@ export function MapManagementTab({
     revStartLat, revStartLon, revEndLat, revEndLon,
     setStartLat, setStartLon, setEndLat, setEndLon,
     setRevStartLat, setRevStartLon, setRevEndLat, setRevEndLon,
-    setStartArea, setEndArea, resolveDetourPhotoArea, setIsGeocoding,
+    beginEndpointAreaLookup, resolveDetourPhotoArea,
     setAdminPickMode,
     freeEditEnabled, setFreeEditEnabled,
     activeEditTarget,
