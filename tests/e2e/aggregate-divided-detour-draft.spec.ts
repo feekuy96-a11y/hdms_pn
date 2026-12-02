@@ -12,6 +12,7 @@ test("private split Add creates one header and independently saves and reopens b
   const writes: PendingDraftWrite[] = [];
   let lostCreate = true;
   const routed: string[] = [];
+  let badRoad = false;
   const metadata = process.env.NEXT_PUBLIC_HDMS_SPLIT_DETOUR_METADATA === "1";
   const approvedUrl = (origin: string, destination: string) => 'https://www.google.com/maps/dir/?' +
     new URLSearchParams({api: "1", origin, destination}).toString();
@@ -20,6 +21,7 @@ test("private split Add creates one header and independently saves and reopens b
     const path = new URL(route.request().url()).pathname.split("/").at(-1)!;
     routed.push(decodeURIComponent(path));
     const coordinates = decodeURIComponent(path).split(";").map(pair => pair.split(",").map(Number));
+    if (badRoad) coordinates[0] = [102,7];
     return route.fulfill({ json: { code: "Ok", routes: [{
       distance: 1500, duration: 120, geometry: { type: "LineString", coordinates }, legs: [],
     }] } });
@@ -70,6 +72,48 @@ test("private split Add creates one header and independently saves and reopens b
     if (side === "B → A") {
       await sideForm.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
       await expect(sideForm.getByRole("status")).toHaveText("คำนวณแนวร่างของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+      const modes=sideForm.getByRole("group",{name:"โหมดแก้แนวเส้นทิศนี้"});
+      const road=modes.getByRole("button",{name:"โหมดตามถนน",exact:true});
+      await expect(road).toHaveAttribute("aria-pressed","true");
+      const midpoint=sideForm.getByRole("button",{name:"เพิ่มจุดกึ่งกลางอัตโนมัติ",exact:true});
+      const before=routed.length;
+      await modes.getByRole("button",{name:"ดัดเส้นอิสระ",exact:true}).click();
+      await midpoint.click();
+      expect(routed).toHaveLength(before);
+      await sideForm.getByRole("button",{name:"ย้อนกลับ",exact:true}).click();
+      await road.click();
+      await sideForm.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม",{exact:true}).click();
+      const path=sideForm.getByRole("textbox",{name:/^แนวเส้นร่าง/});
+      const existing=await path.inputValue();
+      badRoad=true;
+      await midpoint.click();
+      await expect(sideForm.getByRole("status")).toHaveText(/ไม่ได้แทนแนวเดิม/);
+      await expect(path).toHaveValue(existing);
+      badRoad=false;
+      await modes.getByRole("button",{name:"ดัดเส้นอิสระ",exact:true}).click();
+      await midpoint.click();
+      await road.click();
+      const map=page.locator("[data-hdms-map] .leaflet-container, .leaflet-container[data-hdms-map]").first();
+      const mid=map.locator(".doh-vertex-mid").first();
+      if (isMobile) await page.getByRole("button",{name:"แผนที่ GIS",exact:true}).tap();
+      await expect(mid).toBeVisible();
+      // The test road is short; approach the midpoint before selecting it so an
+      // adjacent endpoint's larger tap target is not covering it at overview zoom.
+      const marker=(await mid.boundingBox())!;
+      await page.mouse.move(marker.x+marker.width/2,marker.y+marker.height/2);
+      await page.mouse.wheel(0,-900);
+      await expect.poll(async()=>mid.evaluate(node=>{
+        const r=node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      })).toBe(true);
+      if (isMobile) {
+        await mid.tap();
+        await page.getByRole("button",{name:"ฟอร์มข้อมูล",exact:true}).tap();
+      } else await mid.click();
+      await expect(sideForm.getByRole("status")).toHaveText(/คำนวณจุดดัดตามถนนให้ทิศนี้แล้ว/);
+      expect(routed.at(-1)?.startsWith("101.3,6.9;")).toBe(true);
+      expect(routed.at(-1)?.endsWith(";101.31,6.91")).toBe(true);
+
     } else {
       await sideForm.getByLabel("นำเข้าแนวเส้นเพื่อแก้รายละเอียดภายหลัง").setInputFiles({
         name: "test.geojson", mimeType: "application/geo+json",
@@ -98,10 +142,37 @@ test("private split Add creates one header and independently saves and reopens b
       await startDetails.getByLabel("อำเภอ").fill("อำเภอทดสอบ");
       await startDetails.getByLabel("จังหวัด").fill("ปัตตานี");
     }
+    if (metadata && side==="B → A") {
+      const swap=sideForm.getByRole("button",{name:"สลับหมุด A ↔ B เฉพาะทิศนี้",exact:true});
+      const startBox=sideForm.getByRole("textbox",{name:/^ต้นทาง B/});
+      const endBox=sideForm.getByRole("textbox",{name:/^ปลายทาง A/});
+      await swap.click();
+      await sideForm.getByRole("button",{name:"ไม่สลับ",exact:true}).click();
+      await expect(startBox).toHaveValue(start);
+      await swap.click();
+      await sideForm.getByRole("button",{name:"ยืนยันการสลับหมุด",exact:true}).click();
+      await expect(startBox).toHaveValue(end);
+      await expect(endBox).toHaveValue(start);
+      await expect(advice).toHaveValue("");
+      await expect(sideForm.getByLabel("เวลาเดินทาง (นาที)")).toHaveValue("");
+      const url=sideForm.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ");
+      await expect(url).toHaveValue("");
+      const endDetails=sideForm.getByRole("group",{name:/ข้อมูลปลายทาง/});
+      await endDetails.getByText(/พิกัดรูปและพื้นที่ปลายทาง/).click();
+      await expect(endDetails.getByLabel("ตำบล")).toHaveValue("ตำบลทดสอบกลับ");
+      await swap.click();
+      await sideForm.getByRole("button",{name:"ยืนยันการสลับหมุด",exact:true}).click();
+      await expect(startBox).toHaveValue(start);
+      await expect(endBox).toHaveValue(end);
+      await advice.fill("ตรวจทิศ "+side);
+      await url.fill(approvedUrl(start,end));
+      await sideForm.getByLabel("เวลาเดินทาง (นาที)").fill("9");
+    }
     await sideForm.getByRole("button", { name: `บันทึกทิศ ${side}`, exact: true }).click();
     await expect(sideForm).toHaveCount(0);
   }
   await save("B → A", "6.9000, 101.3000", "6.9100, 101.3100");
+  if (metadata && record?.details.ba) record.details.ba.start.url="https://fixture.invalid/private-signed-photo.png";
   const reverse = structuredClone(record?.details.ba);
   await enter();
   await form.getByRole("button", { name: "เปิดรายการร่างแยกฝั่ง" }).click();
@@ -120,6 +191,8 @@ test("private split Add creates one header and independently saves and reopens b
     expect(record?.details.ab).toMatchObject({ durationMinutes: 12, surfaceCondition: "ลาดยาง", googleMapsUrl: approvedUrl("6.9200, 101.3200","6.9300, 101.3300") });
     await editor.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
     const reverseForm = editor.getByRole("region", { name: "แผงแก้ร่างทิศ B → A", exact: true });
+    await expect(reverseForm.getByRole("button",{name:"สลับหมุด A ↔ B เฉพาะทิศนี้",exact:true})).toBeDisabled();
+    await expect(reverseForm.getByText("สลับไม่ได้เมื่อมีรูปที่บันทึกไว้ รูปและข้อมูลเดิมยังอยู่ครบ",{exact:true})).toBeVisible();
     await expect(reverseForm.getByLabel("เวลาเดินทาง (นาที)")).toHaveValue("9");
     await expect(reverseForm.getByLabel("สภาพผิวทาง")).toHaveValue("คอนกรีต");
     await expect(reverseForm.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ")).toHaveValue(approvedUrl("6.9000, 101.3000","6.9100, 101.3100"));
