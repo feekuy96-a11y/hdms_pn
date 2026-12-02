@@ -1,4 +1,8 @@
 export const DRAFT_API_PATH = "/api/local-split-detour-drafts/";
+export function localSplitDraftApiPath(basePath = "") {
+  if (basePath !== "" && !/^\/[A-Za-z0-9_-]+$/.test(basePath)) throw new Error("Invalid static base path");
+  return basePath + DRAFT_API_PATH;
+}
 export const DRAFT_BODY_LIMIT = 6 * 1024 * 1024;
 const allowed = new Set(["createDraft","readDraft","listDrafts","updateDraftShared","saveDraftDirection"]);
 const readActions = new Set(["readDraft","listDrafts"]);
@@ -47,7 +51,8 @@ function send(res,status,data) {
   res.end(JSON.stringify(data));
 }
 
-export function createLocalSplitDraftProxy({port,projectUrl,publishableKey,machineCode,fetcher=fetch}) {
+export function createLocalSplitDraftProxy({port,basePath="",projectUrl,publishableKey,machineCode,fetcher=fetch}) {
+  const apiPath = localSplitDraftApiPath(basePath);
   const project = new URL(projectUrl);
   if (!Number.isInteger(port) || port<1 || port>65535 ||
       project.protocol!=="https:" || !/^[a-z0-9-]+\.supabase\.co$/.test(project.hostname) ||
@@ -59,7 +64,7 @@ export function createLocalSplitDraftProxy({port,projectUrl,publishableKey,machi
   const upstream = new URL("/functions/v1/hdms-split-detour-drafts",project);
   let running=0;
   return async (req,res) => {
-    if (req.url!==DRAFT_API_PATH || req.method!=="POST" || req.headers.host!==host ||
+    if (req.url!==apiPath || req.method!=="POST" || req.headers.host!==host ||
         req.headers.origin!==origin || req.headers["sec-fetch-site"]!=="same-origin" ||
         req.headers["x-hdms-local"]!=="1" || req.headers["content-type"]!=="application/json" ||
         req.socket.remoteAddress!=="127.0.0.1") return send(res,403,{error:"local_access_only"});

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createLocalSplitDraftProxy, DRAFT_API_PATH } from "../../scripts/local-split-detour-drafts-proxy.mjs";
+import { createLocalSplitDraftProxy, DRAFT_API_PATH, localSplitDraftApiPath } from "../../scripts/local-split-detour-drafts-proxy.mjs";
 
 const detourId="D2-00000000-0000-4000-8000-000000000001";
 const draft={detourId,revision:1,shared:{name:"สมมุติ",mode:"TWO_WAY",status:"DRAFT"},details:{}};
@@ -69,4 +69,23 @@ test("bridge keeps secret server-side and forwards only fixed service and allowe
   assert.deepEqual((await invoke(handler,{action:"readDraft",detourId})).body,{error:"unavailable"});
   outcome="timeout";
   assert.deepEqual((await invoke(handler,{action:"saveDraftDirection"})).body,{error:"save_status_unknown_reopen"});
+});
+
+
+test("configured base path is exactly the only accepted route in each build mode",async()=>{
+  let upstream=0;
+  const fetcher=async()=>{upstream++;return Response.json(draft);};
+  for(const basePath of ["","/hdms_pn"]){
+    const fn=createLocalSplitDraftProxy({...settings,basePath,fetcher});
+    const expected=basePath+DRAFT_API_PATH;
+    const alternate=(basePath?"":"/hdms_pn")+DRAFT_API_PATH;
+    assert.equal(localSplitDraftApiPath(basePath),expected);
+    const before=upstream;
+    assert.equal((await invoke(fn,{action:"readDraft",detourId},{url:expected})).status,200);
+    assert.equal((await invoke(fn,{action:"readDraft",detourId},{url:alternate})).status,403);
+    assert.equal((await invoke(fn,{action:"readDraft",detourId},{url:expected+"?override=1"})).status,403);
+    assert.equal((await invoke(fn,{action:"readDraft",detourId},{url:expected,headers:{origin:"https://outside.invalid"}})).status,403);
+    assert.equal(upstream,before+1);
+  }
+  for(const base of ["//host","/nested/path","/hdms_pn/","/../"]) assert.throws(()=>localSplitDraftApiPath(base));
 });
