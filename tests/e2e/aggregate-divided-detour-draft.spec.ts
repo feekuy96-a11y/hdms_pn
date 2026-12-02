@@ -13,15 +13,17 @@ test("private split Add creates one header and independently saves and reopens b
   let lostCreate = true;
   const routed: string[] = [];
   let badRoad = false;
+  let holdRoute: Promise<void> | undefined;
   const metadata = process.env.NEXT_PUBLIC_HDMS_SPLIT_DETOUR_METADATA === "1";
   const approvedUrl = (origin: string, destination: string) => 'https://www.google.com/maps/dir/?' +
     new URLSearchParams({api: "1", origin, destination}).toString();
   await page.route("**/*", r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
-  await page.route(/\/route\/v1\/driving\//, route => {
+  await page.route(/\/route\/v1\/driving\//, async route => {
     const path = new URL(route.request().url()).pathname.split("/").at(-1)!;
     routed.push(decodeURIComponent(path));
     const coordinates = decodeURIComponent(path).split(";").map(pair => pair.split(",").map(Number));
     if (badRoad) coordinates[0] = [102,7];
+    if (holdRoute) await holdRoute;
     return route.fulfill({ json: { code: "Ok", routes: [{
       distance: 1500, duration: 120, geometry: { type: "LineString", coordinates }, legs: [],
     }] } });
@@ -64,6 +66,55 @@ test("private split Add creates one header and independently saves and reopens b
   expect(writes[0]).toEqual(writes[1]);
   const editor = form.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
   await editor.getByLabel(/ฝั่งถนนจริงของทิศ/).selectOption("left");
+  const mapTab = page.getByRole("button",{name:"แผนที่ GIS",exact:true});
+  const formTab = page.getByRole("button",{name:"ฟอร์มข้อมูล",exact:true});
+  const map = page.locator("[data-hdms-map] .leaflet-container, .leaflet-container[data-hdms-map]").first();
+  const existingHandle=()=>map.locator(".doh-vertex-handle", {has:page.locator('[style*="#0284c7"]')}).last();
+  const positionOf=async(hit=false):Promise<{x:number;y:number}>=> {
+    let target:{x:number;y:number}|null=null;
+    await expect.poll(async()=>{
+      target=await existingHandle().evaluate((node, requireHit)=>{
+        const b=node.getBoundingClientRect();
+        const x=Math.round(b.x+b.width/2),y=Math.round(b.y+b.height/2);
+        return b.width>0&&b.height>0&&(!requireHit||node.contains(document.elementFromPoint(x,y))) ? {x,y} : null;
+      },hit);
+      return target!==null;
+    }).toBe(true);
+    return target!;
+  };
+  let touchId=1;
+  async function dragExisting(dx:number,dy:number,zoom=false,expectProvider=false) {
+    const before=routed.length;
+    if (isMobile) await mapTab.tap();
+    const handle=existingHandle();
+    await expect(handle).toBeVisible();
+    if (zoom) {
+      const start=await positionOf();
+      await page.mouse.move(start.x,start.y);
+      await page.mouse.wheel(0,-900);
+    }
+    const start=await positionOf(true);
+    if (isMobile) {
+      const input=await page.context().newCDPSession(page);
+      const id=touchId++;
+      try {
+        await input.send("Input.dispatchTouchEvent",{type:"touchStart", touchPoints:[{...start,id}]});
+        for(const scale of [0.3,0.65,1]) await input.send("Input.dispatchTouchEvent",{
+          type:"touchMove",touchPoints:[{x:Math.round(start.x+dx*scale),y:Math.round(start.y+dy*scale),id}],
+        });
+        await input.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      } finally { await input.detach(); }
+      if (expectProvider) await expect.poll(()=>routed.length).toBe(before+1);
+      await formTab.press("Enter");
+      await expect(formTab).toHaveAttribute("aria-pressed","true");
+    } else {
+      await page.mouse.move(start.x,start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x+dx,start.y+dy,{steps:6});
+      await page.mouse.up();
+    }
+    return start;
+  }
   async function save(side: "A → B" | "B → A", start: string, end: string) {
     await editor.getByRole("button", { name: side === "A → B" ? "ซ้ายทาง · A → B" : "ขวาทาง · B → A", exact: true }).click();
     const sideForm = editor.getByRole("region", { name: `แผงแก้ร่างทิศ ${side}`, exact: true });
@@ -113,6 +164,35 @@ test("private split Add creates one header and independently saves and reopens b
       await expect(sideForm.getByRole("status")).toHaveText(/คำนวณจุดดัดตามถนนให้ทิศนี้แล้ว/);
       expect(routed.at(-1)?.startsWith("101.3,6.9;")).toBe(true);
       expect(routed.at(-1)?.endsWith(";101.31,6.91")).toBe(true);
+      const beforeDrag=await path.inputValue();
+      const requestCount=routed.length;
+      await modes.getByRole("button",{name:"ดัดเส้นอิสระ",exact:true}).click();
+      await dragExisting(18,-24);
+      await expect(path).not.toHaveValue(beforeDrag);
+      const freePath=await path.inputValue();
+      expect(freePath.split("\n")).toHaveLength(beforeDrag.split("\n").length);
+      expect(freePath.split("\n").at(0)).toBe(beforeDrag.split("\n").at(0));
+      expect(freePath.split("\n").at(-1)).toBe(beforeDrag.split("\n").at(-1));
+      expect(routed).toHaveLength(requestCount);
+      await road.click();
+      await dragExisting(-26,17,false,true);
+      await expect(path).not.toHaveValue(freePath);
+      expect(routed).toHaveLength(requestCount+1);
+      expect(routed.at(-1)?.startsWith("101.3,6.9;")).toBe(true);
+      expect(routed.at(-1)?.endsWith(";101.31,6.91")).toBe(true);
+      const roadPath=await path.inputValue();
+      badRoad=true;
+      const rejectedPosition=await dragExisting(36,31,false,true);
+      await expect(sideForm.getByRole("status")).toHaveText(/ไม่ได้แทนแนวเดิม/);
+      await expect(path).toHaveValue(roadPath);
+      if (isMobile) await mapTab.tap();
+      await expect.poll(async()=>{
+        const actual=await positionOf();
+        return Math.hypot(actual.x-rejectedPosition.x,actual.y-rejectedPosition.y);
+      }).toBeLessThanOrEqual(2);
+      if (isMobile) await formTab.tap();
+      badRoad=false;
+
 
     } else {
       await sideForm.getByLabel("นำเข้าแนวเส้นเพื่อแก้รายละเอียดภายหลัง").setInputFiles({
@@ -185,6 +265,31 @@ test("private split Add creates one header and independently saves and reopens b
   expect(record?.details.ab?.guidance).toContain("ตรวจทิศ A → B");
   expect(record?.details.ab?.start.coord).toEqual([101.32, 6.92]);
   expect(writes.map(x => x.action)).toEqual(["createDraft", "createDraft", "saveDraftDirection", "saveDraftDirection"]);
+  const sisterBefore=structuredClone(record?.details.ab);
+  await editor.getByRole("button",{name:"ขวาทาง · B → A",exact:true}).click();
+  const pendingPanel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ B → A",exact:true});
+  const beforeLate=routed.length;
+  const postponed=Promise.withResolvers<void>();
+  holdRoute=postponed.promise;
+  try {
+    await dragExisting(21,-23,true,true);
+    await expect.poll(()=>routed.length).toBe(beforeLate+1);
+    const lateUrl=routed.at(-1)!;
+    await pendingPanel.getByRole("button",{name:"ปิดแผงและยกเลิกการแก้ที่ยังไม่บันทึก",exact:true}).click();
+    await expect(pendingPanel).toHaveCount(0);
+    await editor.getByRole("button",{name:"ซ้ายทาง · A → B",exact:true}).click();
+    const other=editor.getByRole("region",{name:"แผงแก้ร่างทิศ A → B",exact:true});
+    const late=page.waitForResponse(r=>decodeURIComponent(new URL(r.url()).pathname).endsWith(lateUrl));
+    postponed.resolve();
+    await (await late).finished();
+    await expect(other.getByRole("textbox",{name:/^ต้นทาง A/})).toHaveValue("6.92, 101.32");
+    await expect(other.getByRole("textbox",{name:/^ปลายทาง B/})).toHaveValue("6.93, 101.33");
+    await expect(other.getByText(/คำนวณจุดดัดตามถนนให้ทิศนี้แล้ว/)).toHaveCount(0);
+    await other.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
+    expect(record?.details.ab).toEqual(sisterBefore);
+    expect(record?.details.ba).toEqual(reverse);
+  } finally { postponed.resolve(); holdRoute=undefined; }
+
   if (metadata) {
     expect(reverse?.start.photoCoord).toEqual([101.3, 6.9]);
     expect(reverse?.start.area).toEqual({ subdistrict: "ตำบลทดสอบกลับ", district: "อำเภอทดสอบ", province: "ปัตตานี" });

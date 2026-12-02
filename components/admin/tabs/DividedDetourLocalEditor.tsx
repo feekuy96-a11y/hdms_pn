@@ -331,9 +331,12 @@ export function DividedDetourLocalEditor({ map, persistence }: {
         ? addGeometryHistory(current, geometryOf(current.value), { ...current.value, ...patch }) : current);
       setTool({ busy: false, message: success });
     } catch (error) {
-      if (editorSession.current === session) setTool({
-        busy: false, message: error instanceof Error ? error.message : "ดำเนินการไม่สำเร็จ กรุณาลองใหม่",
-      });
+      if (editorSession.current === session) {
+        // Leaflet moves its handle immediately during a drag. Repaint from
+        // the unchanged active draft when the provider rejects the movement.
+        setActive(current => current?.session === session ? { ...current } : current);
+        setTool({ busy: false, message: error instanceof Error ? error.message : "ดำเนินการไม่สำเร็จ กรุณาลองใหม่" });
+      }
     } finally {
       if (editorSession.current === session) toolPending.current = false;
     }
@@ -685,6 +688,9 @@ export function DividedDetourLocalEditor({ map, persistence }: {
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>
           </fieldset>
+          {tool.busy && <ActionButton className="min-h-11" onClick={close}>
+            ปิดแผงและยกเลิกการแก้ที่ยังไม่บันทึก
+          </ActionButton>}
           {(tool.busy || tool.message) && <p role="status" className="text-xs text-slate-200">
             {tool.busy ? "กำลังประมวลผลเฉพาะทิศนี้…" : tool.message}
           </p>}
