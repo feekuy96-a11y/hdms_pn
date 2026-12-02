@@ -7,6 +7,8 @@ import { ActionButton } from "@/components/admin/ui";
 import { HighwayIdentificationSection } from "@/components/admin/tabs/HighwayIdentificationSection";
 import { RouteGeometryEditorSection } from "@/components/admin/tabs/RouteGeometryEditorSection";
 import { DividedDetourLocalEditor, previewEnabled } from "./DividedDetourLocalEditor";
+import { SavedDividedDetourEditor } from "./SavedDividedDetourEditor";
+import { localSplitDetourAvailable } from "@/lib/split-detour-api";
 import { DetourAdviceSection } from "@/components/admin/tabs/DetourAdviceSection";
 import { AdminOfflineFormNotice } from "./AdminOfflineFormNotice";
 import { FloodSaveError, type FloodSaveValidation } from "./flood-save-validation";
@@ -261,6 +263,7 @@ export interface MapFormSectionsProps {
 }
 
 const noPreviewOnServer = () => false;
+const subscribeStaticLocalEligibility = () => () => {};
 const readDividedPreviewRequest = () => {
   const request = new URLSearchParams(window.location.search).getAll("preview");
   return request.length === 1 && request[0] === "divided-detour";
@@ -296,6 +299,11 @@ export function MapFormSections({
     previewEnabled("1", routeMode, geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
   const dividedLocalPreview = previewEnabled(previewAvailable ? "1" : undefined, routeMode,
     geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
+  const localSplitAvailable = React.useSyncExternalStore(
+    subscribeStaticLocalEligibility, localSplitDetourAvailable, noPreviewOnServer,
+  );
+  const showSavedSplitEditor = localSplitAvailable && routeMode === "DETOUR" &&
+    geometryProps.effectiveCarriageway === "DIVIDED" && Boolean(submitBarProps.routeEditId);
   const sectionId = React.useId();
   const [footerHeight, setFooterHeight] = React.useState(96);
   const sections = [
@@ -375,6 +383,8 @@ export function MapFormSections({
             : <>
               <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps} />
               <RouteImportControl onImportFile={onImportFile} />
+              {showSavedSplitEditor && <SavedDividedDetourEditor key={submitBarProps.routeEditId}
+                detourId={submitBarProps.routeEditId} map={geometryProps} />}
             </>}
         </div>
       </section>

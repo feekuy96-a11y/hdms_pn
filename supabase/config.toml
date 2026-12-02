@@ -2,3 +2,7 @@
 # Public reads and mutations are handled by the function body. Mutations use
 # the server-only service role because /admin is intentionally login-free.
 verify_jwt = false
+
+[functions.hdms-split-detour]
+# The Edge handler verifies its own staff access code before any data access.
+verify_jwt = false
