@@ -80,7 +80,7 @@ status="$(curl -sS --max-time 10 -o "$temp/edge-preflight.json" -w '%{http_code}
   -d '{"action":"listDrafts"}' http://127.0.0.1:54389/)"
 if [[ "$status" != "200" ]]; then echo "Isolated Edge/PostgREST preflight failed: HTTP $status"; exit 1; fi
 node -e 'const answer=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(answer.items)||answer.items.length!==0) process.exit(1);console.log("Real isolated Edge/PostgREST empty-draft preflight passed")' "$temp/edge-preflight.json"
-export BASE_PATH=/hdms_pn NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_AGGREGATE=1 NEXT_OUTPUT=export
+export BASE_PATH=/hdms_pn NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_AGGREGATE=1 NEXT_PUBLIC_HDMS_SPLIT_DETOUR_METADATA=1 NEXT_OUTPUT=export
 export NEXT_PUBLIC_SUPABASE_URL=https://split-storage-fixture.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=synthetic-qa
 export NEXT_TELEMETRY_DISABLED=1 HDMS_TEST_ACTUAL_SPLIT_STORAGE=1
 cat >"$temp/fonts.cjs" <<'FONTS'
