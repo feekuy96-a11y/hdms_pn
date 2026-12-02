@@ -19,7 +19,7 @@ test("status cards share five pictograms and active filters invert color without
   } }));
   await page.setViewportSize(isMobile ? { width: Number(process.env.HDMS_CARD_WIDTH || 320), height: Number(process.env.HDMS_CARD_WIDTH || 320) > 320 ? 844 : 568 } : { width: 1440, height: 900 });
   await page.goto((process.env.BASE_PATH || "") + "/");
-  const list = page.getByRole("list", { name: "สรุปสถานการณ์ทุกจุด" });
+  const list = page.getByRole("list", { name: "สรุปสถานการณ์ตามตัวกรอง" });
   const nav = page.getByRole("navigation", { name: "เมนูประชาชน" });
   const drawer = page.getByRole("dialog", { name: "รายการสายทางและจุดเฝ้าระวัง" });
   for (const theme of ["light", "dark"] as const) {

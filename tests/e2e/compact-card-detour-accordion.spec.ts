@@ -581,7 +581,7 @@ test("citizen situation summary status filter, route chips, clear button, and em
   await expect(sidebar).toBeVisible();
 
   // 1. SituationSummary lists items with counts
-  const summary = sidebar.locator("ul[aria-label='สรุปสถานการณ์ทุกจุด']");
+  const summary = sidebar.locator("ul[aria-label='สรุปสถานการณ์ตามตัวกรอง']");
   await expect(summary).toBeVisible();
   const redFilterBtn = summary.getByRole("button", { name: /1 ผ่านไม่ได้/ });
   const orangeFilterBtn = summary.getByRole("button", { name: /1 รถเล็กไม่สามารถผ่านได้/ });
@@ -621,8 +621,11 @@ test("citizen situation summary status filter, route chips, clear button, and em
   const clearFilterBtn = sidebar.getByRole("button", { name: "ล้างตัวกรอง" });
   await expect(clearFilterBtn).toBeVisible();
 
-  // 5. Select CLOSED while on 418 -> 0 matches -> empty state with clear button
+  // 5. Filtered status buckets no longer show the unrelated global red total.
+  await expect(redFilterBtn).toHaveCount(0);
+  await clearFilterBtn.click();
   await redFilterBtn.click();
+  await chip418.click(); // Combine CLOSED with an unrelated road to test the empty state.
   await expect(floodCards).toHaveCount(0);
   await expect(sidebar.getByText(/ลองเปลี่ยนคำค้นหา หรือล้างตัวกรองจากแผงด้านบน/)).toBeVisible();
   const emptyResetBtn = sidebar.getByRole("button", { name: "ล้างตัวกรอง" });

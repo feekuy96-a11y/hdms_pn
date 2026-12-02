@@ -15,10 +15,10 @@ export function SituationSummary({
   onFilter: (color: StatusColor) => void;
 }) {
   const visible = SUMMARY_ITEMS.filter((item) => counts[item.color] > 0);
-  if (visible.length === 0) return <p className="text-xs text-slate-300">ยังไม่มีจุดเฝ้าระวังที่รายงานในขณะนี้</p>;
+  if (visible.length === 0) return <p className="text-xs text-slate-300">ไม่พบรายงานที่ตรงกับตัวกรอง</p>;
 
   return (
-    <ul aria-label="สรุปสถานการณ์ทุกจุด" className="citizen-status-card-list">
+    <ul aria-label="สรุปสถานการณ์ตามตัวกรอง" className="citizen-status-card-list">
       {visible.map((item) => {
         const selected = activeFilter === item.color;
         return (
