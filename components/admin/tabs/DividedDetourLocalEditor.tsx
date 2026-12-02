@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { calculateRoadSnappedRoute, extractDirectionalAdviceForEdit, generateAutoDetourAdvice, isAdviceOnDrawnRoute } from "@/lib/gis-utils";
+import { calculateRoadSnappedRoute, extractDirectionalAdviceForEdit, generateAutoDetourAdvice, haversineDistanceKm, isAdviceOnDrawnRoute, selectRouteCornerWaypoints } from "@/lib/gis-utils";
 import { matchApprovedNavigationAnchors } from "@/supabase/functions/_shared/google-maps-ordered-anchors";
 import type { SplitDetourArea } from "@/lib/split-detour-api";
 import { readRouteFile } from "@/lib/route-import";
@@ -241,6 +241,27 @@ function LocalEndpointInfo({ label, value, update, controlled, onPickPhoto, pick
   </fieldset>;
 }
 
+async function snapActivePath(start: XY, end: XY, via: XY[]) {
+  const line = await calculateRoadSnappedRoute(start, end, via);
+  if (line.length < 2 || line.length > 300 || !isAdviceOnDrawnRoute([start, end], [line[0], line.at(-1)!]))
+    throw new Error("แนวที่คำนวณไม่ตรงกับหมุดหรือมีจุดเกินกำหนด ไม่ได้แทนแนวเดิม");
+  // Same 12 m matching tolerance as the existing route alignment helper.
+  if (via.some(point => !line.some(vertex => haversineDistanceKm(point, vertex) <= 0.012)))
+    throw new Error("แนวที่คำนวณไม่ผ่านจุดดัดที่เลือก ไม่ได้แทนแนวเดิม");
+  const path = lineText([start, ...line.slice(1, -1), end]);
+  if (!readyDirectionGeometry({ start: anchor(start[1], start[0]), end: anchor(end[1], end[0]), path }))
+    throw new Error("แนวเส้นไม่สมบูรณ์");
+  return { path };
+}
+function roadVertexVia(line: XY[], event: DraftVertex): XY[] {
+  const interior = line.slice(1,-1);
+  if (interior.length <= 20) return interior;
+  if (event.kind === "delete") return selectRouteCornerWaypoints(line, 12);
+  const pivot = event.index;
+  return [...selectRouteCornerWaypoints(line.slice(0,pivot+1), 8), line[pivot],
+    ...selectRouteCornerWaypoints(line.slice(pivot), 8)];
+}
+
 export function DividedDetourLocalEditor({ map, persistence }: {
   map: MapState;
   persistence?: DividedDetourDirectionPersistence;
@@ -281,15 +302,78 @@ export function DividedDetourLocalEditor({ map, persistence }: {
     if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
     pending.current = null;
     setDeletingVertices(false);
+    setSwapPending(false);
     setActive(null);
   };
   const fieldBefore = useRef<Geometry | null>(null);
   const editGeometry = useCallback((update: (value: Draft) => Draft) => {
     setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
   }, []);
+  const persisted = Boolean(persistence);
+  const [roadMode, setRoadMode] = useState(persisted);
+  const [swapPending, setSwapPending] = useState(false);
+  const runDirectionalTool = useCallback(async (
+    run: (value: Draft, side: Side) => Promise<Partial<Draft>>,
+    success: string,
+  ) => {
+    if (!active || !persisted || toolPending.current || requestInFlight.current) return;
+    const { session, side, value } = active;
+    toolPending.current = true;
+    if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
+    pending.current = null;
+    setTool({ busy: true });
+    try {
+      const patch = await run(value, side);
+      if (editorSession.current !== session) return;
+      setActive(current => current?.session === session
+        && sameGeometry(current.value, value)
+        && (patch.guidance === undefined || current.value.guidance === value.guidance)
+        ? addGeometryHistory(current, geometryOf(current.value), { ...current.value, ...patch }) : current);
+      setTool({ busy: false, message: success });
+    } catch (error) {
+      if (editorSession.current === session) setTool({
+        busy: false, message: error instanceof Error ? error.message : "ดำเนินการไม่สำเร็จ กรุณาลองใหม่",
+      });
+    } finally {
+      if (editorSession.current === session) toolPending.current = false;
+    }
+  }, [active, mapMode, persisted, setMode]);
   const onVertex = useCallback((event: DraftVertex) => {
-    if (!requestInFlight.current && !toolPending.current) editGeometry(value => updateLocalDraftVertex(value, event));
-  }, [editGeometry]);
+    if (requestInFlight.current || toolPending.current) return;
+    if (!persisted || !roadMode) {
+      editGeometry(value => updateLocalDraftVertex(value, event));
+      return;
+    }
+    void runDirectionalTool(async value => {
+      const draft = readyDirectionGeometry(value);
+      if (!draft) throw new Error("ยืนยันแนวเส้นของทิศนี้ก่อนดัดตามถนน");
+      if (event.index < 1 || event.index >= draft.line.length - (event.kind === "insert" ? 0 : 1))
+        throw new Error("ใช้เครื่องมือเลือกหมุดหากต้องการย้ายต้นทางหรือปลายทาง");
+      const updated = updateLocalDraftVertex(value,event);
+      if (updated.path === value.path) return {};
+      return snapActivePath(draft.start,draft.end,roadVertexVia(validLine(updated),event));
+    }, "คำนวณจุดดัดตามถนนให้ทิศนี้แล้ว ตรวจแนวเส้นก่อนบันทึก");
+  }, [editGeometry, roadMode, persisted, runDirectionalTool]);
+  const savedPhoto = Boolean(active?.value.endpoints?.start?.url || active?.value.endpoints?.end?.url);
+  const canSwap = Boolean(active && readyDirectionGeometry(active.value) && !savedPhoto);
+  const swap = () => {
+    if (!canSwap || requestInFlight.current || toolPending.current) return;
+    if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
+    pending.current = null;
+    setSwapPending(false);
+    setActive(current => {
+      if (!current || current.value.endpoints?.start?.url || current.value.endpoints?.end?.url) return current;
+      const draft = readyDirectionGeometry(current.value);
+      if (!draft) return current;
+      const value = { ...current.value, start: current.value.end, end: current.value.start,
+        path: lineText([...draft.line].reverse()),
+        endpoints: { start: current.value.endpoints?.end, end: current.value.endpoints?.start },
+        guidance: undefined, durationMinutes: undefined, googleMapsUrl: undefined };
+      return { ...current, value, original: geometryOf(value), past: [], future: [] };
+    });
+    setTool({busy:false,message:"สลับหมุดเฉพาะทิศนี้แล้ว ตรวจเส้นและกรอกคำแนะนำ เวลา และลิงก์ใหม่ก่อนบันทึก"});
+  };
+
   const restoreOrHistory = (direction: "undo" | "redo" | "restore") => {
     setDeletingVertices(false);
     setActive(current => {
@@ -337,6 +421,8 @@ export function DividedDetourLocalEditor({ map, persistence }: {
   }, [setMode]);
   const open = (side: Side) => {
     setLastConfirmed(null);
+    setSwapPending(false);
+    setRoadMode(Boolean(persistence));
     const value = persistence ? importDividedDirectionDraft(persistence.drafts[directionKey(side)])
       : saved[side] ?? getMapDraft(map, side);
     fieldBefore.current = null;
@@ -365,46 +451,20 @@ export function DividedDetourLocalEditor({ map, persistence }: {
     fieldBefore.current = null;
     if (before) setActive(current => current ? addGeometryHistory(current, before, current.value) : current);
   };
-  const addMidpoint = () => editGeometry(value => {
-    const line = validLine(value);
-    if (line.length < 2) return value;
+  const addMidpoint = () => {
+    if (!active) return;
+    const line = validLine(active.value);
+    if (line.length < 2) return;
     const index = Math.floor(line.length / 2);
-    const [a, b] = [line[index - 1], line[index]];
-    if (a[0] === b[0] && a[1] === b[1]) return value;
-    return updateLocalDraftVertex(value, { kind: "insert", index, coord: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] });
-  });
+    const [a,b] = [line[index-1],line[index]];
+    if (samePoint(a,b)) return;
+    onVertex({kind:"insert",index,coord:[(a[0]+b[0])/2,(a[1]+b[1])/2]});
+  };
   const updateInfo = (end: Endpoint, patch: EndpointInfo) => setActive(current => current ? {
     ...current, value: { ...current.value, endpoints: { ...current.value.endpoints,
       [end]: { ...current.value.endpoints?.[end], ...patch } } },
   } : current);
   const completeDraft = persistence && active ? exportDividedDirectionDraft(active.value) : null;
-  async function runDirectionalTool(
-    run: (value: Draft, side: Side) => Promise<Partial<Draft>>,
-    success: string,
-  ) {
-    if (!active || !persistence || toolPending.current || requestInFlight.current) return;
-    const { session, side, value } = active;
-    toolPending.current = true;
-    if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
-    pending.current = null;
-    setTool({ busy: true });
-    try {
-      const patch = await run(value, side);
-      if (editorSession.current !== session) return;
-      setActive(current => current?.session === session
-        && sameGeometry(current.value, value)
-        && (patch.guidance === undefined || current.value.guidance === value.guidance)
-        ? addGeometryHistory(current, geometryOf(current.value), { ...current.value, ...patch }) : current);
-      setTool({ busy: false, message: success });
-    } catch (error) {
-      if (editorSession.current === session) setTool({
-        busy: false, message: error instanceof Error ? error.message : "ดำเนินการไม่สำเร็จ กรุณาลองใหม่",
-      });
-    } finally {
-      if (editorSession.current === session) toolPending.current = false;
-    }
-  }
-
   const analyzeDirection = () => runDirectionalTool(async (value, side) => {
     const draft = readyDirectionGeometry(value);
     if (!draft) throw new Error("กรุณาตรวจหมุดและยืนยันแนวเส้นของทิศนี้ก่อนวิเคราะห์คำแนะนำ");
@@ -428,13 +488,7 @@ export function DividedDetourLocalEditor({ map, persistence }: {
     const draft = readyDirectionGeometry(value);
     const via = draft ? draft.line.slice(1, -1) : [];
     if (via.length > 20) throw new Error("แนวร่างมีจุดมากเกินกว่าที่ส่งคำนวณตามถนนได้โดยไม่ทิ้งจุด");
-    const line = await calculateRoadSnappedRoute(start, end, via);
-    if (line.length < 2 || line.length > 300 || !isAdviceOnDrawnRoute([start, end], [line[0], line.at(-1)!])) {
-      throw new Error("แนวที่คำนวณไม่ตรงกับหมุดหรือมีจุดเกินกำหนด ไม่ได้แทนแนวเดิม");
-    }
-    const adjusted = [start, ...line.slice(1, -1), end];
-    if (!readyDirectionGeometry({ ...value, path: lineText(adjusted) })) throw new Error("แนวเส้นไม่สมบูรณ์");
-    return { path: lineText(adjusted) };
+    return snapActivePath(start, end, via);
   }, "คำนวณแนวร่างของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
 
   const importDirection: React.ChangeEventHandler<HTMLInputElement> = event => {
@@ -531,9 +585,25 @@ export function DividedDetourLocalEditor({ map, persistence }: {
           {bridge && <>
             <button type="button" className={buttonStyle} onClick={() => beginPick("end")}>เลือก {desc[2]} บนแผนที่</button>
           </>}
+          {persistence && <div className="space-y-2">
+            <ActionButton className="min-h-11" disabled={!canSwap} onClick={() => setSwapPending(true)}>สลับหมุด A ↔ B เฉพาะทิศนี้</ActionButton>
+            {savedPhoto && <p className="text-xs text-slate-300">สลับไม่ได้เมื่อมีรูปที่บันทึกไว้ รูปและข้อมูลเดิมยังอยู่ครบ</p>}
+            {swapPending && canSwap && <fieldset className="space-y-2 rounded-lg border border-amber-600 p-2">
+              <legend className="text-sm font-semibold">ยืนยันสลับเฉพาะทิศ {desc[0]}</legend>
+              <p className="text-xs">ย้ายรายละเอียดและรูปที่ยังไม่บันทึกไปกับหมุด ล้างคำแนะนำ เวลาเดินทาง และลิงก์ที่อนุมัติไว้ ทิศที่เลือกและอีกฝั่งจะไม่เปลี่ยน</p>
+              <ActionButton className="min-h-11" onClick={swap}>ยืนยันการสลับหมุด</ActionButton>
+              <ActionButton className="min-h-11" onClick={() => setSwapPending(false)}>ไม่สลับ</ActionButton>
+            </fieldset>}
+          </div>}
           <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
             <legend className="px-1 text-sm font-bold text-slate-100">เครื่องมือปรับจุดดัดเส้น</legend>
             <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ เครื่องมือแก้เฉพาะทิศนี้ ตรวจแนวเส้นก่อนบันทึก</p>
+            {persistence && <div className="flex flex-wrap gap-2" role="group" aria-label="โหมดแก้แนวเส้นทิศนี้">
+              <ActionButton className="min-h-11" active={roadMode} aria-pressed={roadMode}
+                onClick={() => { setRoadMode(true); setDeletingVertices(false); }}>โหมดตามถนน</ActionButton>
+              <ActionButton className="min-h-11" active={!roadMode} aria-pressed={!roadMode}
+                onClick={() => { setRoadMode(false); setDeletingVertices(false); }}>ดัดเส้นอิสระ</ActionButton>
+            </div>}
             <div className="flex flex-wrap gap-2">
               {persistence && <ActionButton className="min-h-11" disabled={lineSize < 2}
                 onClick={() => void calculateDirection()}>คำนวณตามถนน</ActionButton>}
