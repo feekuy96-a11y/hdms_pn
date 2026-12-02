@@ -19,26 +19,48 @@ function safeHeader(row) {
     throw new Error("unexpected_shared_fields");
   return {detourId,revision,shared:{name,eventId,mode,status}};
 }
+import { matchApprovedNavigationAnchors } from "../supabase/functions/_shared/google-maps-ordered-anchors.ts";
+
+const isCoord = value => Array.isArray(value) && value.length === 2 &&
+  Number.isFinite(value[0]) && Number.isFinite(value[1]) &&
+  Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
+const shortText = (value, limit) => value === undefined ||
+  typeof value === "string" && value.length <= limit && !value.includes("\u0000");
+
+function safeArea(value) {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("unexpected_area");
+  const {subdistrict,district,province}=value;
+  if (![subdistrict,district,province].every(text=>shortText(text,120)) ||
+      ![subdistrict,district,province].some(Boolean)) throw new Error("unexpected_area");
+  return {subdistrict,district,province};
+}
+
 function safeDetails(details,origin) {
   if (!details || typeof details!=="object" || Array.isArray(details)) throw new Error("unexpected_details");
   const safeEndpoint=value=>{
-    const {coord,caption,url}=value;
-    if (!Array.isArray(coord) || coord.length!==2 || coord.some(v=>!Number.isFinite(v)) ||
-        caption!==undefined && typeof caption!=="string") throw new Error("unexpected_endpoint");
+    const {coord,caption,url,photoCoord,area}=value;
+    if (!isCoord(coord) || (photoCoord!==undefined && !isCoord(photoCoord)) || !shortText(caption,500)) throw new Error("unexpected_endpoint");
     if (url!==undefined) {
       const parsed=new URL(url);
       if (parsed.origin!==origin || parsed.username || parsed.password ||
           !parsed.pathname.startsWith("/storage/v1/object/sign/hdms-split-detour-drafts-private/") ||
           !parsed.searchParams.get("token")) throw new Error("unexpected_signed_url");
     }
-    return {coord,caption,url};
+    return {coord,caption,url,photoCoord,area:safeArea(area)};
   };
   return Object.fromEntries(Object.entries(details).map(([dir,row])=>{
-    const {start,end,line,roadSide,routeNote,guidance}=row;
+    const {start,end,line,roadSide,routeNote,guidance,durationMinutes,surfaceCondition,googleMapsUrl}=row;
     if (!["ab","ba"].includes(dir) || !["left","right"].includes(roadSide) || !Array.isArray(line) ||
         (routeNote!==undefined && typeof routeNote!=="string") || (guidance!==undefined && typeof guidance!=="string"))
       throw new Error("unexpected_direction");
-    return [dir,{start:safeEndpoint(start),end:safeEndpoint(end),line,roadSide,routeNote,guidance}];
+    const safeStart=safeEndpoint(start), safeEnd=safeEndpoint(end);
+    if (durationMinutes!==undefined && (!Number.isInteger(durationMinutes) || durationMinutes<1 || durationMinutes>1440) ||
+        !shortText(surfaceCondition,500) || !shortText(googleMapsUrl,4096) ||
+        (googleMapsUrl!==undefined && !matchApprovedNavigationAnchors(googleMapsUrl,
+          [safeStart.coord[1],safeStart.coord[0]], [safeEnd.coord[1],safeEnd.coord[0]])))
+      throw new Error("unexpected_direction_metadata");
+    return [dir,{start:safeStart,end:safeEnd,line,roadSide,routeNote,guidance,durationMinutes,surfaceCondition,googleMapsUrl}];
   }));
 }
 function send(res,status,data) {
