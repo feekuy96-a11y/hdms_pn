@@ -1925,3 +1925,100 @@ test("detour summary and endpoint guide keep compact text spacing and readable r
   await expect(endpoint.getByRole("button", { name:"ดูตำแหน่งบนแผนที่", exact:true })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("compact-endpoint-guide.png"), animations:"disabled" });
 });
+
+for (const admin of [false, true]) {
+  test(`${admin ? "admin" : "public"} detour focus shows the authoritative linked flood paths and midpoint traffic status only`, async ({ page, isMobile }) => {
+    const payload = createMockPayload();
+    const floodBase = payload.floodRoutes[0];
+    const floodColor = "#8b214f";
+    payload.mapStyles = structuredClone(DEFAULT_MAP_STYLES);
+    payload.mapStyles.flood.color = floodColor;
+    payload.mapStyles.flood.animationEnabled = false;
+    payload.mapStyles.flood.opacity = 1;
+    payload.detourRoutes[0].flood_id_ref = "F-STALE";
+    payload.floodRoutes = [
+      {
+        ...floodBase, id: "F-LINKED", route_no: "43", traffic_status: "WARNING",
+        // An unevenly sampled horizontal line: the true midpoint is near
+        // 101.133, not the stored start or the middle vertex (101.125).
+        lon_start: 101.124, lat_start: 6.788,
+        coordinates_json: [[101.124, 6.788], [101.125, 6.788], [101.126, 6.788], [101.142, 6.788]],
+        direction_meta: { eventId: "EV-LINKED", sideCode: "LT", trafficStatusDetail: "NO_SMALL_VEHICLES" },
+      },
+      {
+        ...floodBase, id: "F-UNKNOWN", route_no: "43", traffic_status: "ONE_LANE", water_level_cm: 0,
+        lon_start: 101.15, lat_start: 6.805,
+        coordinates_json: [[101.15, 6.805], [101.164, 6.805]],
+        direction_meta: { eventId: "EV-LINKED", sideCode: "RT", waterLevelKnown: false },
+      },
+      {
+        ...floodBase, id: "F-CLEARED", route_no: "43", traffic_status: "PASSABLE", water_level_cm: 0,
+        direction_meta: { eventId: "EV-LINKED", waterLevelKnown: true },
+      },
+      {
+        ...floodBase, id: "F-NO-LINE", route_no: "409", traffic_status: "PASSABLE",
+        lon_start: 101.13, lat_start: 6.808, coordinates_json: [],
+        direction_meta: { eventId: "EV-LINKED" },
+      },
+      {
+        ...floodBase, id: "F-STALE", route_no: "42", traffic_status: "CLOSED",
+        direction_meta: { eventId: "EV-WITHDRAWN" },
+      },
+    ];
+    payload.eventDetourLinks = [
+      { eventId: "EV-LINKED", detourId: payload.detourRoutes[0].id, eventDirection: "BOTH", detourDirection: "TWO_WAY", position: 1, recommendation: "RECOMMENDED", reviewedGeometryVersion: 1 },
+      { eventId: "EV-WITHDRAWN", detourId: payload.detourRoutes[0].id, eventDirection: "BOTH", detourDirection: "TWO_WAY", position: 1, recommendation: "WITHDRAWN", reviewedGeometryVersion: 1 },
+    ];
+    await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
+    await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+    await page.goto(`${base}/${admin ? "admin/" : ""}`);
+    if (admin && isMobile) await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+    await page.locator(".doh-detour-symbol").first().press("Enter");
+    const popup = page.locator("[data-detour-map-popup]");
+    await popup.getByRole("group", { name: "เลือกทิศทางการเดินทาง" }).getByRole("button").last().click();
+    await popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true }).click();
+    await expect(page.getByTestId(admin ? "admin-gis-focus-exit-bar" : "gis-focus-mode-bar")).toBeVisible();
+    await expect(page.locator(".hdms-focus-endpoint")).toHaveCount(2);
+    const primary = page.locator('[data-focus-linked-flood-id="F-LINKED"]');
+    await expect(primary).toHaveText(/ทล\.43.*รถเล็กไม่สามารถผ่านได้/);
+    await expect(primary).toHaveClass(/doh-capsule-orange/);
+    await expect(primary).toHaveAttribute("data-focus-flood-anchor", "line-midpoint");
+    await expect(page.locator(".doh-map-capsule-pin")).toHaveCount(0);
+    await expect(primary).toBeInViewport();
+    await expect(page.locator('[data-focus-linked-flood-id="F-UNKNOWN"]')).toHaveClass(/doh-capsule-amber/);
+    await expect(page.locator('[data-focus-linked-flood-id="F-NO-LINE"]')).toHaveAttribute("data-focus-flood-anchor", "recorded-point");
+    await expect(page.locator('[data-focus-linked-flood-id="F-CLEARED"], [data-focus-linked-flood-id="F-STALE"]')).toHaveCount(0);
+
+    // Ensure the actual saved flood stroke, not just its badge, reaches the
+    // projected midpoint. The pixel position excludes the non-overlaid map.
+    await expect.poll(() => primary.evaluate((badge) => {
+      const anchor = badge.closest(".hdms-focus-linked-flood")?.getBoundingClientRect();
+      const map = badge.closest("[data-hdms-map]");
+      if (!anchor || !map) return false;
+      return Array.from(map.querySelectorAll<HTMLCanvasElement>(".leaflet-overlay-pane canvas")).some(canvas => {
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.round((anchor.left - rect.left) * canvas.width / rect.width);
+        const y = Math.round((anchor.top - rect.top) * canvas.height / rect.height);
+        if (x < 5 || y < 5 || x > canvas.width - 6 || y > canvas.height - 6) return false;
+        const image = canvas.getContext("2d")?.getImageData(0, y - 4, canvas.width, 9).data;
+        if (!image) return false;
+        let first = canvas.width, last = -1;
+        for (let i = 0; i < image.length; i += 4) {
+          if (image[i] !== 139 || image[i + 1] !== 33 || image[i + 2] !== 79 || image[i + 3] < 200) continue;
+          const col = (i / 4) % canvas.width;
+          first = Math.min(first, col);
+          last = Math.max(last, col);
+        }
+        if (last - first < 10) return false;
+        const fraction = (x - first) / (last - first);
+        return fraction > 0.35 && fraction < 0.65;
+      });
+    })).toBe(true);
+    await page.locator(".hdms-focus-endpoint.doh-detour-photo-end").press("Enter");
+    await expect(page.locator("[data-detour-endpoint]").getByRole("heading", { name: "จุด B" })).toBeVisible();
+    await page.locator(".leaflet-popup-close-button").click();
+    await expect(page.locator("[data-detour-endpoint]")).toHaveCount(0);
+    await page.getByTestId("gis-focus-exit-btn").click();
+    await expect(page.locator("[data-focus-linked-flood-id]")).toHaveCount(0);
+  });
+}
