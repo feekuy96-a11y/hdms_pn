@@ -1,4 +1,4 @@
-name: Private split drafts disposable Storage QA
+name: Private split composed UI disposable Storage QA
 on:
   pull_request:
     types: [opened, reopened, synchronize]
@@ -14,7 +14,7 @@ jobs:
       github.repository == 'feekuy96-a11y/hdms_pn' &&
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'dot/private-split-storage-qa'
+      github.event.pull_request.head.ref == 'dot/private-split-composed-storage-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -34,8 +34,11 @@ jobs:
       - name: Attach exact UI draft in the disposable checkout
         run: |
           set -Eeuo pipefail
-          git fetch origin refs/pull/209/head
-          test "$(git rev-parse FETCH_HEAD)" = '4d00060dba67d63be8785cff27f38393318f6ff1'
+          git fetch origin refs/pull/213/head
+          test "$(git rev-parse FETCH_HEAD)" = '5f3e3adf4c291e8efe8aefab7f59aad2a9fc1990'
+          git cherry-pick --no-commit FETCH_HEAD
+          git fetch origin refs/pull/216/head
+          test "$(git rev-parse FETCH_HEAD)" = '47a6dc7b7adfac3e778fe51ed6d2c78b7c643de7'
           git cherry-pick --no-commit FETCH_HEAD
       - name: Install locked app and Chromium
         run: |

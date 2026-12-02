@@ -11,7 +11,15 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   const origin=new URL(baseURL!).origin;
   const title="ร่างสมมุติแยกฝั่ง "+info.project.name;
   const hashes=new Set<string>();
+  const approved=(start:string,end:string)=>"https://www.google.com/maps/dir/?"+new URLSearchParams({api:"1",origin:start,destination:end}).toString();
+  const routeCalls:string[]=[];
   await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await page.route(/\/route\/v1\/driving\//,route=>{
+    const places=decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);
+    routeCalls.push(places);
+    const coordinates=places.split(";").map(p=>p.split(",").map(Number));
+    return route.fulfill({json:{code:"Ok",routes:[{distance:1500,duration:120,geometry:{type:"LineString",coordinates},legs:[]}]}});
+  });
   await page.route(/\/functions\/v1\/hdms-api\/?$/,route=>route.fulfill({json:feed}));
   await page.route("**/storage/v1/object/sign/hdms-split-detour-drafts-private/**",async route=>{
     const signed=new URL(route.request().url());
@@ -42,7 +50,20 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     await panel.getByRole("textbox",{name:/^ต้นทาง/}).fill(start);
     await panel.getByRole("textbox",{name:/^ปลายทาง/}).fill(end);
     await panel.getByRole("button",{name:"ใช้เส้นตรงระหว่างหมุดเป็นแนวร่าง"}).click();
-    const photos=panel.locator('input[type="file"]');
+    await panel.getByRole("button",{name:"วิเคราะห์คำแนะนำ",exact:true}).click();
+    const guidance=panel.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้ (ร่าง)"});
+    await expect(guidance).toHaveValue(/ขับไปตามทางเลี่ยง/);
+    await guidance.fill((await guidance.inputValue())+"\nตรวจทิศ "+side);
+    await panel.getByLabel("สภาพผิวทาง").fill(side==="B → A"?"คอนกรีต":"ลาดยาง");
+    await panel.getByLabel("เวลาเดินทาง (นาที)").fill(side==="B → A"?"9":"12");
+    await panel.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ").fill(approved(start,end));
+    await panel.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
+    const startInfo=panel.getByRole("group",{name:/ข้อมูลต้นทาง/});
+    await startInfo.getByRole("button",{name:/ใช้พิกัดหมุดต้นทาง/}).click();
+    await startInfo.getByLabel("ตำบล").fill("ตำบล "+side);
+    await startInfo.getByLabel("อำเภอ").fill("อำเภอทดสอบ");
+    await startInfo.getByLabel("จังหวัด").fill("ปัตตานี");
+    const photos=panel.locator('input[type="file"][aria-label^="รูป"]');
     await expect(photos).toHaveCount(2);
     for(let i=0;i<2;i++)await photos.nth(i).setInputFiles({name:"fixture-"+i+".png",mimeType:"image/png",
       buffer:Buffer.concat([png,Buffer.from("synthetic "+side+" "+i)])});
@@ -60,7 +81,20 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     await editor.getByRole("button",{name:sideName[side],exact:true}).click();
     const panel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ "+side,exact:true});
     await expect(panel.getByRole("img",{name:/รูปที่บันทึกไว้/})).toHaveCount(2);
+    const reverse=side==="B → A";
+    await expect(panel.getByLabel("สภาพผิวทาง")).toHaveValue(reverse?"คอนกรีต":"ลาดยาง");
+    await expect(panel.getByLabel("เวลาเดินทาง (นาที)")).toHaveValue(reverse?"9":"12");
+    await expect(panel.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ")).toHaveValue(reverse
+      ?approved("6.9000, 101.3000","6.9100, 101.3100"):approved("6.9200, 101.3200","6.9300, 101.3300"));
+    await expect(panel.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้ (ร่าง)"})).toHaveValue(new RegExp("ตรวจทิศ "+side));
+    await panel.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
+    const startInfo=panel.getByRole("group",{name:/ข้อมูลต้นทาง/});
+    await expect(startInfo.getByLabel("ตำบล")).toHaveValue("ตำบล "+side);
+    await expect(startInfo.getByLabel("อำเภอ")).toHaveValue("อำเภอทดสอบ");
+    await expect(startInfo.getByLabel("จังหวัด")).toHaveValue("ปัตตานี");
+    await expect(startInfo.getByLabel(/พิกัดรูปต้นทาง/)).toHaveValue(reverse?"6.9, 101.3":"6.92, 101.32");
     await panel.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
   }
   await expect.poll(()=>hashes.size).toBe(4);
+  expect(routeCalls).toEqual(expect.arrayContaining(["101.3,6.9;101.31,6.91","101.32,6.92;101.33,6.93"]));
 });
