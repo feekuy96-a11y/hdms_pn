@@ -47,9 +47,9 @@ test("detour advice uses the actual A/B boundary and never generates an unverifi
   expect(text).not.toMatch(/พ่อมิ่ง|ผิวทางลาดยาง|รถยนต์ทุกชนิด|สัญจรต่อได้ตามปกติ/);
 });
 
-for (const scenario of ["match", "mismatch", "no turns"] as const) {
+for (const scenario of ["match", "mismatch", "no turns", "off-route point"] as const) {
   const detourLeavesDrawnRoute = scenario === "mismatch";
-  test(`route steps must match the drawn detour (${scenario})`, async ({ page, baseURL }) => {
+  test(`route steps must match the drawn detour (${scenario})`, async ({ page, baseURL, isMobile }) => {
     const origin = new URL(baseURL!).origin;
     const data = { updatedAt: "2026-11-27T00:00:00Z", floodRoutes: [], detourRoutes: [],
       timelineUpdates: [], mitigationProjects: [], offices: [], highwayLayers: [], mapStyles: null,
@@ -67,7 +67,7 @@ for (const scenario of ["match", "mismatch", "no turns"] as const) {
         const geometry = { type: "LineString", coordinates: [from, bend, to] };
         const legs = [{ steps: [
           { distance: scenario === "no turns" ? 500 : 300, name: "ถนนทดสอบ", maneuver: { type: "depart", location: from }, geometry },
-          ...(scenario === "no turns" ? [] : [{ distance: 200, name: "ถนนจุดเลี้ยวทดสอบ", maneuver: { type: "turn", modifier: "right", location: bend }, geometry }]),
+          ...(scenario === "no turns" ? [] : [{ distance: 200, name: "ถนนจุดเลี้ยวทดสอบ", maneuver: { type: "turn", modifier: from[0] < to[0] ? "right" : "left", location: scenario === "off-route point" ? [bend[0], bend[1] + 0.01] : bend }, geometry }]),
           { distance: 0, name: "", maneuver: { type: "arrive", location: to } },
         ] }];
         return route.fulfill({ json: { available: true, found: true, data: { routes: [{ distance: 500, duration: 60, geometry, legs }] } } });
@@ -99,6 +99,30 @@ for (const scenario of ["match", "mismatch", "no turns"] as const) {
       if (scenario === "no turns") expect(output.match(/ระยะทาง 500\.00 ม\./g)).toHaveLength(2);
     }
     expect(await advice.inputValue()).not.toMatch(/รถยนต์ทุกชนิด|สัญจรต่อได้ตามปกติ/);
+    const control = page.getByRole("button", { name: "ดูจุดเลี้ยวที่ 1 บนแผนที่", exact: true });
+    const directions = page.getByRole("group", { name: "เลือกมุมมองทิศทางคำแนะนำ" });
+    await directions.getByRole("button", { name: "ขาไป A → B", exact: true }).click();
+    if (scenario === "match") {
+      await expect(control).toBeVisible();
+      await control.click();
+      const marker = page.locator(".hdms-draft-detour-turn[title='จุดเลี้ยวที่ 1']");
+      await expect(marker).toBeVisible();
+      if (isMobile) {
+        await expect(page.getByRole("button", { name: "แผนที่ GIS", exact: true })).toHaveAttribute("aria-pressed", "true");
+      }
+      await marker.click();
+      await expect(page.locator(".leaflet-popup-content").getByText("จุดเลี้ยวที่ 1", { exact: true })).toBeVisible();
+      if (isMobile) await page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true }).click();
+      await directions.getByRole("button", { name: "ขากลับ B → A", exact: true }).click();
+      await expect(control).toBeVisible();
+      await expect(page.locator(".hdms-draft-detour-turn")).toHaveCount(1);
+      await advice.fill("เจ้าหน้าที่กำลังแก้ข้อความ");
+      await expect(control).toHaveCount(0);
+      await expect(page.locator(".hdms-draft-detour-turn")).toHaveCount(0);
+    } else {
+      await expect(control).toHaveCount(0);
+      await expect(page.locator(".hdms-draft-detour-turn")).toHaveCount(0);
+    }
   });
 }
 

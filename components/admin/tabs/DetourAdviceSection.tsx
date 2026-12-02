@@ -2,6 +2,9 @@
 
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
+import type { DetourTurnPoint, DetourTurnPreview } from "@/lib/detour-turn-preview";
+
+const NO_TURNS: DetourTurnPoint[] = [];
 import { ArrowRightLeft, Clock, Navigation, Route, Sparkles } from "lucide-react";
 import { AdviceText } from "@/components/AdviceText";
 import { FormSection } from "@/components/admin/ui";
@@ -33,7 +36,12 @@ interface DetourAdviceSectionProps {
   setDetourGoogleMapsUrlRev: (value: string) => void;
   draftCoordinates: [number, number][];
   draftReverseCoordinates?: [number, number][];
-  onGenerateAdvice: () => void;
+  onGenerateAdvice: () => Promise<{ advice: string; turnPreviews: DetourTurnPreview[] } | undefined>;
+  turnPreviewBoundaryKey?: string;
+  dividedTurnPreview?: boolean;
+  canInspectTurnPoints?: boolean;
+  onDetourTurnMarkersChange?: (points: DetourTurnPoint[]) => void;
+  onInspectDetourTurn?: (coordinate: [number, number]) => void;
 }
 
 export const DetourAdviceSection = React.memo(function DetourAdviceSection({
@@ -55,9 +63,38 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
   draftCoordinates,
   draftReverseCoordinates = [],
   onGenerateAdvice,
+  turnPreviewBoundaryKey, dividedTurnPreview, canInspectTurnPoints, onDetourTurnMarkersChange, onInspectDetourTurn,
 }: DetourAdviceSectionProps) {
   // Defer parsing of the live citizen preview so typing in the textarea never blocks the main thread.
   const deferredDetourDesc = React.useDeferredValue(detourDesc);
+
+  const geometryKey = React.useMemo(() => JSON.stringify([
+    draftCoordinates, draftReverseCoordinates, detourDirectionMode, dividedTurnPreview, turnPreviewBoundaryKey,
+  ]), [draftCoordinates, draftReverseCoordinates, detourDirectionMode, dividedTurnPreview, turnPreviewBoundaryKey]);
+  const [generated, setGenerated] = React.useState<{ advice: string; turnPreviews: DetourTurnPreview[]; geometryKey: string }>();
+  const generationInFlight = React.useRef(false);
+  const [generating, setGenerating] = React.useState(false);
+  const points = canInspectTurnPoints && detourAdviceView !== "COMBINED"
+    && !(detourAdviceView === "REVERSE" && dividedTurnPreview && draftReverseCoordinates.length < 2)
+    && generated?.geometryKey === geometryKey && generated.advice === detourDesc
+    ? generated.turnPreviews.find((item) => item.direction === detourAdviceView)?.points ?? NO_TURNS : NO_TURNS;
+  React.useEffect(() => {
+    onDetourTurnMarkersChange?.(points);
+    return () => onDetourTurnMarkersChange?.(NO_TURNS);
+  }, [onDetourTurnMarkersChange, points]);
+  const generateWithTurns = async () => {
+    if (generationInFlight.current) return;
+    generationInFlight.current = true;
+    setGenerating(true);
+    setGenerated(undefined);
+    try {
+      const result = await onGenerateAdvice();
+      if (result) setGenerated({ ...result, geometryKey });
+    } finally {
+      generationInFlight.current = false;
+      setGenerating(false);
+    }
+  };
 
   const googleCompareLinks = React.useMemo(() => {
     if (draftCoordinates.length < 2) return null;
@@ -95,6 +132,23 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
 
   return (
     <FormSection step={3} tone="amber" title="คำแนะนำสำหรับประชาชน" description="ตรวจคำแนะนำ ทิศทาง และข้อมูลนำทางที่ประชาชนจะเห็น">
+      {generated?.geometryKey === geometryKey && generated.advice === detourDesc && canInspectTurnPoints && !points.length && (
+        <p className="text-sm">
+          {detourAdviceView === "COMBINED" && generated.turnPreviews.length
+            ? "เลือกขาไปหรือขากลับเพื่อดูจุดเลี้ยวบนแผนที่"
+            : "ไม่มีพิกัดจุดเลี้ยวที่ยืนยันได้สำหรับมุมมองนี้"}
+        </p>
+      )}
+      {points.length > 0 && (
+        <section aria-label="จุดเลี้ยวบนแผนที่" className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">จุดเลี้ยวจากการคำนวณ (ร่างสำหรับเจ้าหน้าที่)</span>
+          {points.map(({ number, coordinate }) => (
+            <button key={number} type="button" aria-label={`ดูจุดเลี้ยวที่ ${number} บนแผนที่`}
+              className="min-h-11 min-w-11 rounded-lg border border-current font-bold tabular-nums focus-visible:outline focus-visible:outline-2"
+              onClick={() => onInspectDetourTurn?.([...coordinate])}>{number}</button>
+          ))}
+        </section>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="detour-advice-textarea" className="text-xs font-heading font-bold text-amber-300">
@@ -115,7 +169,8 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
 
         <button
           type="button"
-          onClick={onGenerateAdvice}
+          onClick={generateWithTurns}
+          disabled={generating}
           className="min-h-[2.5rem] text-[0.75rem] bg-amber-500 text-slate-950 font-heading font-bold px-[0.9em] py-[0.45em] rounded-lg shadow hover:bg-amber-400 flex items-center gap-[0.4em] shrink-0"
         >
           <Sparkles className="w-3 h-3" /> วิเคราะห์คำแนะนำ (ไป-กลับ)
