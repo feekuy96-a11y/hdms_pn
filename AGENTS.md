@@ -4,6 +4,7 @@
 
 - When starting or resuming HDMS work, read `docs/AI_HANDOFF.md` for the latest verified release and recent changes; verify against `origin/main` and the deployment workflow before relying on it.
 
+- For previously solved work, open [AI playbooks](docs/ai-playbooks/README.md) and read only the relevant entry. Reuse the proven approach, verify current evidence, and add a short regression lesson once confirmed.
 - Read `docs/CODEBASE_MAP.md` first to jump directly to target files and commands instead of scanning or grepping the whole repo.
 - Before editing, start here and read the current guide for **every affected topic** in the table below, not just the first match. If the scope expands, read the newly relevant guide before editing that area. For example, a road-closure form with a map pin and saved state needs the UI, Map/GIS, and Data guides. Report any required guide or verification you could not check.
 - Inspect only files needed for the assigned task. Preserve unrelated working-tree changes.
