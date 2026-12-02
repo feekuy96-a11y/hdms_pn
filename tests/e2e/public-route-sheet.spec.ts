@@ -130,7 +130,8 @@ test("citizen route sheet filters floods and detours and returns from details wi
   await page.goto(`${base}/`);
   // Wait for the intercepted live payload instead of opening an empty sheet
   // while TanStack Query is still resolving its initial request.
-  await expect(page.getByText("น้ำท่วม 2 จุด")).toBeVisible();
+  // Confirmed zero stays in the report list but does not create a map point.
+  await expect(page.getByRole("button", { name: "น้ำท่วม 1 จุด", exact: true })).toBeVisible();
   await expect(page.locator('link[data-system-favicon="true"]')).toHaveAttribute("href", /agency-logo\.png/);
   await page.context().grantPermissions(["geolocation"]);
   await page.context().setGeolocation({ latitude: 6.700001, longitude: 101.200001 });
@@ -164,12 +165,15 @@ test("citizen route sheet filters floods and detours and returns from details wi
   await expect(detail).toHaveCount(0);
   await expect(list).toBeVisible();
   await expect(selectValue(list, { name: "สายทาง", exact: true })).toHaveValue("42");
+  // Reset the road first so the passability action, not the road selection,
+  // is what subsequently removes the other report from the citizen list.
+  await selectValue(list, { name: "สายทาง", exact: true }).selectOption("ALL");
   await list.getByRole("button", { name: "ปิดรายการสายทาง" }).click();
   await expect(list).toHaveCount(0);
 
   // A status card is a real map/list filter, not decoration. Selecting the
   // warning bucket must hide a normally-passable record from the citizen sheet.
-  await page.getByRole("button", { name: "น้ำท่วม 2 จุด", exact: true }).click();
+  await page.getByRole("button", { name: "น้ำท่วม 1 จุด", exact: true }).click();
   await page.getByRole("complementary", { name: "สรุปสถานการณ์บนแผนที่" }).getByRole("button", { name: /รถเล็กไม่สามารถผ่านได้|รถเล็กผ่านไม่ได้/ }).click();
   await page.getByRole("navigation", { name: "เมนูประชาชน" }).getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true }).click();
   await expect(list).toBeVisible();

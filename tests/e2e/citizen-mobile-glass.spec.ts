@@ -220,6 +220,10 @@ test("mobile flood status cards lead the switch and adapt to one through five st
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "เปิดธีมมืด" }).click();
   await nav.getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true }).click();
+  await expect(summary.locator("[data-traffic-card]")).toHaveCount(1);
+  await expect(mostSevere).toHaveAttribute("aria-pressed", "true");
+  expect(await readableCards()).toBe(true);
+  await drawer.getByRole("button", { name: "แสดงทุกสถานะ", exact: true }).click();
   await expect(summary.locator("[data-traffic-card]")).toHaveCount(5);
   expect(await readableCards()).toBe(true);
   await page.screenshot({ animations: "disabled", path: testInfo.outputPath("status-five-dark-390.png") });

@@ -1420,6 +1420,7 @@ export function LongdoGisMap({
   useLongdoFocusLayer({
     mapReady, gisFocus, systemData, mapStyles, publicMode, leafletRef, leafletMapRef, focusGroupRef, rendererRef,
     mapContainerRef, isProgrammaticMoveRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef,
+    onPublicMapSummaryChange,
   });
 
   // Area lookup captures map clicks while armed. Draft tools must win in both

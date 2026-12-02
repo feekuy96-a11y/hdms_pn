@@ -869,7 +869,7 @@ export default function HomePage() {
                 : null}
             publicMode
             onPublicMapSummaryChange={updateMapSummary}
-            publicStatusSummary={gisFocus.status !== "focused" && !showDossier && !viewingDetourModal && !isContactOpen ? (
+            publicStatusSummary={!showDossier && !viewingDetourModal && !isContactOpen ? (
               <div className={isMobileDrawerOpen ? "hidden lg:block" : undefined}>
                 <CitizenMapStatus systemData={systemData} summary={mapSummary} selected={mapPassability}
                   onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState}

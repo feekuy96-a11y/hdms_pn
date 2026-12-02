@@ -122,7 +122,8 @@ test("unknown flood water is not treated as a confirmed zero on the public map",
       json: { ...empty, floodRoutes: [{ ...row, water_level_cm: 0, direction_meta: scenario.flags }] },
     }));
     await page.goto(base + "/");
-    await expect(page.getByText("น้ำท่วม 1 จุด", { exact: true }).first()).toBeVisible();
+    const count = scenario.showsPin ? 1 : 0;
+    await expect(page.getByRole("button", { name: `น้ำท่วม ${count} จุด`, exact: true })).toBeVisible();
     const pin = page.locator(".doh-map-capsule-pin");
     await expect(pin).toHaveCount(scenario.showsPin ? 1 : 0);
     if (index === 0) {
