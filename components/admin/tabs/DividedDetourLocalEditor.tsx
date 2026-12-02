@@ -1,5 +1,7 @@
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/admin/ui";
+import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
+import type { DividedDetourDirectionDraft, DividedDetourDirectionPersistence } from "./divided-detour-direction-draft";
 import { DividedDraftMapContext, localDraftPickMode, type DraftPick, type DraftVertex } from "./divided-detour-local-map";
 
 type Num = number | string;
@@ -9,8 +11,9 @@ type Side = "forward" | "reverse";
 type PhysicalSide = "left" | "right";
 type Point = "" | string;
 type Endpoint = "start" | "end";
-type EndpointInfo = { photo?: File; note?: string };
-type Draft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
+type EndpointInfo = { photo?: File; url?: string; note?: string };
+export type LocalDividedDetourDraft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
+type Draft = LocalDividedDetourDraft;
 type Geometry = Pick<Draft, "start" | "end" | "path">;
 type Active = { side: Side; value: Draft; original: Geometry; past: Geometry[]; future: Geometry[] };
 const geometryOf = ({ start, end, path }: Geometry): Geometry => ({ start, end, path });
@@ -65,6 +68,51 @@ const validLine = (value: Draft): XY[] => {
 };
 const lineText = (line: XY[]) => line.map(p => anchor(p[1], p[0])).join("\n");
 
+const directionKey = (side: Side) => side === "forward" ? "ab" : "ba";
+const samePoint = (a: XY, b: XY) => a[0] === b[0] && a[1] === b[1];
+
+function safeStoredPhotoURL(value?: string): string | undefined {
+  if (!value?.trim()) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+  } catch { /* The authorized host provides normalized stored HTTPS media URLs. */ }
+  return undefined;
+}
+
+export function importDividedDirectionDraft(input?: DividedDetourDirectionDraft): Draft {
+  if (!input) return { start: "", end: "", path: "" };
+  const endpoint = (key: Endpoint): EndpointInfo | undefined => {
+    const value = input.endpoints[key];
+    return value ? { photo: value.file, url: safeStoredPhotoURL(value.url), note: value.caption } : undefined;
+  };
+  return {
+    start: anchor(input.start[1], input.start[0]),
+    end: anchor(input.end[1], input.end[0]),
+    path: asLines(input.line),
+    endpoints: { start: endpoint("start"), end: endpoint("end") },
+    routeNote: input.routeNote, guidance: input.guidance,
+  };
+}
+
+export function exportDividedDirectionDraft(value: Draft): DividedDetourDirectionDraft | null {
+  const start = coordinates(value.start), end = coordinates(value.end);
+  const line = validLine(value);
+  if (!start || !end || samePoint(start, end) || !value.path.trim() ||
+      line.length < 2 || !samePoint(start, line[0]) || !samePoint(end, line.at(-1)!)) return null;
+  const endpoints: DividedDetourDirectionDraft["endpoints"] = {};
+  for (const key of ["start", "end"] as const) {
+    const stored = value.endpoints?.[key];
+    if (!stored) continue;
+    const file = stored.photo;
+    const url = !file && safeStoredPhotoURL(stored.url) || undefined;
+    const caption = stored.note?.trim() || undefined;
+    if (file || url || caption) endpoints[key] = { file, url, caption };
+  }
+  return { start, end, line, endpoints, routeNote: value.routeNote?.trim() || undefined,
+    guidance: value.guidance?.trim() || undefined };
+}
+
 export function updateLocalDraftVertex(value: Draft, event: DraftVertex): Draft {
   const path = validLine(value);
   const i = event.index;
@@ -112,28 +160,37 @@ function LocalEndpointPhoto({ file, label }: { file: File; label: string }) {
   return <img ref={ref} alt={`พรีวิวรูป ${label}`} className="max-h-24 max-w-full rounded object-contain" />;
 }
 
-function LocalEndpointInfo({ label, value, update }: { label: string; value: EndpointInfo; update: (patch: EndpointInfo) => void }) {
+function LocalEndpointInfo({ label, value, update, controlled }: {
+  label: string; value: EndpointInfo; update: (patch: EndpointInfo) => void; controlled: boolean;
+}) {
   const [error, setError] = useState(false);
+  const pickPhoto: React.ChangeEventHandler<HTMLInputElement> = e => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size <= 0 || file.size > (controlled ? 2 * 1024 * 1024 : 5_000_000)) {
+      setError(true);
+      return;
+    }
+    setError(false);
+    update({ photo: file, url: undefined });
+  };
   return <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
     <legend className="px-1 text-sm font-bold text-slate-100">ข้อมูล{label}</legend>
-    <label className="block text-sm text-slate-200">รูป{label}
-      <input type="file" accept="image/png,image/jpeg,image/webp" className={inputStyle} onChange={e => {
-        const file = e.currentTarget.files?.[0];
-        e.currentTarget.value = "";
-        if (!file) return;
-        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size <= 0 || file.size > 5_000_000) {
-          setError(true);
-          return;
-        }
-        setError(false);
-        update({ photo: file });
-      }} />
-    </label>
-    {error && <p role="status" className="text-xs text-amber-200">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB</p>}
-    {value.photo && <div className="space-y-1">
-      <LocalEndpointPhoto file={value.photo} label={label} />
-      <p className="break-all text-xs text-slate-300">{value.photo.name}</p>
-      <button type="button" className={buttonStyle} onClick={() => { update({ photo: undefined }); setError(false); }}>ลบรูป{label}</button>
+    {controlled
+      ? <DetourPointPhotoInput label={value.photo || value.url ? "เปลี่ยนรูป" : "เพิ่มรูป"} ariaLabel={`รูป${label}`}
+          compact onChange={pickPhoto} />
+      : <label className="block text-sm text-slate-200">รูป{label}
+          <input type="file" accept="image/png,image/jpeg,image/webp" className={inputStyle} onChange={pickPhoto} />
+        </label>}
+    {error && <p role="status" className="text-xs text-amber-200">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน {controlled ? 2 : 5} MB</p>}
+    {(value.photo || value.url) && <div className="space-y-1">
+      {value.photo ? <>
+        <LocalEndpointPhoto file={value.photo} label={label} />
+        <p className="break-all text-xs text-slate-300">{value.photo.name}</p>
+      </> : <img src={value.url} referrerPolicy="no-referrer" alt={`รูปที่บันทึกไว้ ${label}`}
+        className="max-h-24 max-w-full rounded object-contain" />}
+      <button type="button" className={buttonStyle} onClick={() => { update({ photo: undefined, url: undefined }); setError(false); }}>ลบรูป{label}</button>
     </div>}
     <label className="block text-sm text-slate-200">คำบรรยาย{label}
       <input className={inputStyle} maxLength={160} value={value.note ?? ""} onChange={e => update({ note: e.currentTarget.value })} />
@@ -141,18 +198,31 @@ function LocalEndpointInfo({ label, value, update }: { label: string; value: End
   </fieldset>;
 }
 
-export function DividedDetourLocalEditor({ map }: { map: MapState }) {
+export function DividedDetourLocalEditor({ map, persistence }: {
+  map: MapState;
+  persistence?: DividedDetourDirectionPersistence;
+}) {
   const editorId = useId();
   const [active, setActive] = useState<Active | null>(null);
   const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>({});
+  const [saveState, setSaveState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const requestInFlight = useRef(false);
+  const [lastConfirmed, setLastConfirmed] = useState<Side | null>(null);
   const [chosenSide, setChosenSide] = useState<PhysicalSide | "">("");
   const directions = availableSides(map.detourDirectionMode);
+  const opposite = (physical: PhysicalSide): PhysicalSide => physical === "left" ? "right" : "left";
+  const savedForwardSide = persistence?.drafts.ab?.roadSide;
+  const savedReverseSide = persistence?.drafts.ba?.roadSide;
+  const savedChoice = directions[0] === "reverse" ? savedReverseSide :
+    savedForwardSide ?? (directions.length === 2 && savedReverseSide ? opposite(savedReverseSide) : undefined);
+  const currentChoice = savedChoice ?? chosenSide;
+  const physicalSide = (side: Side): PhysicalSide | undefined => {
+    if (!currentChoice) return undefined;
+    return directions.length === 2 && side === "reverse" ? opposite(currentChoice) : currentChoice;
+  };
   const sideLabel = (side: Side) => {
-    if (!chosenSide) return "ยังไม่ระบุฝั่ง";
-    const physical = directions.length === 2 && side === "reverse"
-      ? chosenSide === "left" ? "right" : "left"
-      : chosenSide;
-    return physical === "left" ? "ซ้ายทาง" : "ขวาทาง";
+    const physical = physicalSide(side);
+    return physical === "left" ? "ซ้ายทาง" : physical === "right" ? "ขวาทาง" : "ยังไม่ระบุฝั่ง";
   };
   const [deletingVertices, setDeletingVertices] = useState(false);
   const bridge = useContext(DividedDraftMapContext);
@@ -164,6 +234,8 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     setMode?.(localDraftPickMode);
   };
   const close = () => {
+    if (requestInFlight.current) return;
+    setSaveState({ busy: false });
     if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
     pending.current = null;
     setDeletingVertices(false);
@@ -173,8 +245,9 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
   const editGeometry = useCallback((update: (value: Draft) => Draft) => {
     setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
   }, []);
-  const onVertex = useCallback((event: DraftVertex) =>
-    editGeometry(value => updateLocalDraftVertex(value, event)), [editGeometry]);
+  const onVertex = useCallback((event: DraftVertex) => {
+    if (!requestInFlight.current) editGeometry(value => updateLocalDraftVertex(value, event));
+  }, [editGeometry]);
   const restoreOrHistory = (direction: "undo" | "redo" | "restore") => {
     setDeletingVertices(false);
     setActive(current => {
@@ -201,7 +274,7 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
   }, [picked, mapMode, editGeometry]);
 
   useEffect(() => {
-    if (!active || !setOverlay) return;
+    if (!active || !setOverlay || saveState.busy) return;
     const marks = (["start", "end"] as const).flatMap((end, index) => {
       const point = coordinates(active.value[end]);
       return point ? [{ lat: point[1], lon: point[0], label: active.side === "forward" ? (index === 0 ? "A" : "B") : (index === 0 ? "B" : "A"), mode: localDraftPickMode }] : [];
@@ -211,13 +284,15 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
       line: validLine(active.value), markers: marks, vertex: onVertex, clickDeletes: deletingVertices,
     });
     return () => setOverlay(null);
-  }, [active, deletingVertices, map.detourDirectionMode, onVertex, setOverlay]);
+  }, [active, deletingVertices, map.detourDirectionMode, onVertex, saveState.busy, setOverlay]);
 
   useEffect(() => () => {
     if (pending.current) { pending.current = null; setMode?.(null); }
   }, [setMode]);
   const open = (side: Side) => {
-    const value = saved[side] ?? getMapDraft(map, side);
+    setLastConfirmed(null);
+    const value = persistence ? importDividedDirectionDraft(persistence.drafts[directionKey(side)])
+      : saved[side] ?? getMapDraft(map, side);
     fieldBefore.current = null;
     setActive({ side, value, original: geometryOf(value), past: [], future: [] });
   };
@@ -254,39 +329,72 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     ...current, value: { ...current.value, endpoints: { ...current.value.endpoints,
       [end]: { ...current.value.endpoints?.[end], ...patch } } },
   } : current);
+  const completeDraft = persistence && active ? exportDividedDirectionDraft(active.value) : null;
+  const saveCurrent = async () => {
+    if (!active || requestInFlight.current) return;
+    if (!persistence) {
+      if (!draftIsValid(active.value)) return;
+      setSaved(previous => ({ ...previous, [active.side]: active.value }));
+      close();
+      return;
+    }
+    if (!completeDraft) return;
+    if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
+    pending.current = null;
+    requestInFlight.current = true;
+    setSaveState({ busy: true });
+    try {
+      const result = await persistence.saveDirection(directionKey(active.side), { ...completeDraft, roadSide: physicalSide(active.side) });
+      requestInFlight.current = false;
+      if (result.ok === true) {
+        setLastConfirmed(active.side);
+        close();
+      } else setSaveState({ busy: false, error: result.message || "ยังยืนยันการบันทึกทิศนี้ไม่ได้" });
+    } catch {
+      requestInFlight.current = false;
+      setSaveState({ busy: false, error: "ยังยืนยันการบันทึกทิศนี้ไม่ได้ โปรดตรวจสถานะก่อนลองใหม่" });
+    }
+  };
   const desc = active ? captions[active.side] : null;
   const lineSize = active ? validLine(active.value).length : 0;
   return (
     <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
       <h3 className="text-sm font-bold text-slate-100">แก้ร่างทางเลี่ยงแยกฝั่ง</h3>
-      <p className="text-xs text-slate-300">พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้</p>
+      <p className="text-xs text-slate-300">{persistence
+        ? "เลือกและตรวจหมุด รูป และแนวเส้นทีละทิศ การบันทึกทิศหนึ่งไม่เปลี่ยนอีกทิศ"
+        : "พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้"}</p>
       <label className="block text-sm text-slate-200">ฝั่งถนนจริงของทิศ {captions[directions[0]][0]}
-        <select className={inputStyle} value={chosenSide} disabled={active !== null}
+        <select className={inputStyle} value={currentChoice} disabled={active !== null || !!savedChoice}
           onChange={e => setChosenSide(e.currentTarget.value as PhysicalSide | "")}>
           <option value="">ระบุฝั่งตามสภาพถนนจริง</option>
           <option value="left">ซ้ายทาง</option><option value="right">ขวาทาง</option>
         </select>
       </label>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {directions.map(side => (
-          <div key={side} className="min-w-0 rounded-lg border border-surface p-2">
-            <button type="button" className={buttonStyle} disabled={active !== null || !chosenSide}
+        {directions.map(side => {
+          const current = persistence ? importDividedDirectionDraft(persistence.drafts[directionKey(side)]) : saved[side];
+          return <div key={side} className="min-w-0 rounded-lg border border-surface p-2">
+            <button type="button" className={buttonStyle} disabled={active !== null || !currentChoice}
               aria-controls={active?.side === side ? editorId : undefined} aria-expanded={active?.side === side}
               onClick={() => open(side)}>
               {sideLabel(side)} · {captions[side][0]}
             </button>
             <p className="mt-1 text-xs text-slate-300">
-              {[saved[side]?.start, saved[side]?.end].filter(Boolean).length}/2 หมุด · {Object.values(saved[side]?.endpoints ?? {}).filter(entry => entry.photo).length}/2 รูป
+              {[current?.start, current?.end].filter(Boolean).length}/2 หมุด · {Object.values(current?.endpoints ?? {}).filter(entry => entry.photo || entry.url).length}/2 รูป
             </p>
-            {saved[side] && <p className="mt-1 text-xs text-slate-300">เก็บร่างในหน้านี้แล้ว</p>}
-          </div>
-        ))}
+            {!persistence && saved[side] && <p className="mt-1 text-xs text-slate-300">เก็บร่างในหน้านี้แล้ว</p>}
+          </div>;
+        })}
       </div>
+      {persistence && lastConfirmed && <p role="status" className="text-xs text-slate-100">
+        บันทึกทิศ {captions[lastConfirmed][0]} แล้ว
+      </p>}
       {active && desc && (
         <section id={editorId} aria-label={`แผงแก้ร่างทิศ ${desc[0]}`} onKeyDown={e => {
           if (e.key === "Escape") { e.preventDefault(); close(); }
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
           <h4 className="text-sm font-bold text-slate-100">{sideLabel(active.side)} · {desc[0]}</h4>
+          <fieldset disabled={saveState.busy} className="min-w-0 space-y-2">
           <label className="block text-sm text-slate-200">{desc[1]} (ละติจูด, ลองจิจูด)
             <input className={inputStyle} value={active.value.start} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e => write("start", e.currentTarget.value)} />
           </label>
@@ -308,6 +416,11 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
                   onClick={() => setDeletingVertices(!deletingVertices)}>ลบจุดดัด</ActionButton>
               </>}
               <ActionButton className="min-h-11" disabled={lineSize < 2 || lineSize >= 300} onClick={addMidpoint}>เพิ่มจุดกึ่งกลางอัตโนมัติ</ActionButton>
+              {persistence && lineSize === 2 && !active.value.path.trim() && (
+                <ActionButton className="min-h-11" onClick={() => editGeometry(value => ({ ...value, path: lineText(validLine(value)) }))}>
+                  ใช้เส้นตรงระหว่างหมุดเป็นแนวร่าง
+                </ActionButton>
+              )}
             </div>
             {deletingVertices && <p role="status" className="text-xs text-slate-300">แตะจุดดัดที่ต้องการลบบนแผนที่ โดยไม่ลบหมุดต้นทางหรือปลายทาง</p>}
             <div className="flex flex-wrap gap-2">
@@ -328,8 +441,8 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
             </label>
           </details>
           <div className="grid gap-2 sm:grid-cols-2">
-            <LocalEndpointInfo label={desc[1]} value={active.value.endpoints?.start ?? {}} update={patch => updateInfo("start", patch)} />
-            <LocalEndpointInfo label={desc[2]} value={active.value.endpoints?.end ?? {}} update={patch => updateInfo("end", patch)} />
+            <LocalEndpointInfo controlled={!!persistence} label={desc[1]} value={active.value.endpoints?.start ?? {}} update={patch => updateInfo("start", patch)} />
+            <LocalEndpointInfo controlled={!!persistence} label={desc[2]} value={active.value.endpoints?.end ?? {}} update={patch => updateInfo("end", patch)} />
           </div>
           <label className="block text-sm text-slate-200">หมายเหตุสำหรับทิศนี้
             <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
@@ -340,13 +453,18 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
               onChange={e => write("guidance", e.currentTarget.value)} />
           </label>
           {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
+          {persistence && !completeDraft && <p className="text-xs text-slate-300">
+            ก่อนบันทึกต้องมีหมุดต้นทางและปลายทางคนละจุด มีแนวเส้นที่ยืนยัน และปลายแนวเส้นตรงกับหมุดทั้งสอง
+          </p>}
+          {saveState.error && <p role="alert" className="text-xs text-amber-200">{saveState.error}</p>}
+          {saveState.busy && <p role="status" className="text-xs text-slate-300">กำลังบันทึกเฉพาะทิศนี้…</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonStyle} disabled={!draftIsValid(active.value)} onClick={() => {
-              setSaved(previous => ({ ...previous, [active.side]: active.value }));
-              close();
-            }}>เก็บร่างทิศนี้ในหน้านี้</button>
+            <button type="button" className={buttonStyle}
+              disabled={persistence ? !completeDraft : !draftIsValid(active.value)}
+              onClick={saveCurrent}>{persistence ? `บันทึกทิศ ${desc[0]}` : "เก็บร่างทิศนี้ในหน้านี้"}</button>
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>
+          </fieldset>
         </section>
       )}
     </section>
