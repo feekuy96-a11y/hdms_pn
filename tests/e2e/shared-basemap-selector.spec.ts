@@ -117,3 +117,50 @@ test(`${portal} ${terrainEnabled ? "explicit terrain preview" : "standard"} shar
   expect(actions.every((action) => expected.includes(action))).toBe(true);
 });
 }
+
+for (const portal of ["public", "admin"] as const) {
+  test(`${portal} Vector background stays below the map canvas, controls and flood popup`, async ({ page, baseURL, isMobile }) => {
+    const origin = new URL(baseURL!).origin;
+    const renderer = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site";
+    // This is a synthetic provider frame on the production protocol, not a network/provider test.
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.route(renderer + "/", route => route.fulfill({ contentType: "text/html", body:
+      '<style>body{background:#85bf85}</style><script>const c="hdms-longdo-osm-v3";parent.postMessage({channel:c,type:"listen"},"*");addEventListener("message", e=>{if(e.data.channel===c && e.data.type==="init")parent.postMessage({channel:c,type:"painted"},"*")});</script>',
+    }));
+    await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
+    await page.route(byProvider.longdo, route => route.fulfill({ contentType:"image/svg+xml",body:mockTile }));
+    await page.goto(base + (portal === "admin" ? "/admin/" : "/") + "?preview=longdo-osm");
+    if (isMobile && portal === "admin") {
+      await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+    }
+    const map = page.locator("[data-hdms-map]");
+    const canvas = map.locator(".leaflet-overlay-pane > canvas");
+    const selector = map.getByRole("combobox", { name: "เลือกแผนที่ฐาน" });
+    const layers = map.getByRole("button", { name: "เลเยอร์", exact: true });
+    await expect(layers).toBeVisible();
+    if (await layers.getAttribute("aria-expanded") !== "true") await layers.click();
+    await expect(selector).toBeVisible();
+    test.skip(await selector.getByRole("option").filter({ hasText: "Longdo OSM Vector" }).count() === 0,
+      "The static build needs the optional Longdo browser-key fixture.");
+    const originalCanvas = await canvas.elementHandle();
+    await selector.selectOption("longdo-osm");
+    await expect(map).toHaveAttribute("data-active-base-map", "longdo-osm");
+    const frame = map.locator('iframe[data-hdms-longdo-vector="active"]');
+    await expect(frame).toBeVisible();
+    await expect(frame).toHaveCSS("z-index", "-1");
+    await expect(frame).toHaveCSS("pointer-events", "none");
+    await expect(map.locator(".leaflet-container")).toHaveCSS("isolation", "isolate");
+    expect(await canvas.evaluate((el, old) => el === old, originalCanvas)).toBe(true);
+    await layers.click();
+    const flood = map.locator(".doh-map-capsule-pin").first();
+    if (isMobile) await flood.tap();
+    else await flood.click();
+    await expect(map.locator(".leaflet-popup")).toBeVisible();
+    await map.locator(".leaflet-popup-close-button").click();
+    await layers.click();
+    await selector.selectOption("longdo");
+    await expect(map).toHaveAttribute("data-active-base-map", "longdo");
+    await expect(frame).toHaveCount(0);
+    await expect(map.locator(".leaflet-container")).toHaveCSS("isolation", "auto");
+  });
+}
