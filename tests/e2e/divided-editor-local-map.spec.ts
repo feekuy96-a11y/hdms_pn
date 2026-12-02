@@ -8,7 +8,7 @@ const feed = {
 };
 
 test("divided preview map/touch edits only active local side and dismiss restores the original", async ({ page, isMobile, baseURL }) => {
-  test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT !== "1");
+  test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT === "0");
   const origin = new URL(baseURL!).origin;
   const calls: string[] = [];
   await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -17,7 +17,7 @@ test("divided preview map/touch edits only active local side and dismiss restore
     if (body.action) calls.push(body.action);
     return route.fulfill({ json: feed });
   });
-  await page.goto(`${process.env.BASE_PATH ?? ""}/admin/`);
+  await page.goto(`${process.env.BASE_PATH ?? ""}/admin/?preview=divided-detour`);
   const formTab = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
   const mapTab = page.getByRole("button", { name: "แผนที่ GIS", exact: true });
   if (isMobile) {
@@ -89,7 +89,7 @@ test("divided preview map/touch edits only active local side and dismiss restore
 });
 
 test("divided local photos and notes remain independent across four endpoint slots", async ({ page, isMobile, baseURL }) => {
-  test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT !== "1");
+  test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT === "0");
   const origin = new URL(baseURL!).origin;
   const calls: string[] = [];
   await page.addInitScript(() => {
@@ -113,7 +113,7 @@ test("divided local photos and notes remain independent across four endpoint slo
     if (body.action) calls.push(body.action);
     return route.fulfill({ json: feed });
   });
-  await page.goto(`${process.env.BASE_PATH ?? ""}/admin/`);
+  await page.goto(`${process.env.BASE_PATH ?? ""}/admin/?preview=divided-detour`);
   const formTab = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
   if (isMobile) {
     if (await formTab.isVisible()) await formTab.tap();
@@ -194,4 +194,44 @@ test("divided local photos and notes remain independent across four endpoint slo
   await cancel();
   await expect.poll(liveCount).toBe(0);
   expect(calls.some(s => /uploadExternal|upsert/i.test(s))).toBe(false);
+});
+
+test("the admin URL opts in only on demand and exit restores the normal detour form", async ({ page, isMobile, baseURL }) => {
+  test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT === "0");
+  const origin = new URL(baseURL!).origin;
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await page.route(/\/functions\/v1\/hdms-api\/?$/, route => route.fulfill({ json: feed }));
+  const path = `${process.env.BASE_PATH ?? ""}/admin/`;
+  const go = async (suffix: string) => {
+    await page.goto(path + suffix);
+    const formTab = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
+    if (isMobile) {
+      if (await formTab.isVisible()) await formTab.tap();
+      else await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
+    } else await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
+    await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  };
+  const select = () => selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true });
+  const banner = page.getByRole("complementary", { name: "พรีวิวร่างทางเลี่ยง", exact: true });
+  const panel = page.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
+  const save = page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ });
+  await go("");
+  await select().selectOption("DIVIDED");
+  await expect(panel).toHaveCount(0);
+  await expect(banner).toHaveCount(0);
+  await expect(save).toBeVisible();
+
+  await go("?preview=divided-detour");
+  await expect(banner).toBeVisible();
+  await select().selectOption("SHARED");
+  await expect(panel).toHaveCount(0);
+  await expect(save).toBeVisible();
+
+  await select().selectOption("DIVIDED");
+  await expect(panel).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await banner.getByRole("button", { name: "ออกจากพรีวิว" }).click();
+  await expect(page).toHaveURL(url => !url.searchParams.has("preview"));
+  await expect(panel).toHaveCount(0);
+  await expect(save).toBeVisible();
 });

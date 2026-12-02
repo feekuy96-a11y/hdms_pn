@@ -260,6 +260,16 @@ export interface MapFormSectionsProps {
   onClearForm: () => void;
 }
 
+const noPreviewOnServer = () => false;
+const readDividedPreviewRequest = () => {
+  const request = new URLSearchParams(window.location.search).getAll("preview");
+  return request.length === 1 && request[0] === "divided-detour";
+};
+const subscribeDividedPreviewRequest = (notify: () => void) => {
+  window.addEventListener("popstate", notify);
+  return () => window.removeEventListener("popstate", notify);
+};
+
 export function MapFormSections({
   routeMode, floodValidation,
   highwayProps,
@@ -271,7 +281,9 @@ export function MapFormSections({
   onSaveAsDraftChange,
   onClearForm,
 }: MapFormSectionsProps) {
-  const dividedLocalPreview = previewEnabled(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT, routeMode,
+  const previewRequested = React.useSyncExternalStore(subscribeDividedPreviewRequest, readDividedPreviewRequest, noPreviewOnServer);
+  const previewAvailable = previewRequested && process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT !== "0";
+  const dividedLocalPreview = previewEnabled(previewAvailable ? "1" : undefined, routeMode,
     geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
   const sectionId = React.useId();
   const [footerHeight, setFooterHeight] = React.useState(96);
@@ -305,6 +317,20 @@ export function MapFormSections({
   return (
     <div className="min-w-0 space-y-4 pb-[calc(var(--route-footer-height)+1rem)] sm:space-y-5 lg:pb-0"
       style={{ "--route-footer-height": `${footerHeight}px` } as React.CSSProperties}>
+      {previewAvailable && (
+        <aside aria-label="พรีวิวร่างทางเลี่ยง" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/70 bg-surface-panel p-3 text-sm text-slate-100">
+          <div className="min-w-0">
+            <p className="font-bold">พรีวิวทางเลี่ยงแยกฝั่ง</p>
+            <p className="text-xs">เลือกทางเลี่ยงใหม่ แล้วเลือกแยกซ้ายทาง–ขวาทาง ใช้ข้อมูลทดสอบเท่านั้น ร่างและรูปไม่ได้ส่งขึ้นระบบ</p>
+          </div>
+          <button type="button" className="min-h-11 rounded-lg border border-surface px-3 text-xs font-bold" onClick={() => {
+            const url = new URL(window.location.href);
+            url.searchParams.delete("preview");
+            window.history.replaceState(window.history.state, "", url);
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          }}>ออกจากพรีวิว</button>
+        </aside>
+      )}
       <nav aria-label="ข้ามไปยังส่วนของแบบฟอร์ม"
         className={`${workspace.sectionJumps} rounded-xl border border-surface bg-surface-panel`}>
         <p className="mb-1 px-1 text-[11px] font-semibold text-slate-400">หัวข้องานในแบบฟอร์ม</p>
