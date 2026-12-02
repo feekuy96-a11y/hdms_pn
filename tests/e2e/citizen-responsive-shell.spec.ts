@@ -707,10 +707,17 @@ test("flood breakdown uses shared status signs and full gradients in both themes
 });
 
 test("summary holds one unabridged horizontal row with three-digit counts at 320px", async ({ page }) => {
+  // Map totals now count drawn geometry, not records without usable coordinates.
+  const shape = (i: number) => {
+    const lon = 101.08 + (i % 32) * .009;
+    const lat = 6.78 + Math.floor(i / 32) * .011;
+    return { coordinates_json: [[lon, lat], [lon + .004, lat + .004]],
+      lon_start: lon, lat_start: lat, lon_end: lon + .004, lat_end: lat + .004 };
+  };
   const floodRoutes = Array.from({length:128}, (_, i) => ({...payload.floodRoutes[0],
-    id:"many-f-" + i, coordinates_json:[], lat_start:0, lon_start:0, lat_end:0, lon_end:0 }));
+    id:"many-f-" + i, direction_meta: { eventId: "many-event-" + i }, ...shape(i)}));
   const detourRoutes = Array.from({length:256}, (_, i) => ({...payload.detourRoutes[0],
-    id:"many-d-" + i, flood_id_ref:null, coordinates_json:[], lat_start:0, lon_start:0, lat_end:0, lon_end:0 }));
+    id:"many-d-" + i, flood_id_ref:null, ...shape(i)}));
   await page.route("**/functions/v1/hdms-api", (route) => route.fulfill({ json:{...payload, floodRoutes, detourRoutes} }));
   await page.setViewportSize({ width:320,height:568 });
   await page.goto(base + "/");
@@ -771,7 +778,7 @@ test("traffic cards show all reported buckets and filter accurately with several
     if (isMobile) {
       await page.getByRole("navigation", { name: "เมนูประชาชน" }).getByRole("button", { name: "เหตุการณ์น้ำท่วม" }).click();
     }
-    const summary = panel.getByRole("list", { name: "สรุปสถานการณ์ทุกจุด" });
+    const summary = panel.getByRole("list", { name: "สรุปสถานการณ์ตามตัวกรอง" });
     const stories = panel.locator(".citizen-card");
     await expect(summary.getByRole("button")).toHaveCount(states.length);
     await expect(stories).toHaveCount(floods.length);
