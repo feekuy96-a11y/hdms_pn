@@ -96,5 +96,29 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     await panel.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
   }
   await expect.poll(()=>hashes.size).toBe(4);
+  // Clearing optional fields must not delete signed photos or touch the other direction.
+  await editor.getByRole("button",{name:sideName["B → A"],exact:true}).click();
+  const reversePanel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ B → A",exact:true});
+  for(const name of ["เวลาเดินทาง (นาที)","สภาพผิวทาง","Google Maps URL ที่เจ้าหน้าที่อนุมัติ"])
+    await reversePanel.getByLabel(name,{exact:true}).fill("");
+  await reversePanel.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
+  const reverseStart=reversePanel.getByRole("group",{name:/ข้อมูลต้นทาง/});
+  for(const name of ["ตำบล","อำเภอ","จังหวัด","พิกัดรูปต้นทาง B (ละติจูด, ลองจิจูด)"])
+    await reverseStart.getByLabel(name,{exact:true}).fill("");
+  await reversePanel.getByRole("button",{name:"บันทึกทิศ B → A",exact:true}).click();
+  await expect(reversePanel).toHaveCount(0);
+  await enter();
+  await form.getByRole("button",{name:"เปิดรายการร่างแยกฝั่ง"}).click();
+  await form.getByRole("button",{name:title,exact:true}).click();
+  await editor.getByRole("button",{name:sideName["B → A"],exact:true}).click();
+  await expect(reversePanel.getByRole("img",{name:/รูปที่บันทึกไว้/})).toHaveCount(2);
+  await expect(reversePanel.getByLabel("เวลาเดินทาง (นาที)",{exact:true})).toHaveValue("");
+  await reversePanel.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
+  await expect(reversePanel.getByRole("group",{name:/ข้อมูลต้นทาง/}).getByLabel("ตำบล",{exact:true})).toHaveValue("");
+  await reversePanel.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
+  await editor.getByRole("button",{name:sideName["A → B"],exact:true}).click();
+  const forwardPanel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ A → B",exact:true});
+  await expect(forwardPanel.getByLabel("เวลาเดินทาง (นาที)",{exact:true})).toHaveValue("12");
+  await expect(forwardPanel.getByRole("img",{name:/รูปที่บันทึกไว้/})).toHaveCount(2);
   expect(routeCalls).toEqual(expect.arrayContaining(["101.3,6.9;101.31,6.91","101.32,6.92;101.33,6.93"]));
 });
