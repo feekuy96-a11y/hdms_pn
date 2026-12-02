@@ -3,6 +3,7 @@
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { ArrowRightLeft, Clock, Navigation, Route, Sparkles } from "lucide-react";
+import { StaffLongdoRoutePreview } from "./StaffLongdoRoutePreview";
 import { AdviceText } from "@/components/AdviceText";
 import { FormSection } from "@/components/admin/ui";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
@@ -33,6 +34,7 @@ interface DetourAdviceSectionProps {
   setDetourGoogleMapsUrlRev: (value: string) => void;
   draftCoordinates: [number, number][];
   draftReverseCoordinates?: [number, number][];
+  staffSharedTwoWay?: boolean;
   onGenerateAdvice: () => void;
 }
 
@@ -54,6 +56,7 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
   setDetourGoogleMapsUrlRev,
   draftCoordinates,
   draftReverseCoordinates = [],
+  staffSharedTwoWay = false,
   onGenerateAdvice,
 }: DetourAdviceSectionProps) {
   // Defer parsing of the live citizen preview so typing in the textarea never blocks the main thread.
@@ -121,6 +124,8 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
           <Sparkles className="w-3 h-3" /> วิเคราะห์คำแนะนำ (ไป-กลับ)
         </button>
       </div>
+
+      <StaffLongdoRoutePreview forward={draftCoordinates} reverse={draftReverseCoordinates} directionMode={detourDirectionMode} sharedTwoWay={staffSharedTwoWay} />
 
       <textarea
         id="detour-advice-textarea"
