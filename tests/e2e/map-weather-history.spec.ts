@@ -162,3 +162,141 @@ test("weather history stays readable without horizontal scrolling and keeps clos
     }
   }
 });
+
+const backupEndpoint = "https://api.open-meteo.com/v1/forecast?**";
+const backupName = "ดูข้อมูลย้อนหลังสำรอง";
+const backupFixture = {
+  daily_units: { precipitation_sum: "mm", temperature_2m_min: "°C", temperature_2m_max: "°C" },
+  daily: {
+    time: ["2026-11-25", "2026-12-01", "2026-12-02"],
+    precipitation_sum: [11.3, 19.1, 88.8],
+    temperature_2m_min: [23.5, 24.1, 22],
+    temperature_2m_max: [31.2, 31.5, 35],
+  },
+};
+
+test("archive 500 offers an explicit same-location backup with exact dates and its own source", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-01T18:15:00Z"));
+  let archives = 0;
+  const backups: URL[] = [];
+  await page.route(endpoint, route => { archives++; return route.fulfill({ headers: cors, status: 500, json: { error: true } }); });
+  await page.route(backupEndpoint, route => {
+    backups.push(new URL(route.request().url()));
+    return route.fulfill({ headers: cors, json: backupFixture });
+  });
+  await page.goto(root);
+  const trigger = page.getByRole("button", { name: title, exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: title });
+  const backup = dialog.getByRole("button", { name: backupName, exact: true });
+  await expect(backup).toBeVisible();
+  expect(archives).toBe(1);
+  expect(backups).toHaveLength(0);
+  await backup.click();
+  await expect(dialog).toHaveAccessibleDescription(/ค่าพยากรณ์ที่เก็บย้อนหลัง/);
+  await expect(dialog.getByRole("row")).toHaveCount(8);
+  await expect(dialog.getByRole("row").nth(1)).toContainText("19.1");
+  await expect(dialog.getByRole("row").last()).toContainText("11.3");
+  await expect(dialog.locator('time[datetime="2026-12-02"]')).toHaveCount(0);
+  await expect(dialog.getByText("ไม่มีข้อมูล", { exact: true })).toHaveCount(5);
+  await expect(dialog.getByRole("link", { name: "Open-Meteo" })).toHaveAttribute("href", "https://open-meteo.com/en/docs");
+  expect(Object.fromEntries(backups[0].searchParams)).toEqual({
+    latitude: "6.87", longitude: "101.25", start_date: "2026-11-25", end_date: "2026-12-01",
+    daily: "precipitation_sum,temperature_2m_min,temperature_2m_max", timezone: "Asia/Bangkok",
+  });
+  expect(backups).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(backup).toBeVisible();
+  await expect(dialog.getByRole("table")).toHaveCount(0);
+  expect(backups).toHaveLength(1);
+});
+
+test("archive 429 cannot direct requests to the backup endpoint", async ({ page }) => {
+  let backups = 0;
+  await page.route(endpoint, route => route.fulfill({ headers: cors, status: 429, json: { error: true } }));
+  await page.route(backupEndpoint, route => { backups++; return route.abort(); });
+  await page.goto(root);
+  await page.getByRole("button", { name: title, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await expect(dialog.getByRole("status")).toContainText("โหลดข้อมูลย้อนหลังไม่ได้");
+  await expect(dialog.getByRole("button", { name: backupName })).toHaveCount(0);
+  expect(backups).toBe(0);
+});
+
+test("archive timeout does not auto-fetch backup and closing cancels its pending result", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-01T18:15:00Z") });
+  let archives = 0;
+  let backups = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(endpoint, async route => {
+    archives++;
+    await gate;
+    await route.fulfill({ headers: cors, json: backupFixture }).catch(() => {});
+  });
+  await page.route(backupEndpoint, async route => {
+    backups++;
+    await gate;
+    await route.fulfill({ headers: cors, json: backupFixture }).catch(() => {});
+  });
+  await page.goto(root);
+  const trigger = page.getByRole("button", { name: title, exact: true });
+  const dialog = page.getByRole("dialog", { name: title });
+  try {
+    await trigger.click();
+    await expect.poll(() => archives).toBe(1);
+    await page.clock.fastForward(23_000);
+    const backup = dialog.getByRole("button", { name: backupName, exact: true });
+    await expect(backup).toBeVisible();
+    expect(backups).toBe(0);
+    await backup.click();
+    await expect.poll(() => backups).toBe(1);
+    await expect(dialog.getByRole("status")).toContainText("กำลังโหลดข้อมูลย้อนหลัง");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  } finally {
+    release();
+  }
+  await trigger.click();
+  await expect(dialog.getByRole("button", { name: backupName, exact: true })).toBeVisible();
+  await expect(dialog.getByRole("table")).toHaveCount(0);
+  expect(backups).toBe(1);
+});
+
+test("backup reuses only the rounded coordinates after explicit location permission", async ({ page, context }) => {
+  await page.clock.setFixedTime(new Date("2026-12-01T18:15:00Z"));
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 6.89657, longitude: 101.21134 });
+  const archiveCoords: string[][] = [];
+  const backupCoords: string[][] = [];
+  function coords(url: string) {
+    const p = new URL(url).searchParams;
+    return [p.get("latitude") ?? "", p.get("longitude") ?? ""];
+  }
+  await page.route(endpoint, route => {
+    archiveCoords.push(coords(route.request().url()));
+    return route.fulfill({ headers: cors, status: archiveCoords.length === 1 ? 200 : 503, json: backupFixture });
+  });
+  await page.route(backupEndpoint, route => {
+    backupCoords.push(coords(route.request().url()));
+    return route.fulfill({ headers: cors, json: backupFixture });
+  });
+  await page.goto(root);
+  await page.getByRole("button", { name: title, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  await expect(dialog.getByRole("table")).toBeVisible();
+  expect(archiveCoords).toEqual([["6.87", "101.25"]]);
+  expect(backupCoords).toEqual([]);
+  await dialog.getByRole("button", { name: "ใช้ตำแหน่งของฉัน", exact: true }).click();
+  await expect(dialog.getByText("ใกล้ตำแหน่งของคุณ", { exact: true })).toBeVisible();
+  const backup = dialog.getByRole("button", { name: backupName, exact: true });
+  await expect(backup).toBeVisible();
+  expect(archiveCoords).toEqual([["6.87", "101.25"], ["6.9", "101.21"]]);
+  expect(backupCoords).toEqual([]);
+  await backup.click();
+  await expect(dialog.getByRole("table")).toBeVisible();
+  await expect(dialog).toHaveAccessibleDescription(/ค่าพยากรณ์ที่เก็บย้อนหลัง/);
+  expect(backupCoords).toEqual([["6.9", "101.21"]]);
+});
