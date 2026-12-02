@@ -86,6 +86,7 @@ interface AdminConsoleProps {
   } | null) => void;
   draftConflictPoints?: Array<{ coord: [number, number]; label: string }>;
   setDraftConflictPoints?: (points: Array<{ coord: [number, number]; label: string }>) => void;
+  onRouteDraftViewChange?: (active: boolean) => void;
   onSavedEditReferenceChange?: (reference: SavedRouteEditReference | null) => void;
   onDraftModeChange?: (mode: "FLOOD" | "DETOUR") => void;
   pickedCoordinate?: { lat: number; lon: number; mode: string } | null;
@@ -124,6 +125,7 @@ export function AdminConsole({
   draftConflictPoints,
   setDraftConflictPoints,
   onDraftModeChange,
+  onRouteDraftViewChange,
   onSavedEditReferenceChange,
   pickedCoordinate,
   onInspectDetourTurn,
@@ -332,6 +334,18 @@ export function AdminConsole({
 
   const openWorkspace = (id: WorkspaceId, expandPane: boolean) => {
     const open = () => {
+      // Leaving the route form discards only its transient map working layers.
+      if (id !== "map" && activeTab === "map") {
+        setAdminPickMode(null);
+        setDraftCoordinates([]);
+        setDraftReverseCoordinates?.([]);
+        setDraftWaypoints([]);
+        setDraftReverseWaypoints?.([]);
+        setDraftPickMarkers?.([]);
+        setDraftConflictPoints?.([]);
+        onVertexEditChange?.(false);
+        onDetourTurnMarkersChange?.([]);
+      }
       setActiveTab(id);
       if (id === "routes") onRequestFullGeometry?.();
       if (id !== "map") {
@@ -593,6 +607,7 @@ export function AdminConsole({
               vertexEvent={vertexEvent}
               onVertexEditChange={onVertexEditChange}
               onVertexEditTargetChange={onVertexEditTargetChange}
+              onRouteDraftViewChange={onRouteDraftViewChange}
               onSavedEditReferenceChange={onSavedEditReferenceChange}
               editingRoute={editingRoute}
               onClearEditingRoute={() => setEditingRoute(null)}

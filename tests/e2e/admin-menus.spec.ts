@@ -1199,6 +1199,7 @@ test("existing flood can be edited offline in the open form without submitting o
 
 for (const type of ["flood", "detour"] as const) {
   test(`saved ${type} geometry remains a reference during endpoint editing and is removed on exit`, async ({ page, isMobile, baseURL }, testInfo) => {
+    if (type === "detour") test.setTimeout(60_000); // Both histories, reset/re-entry, and 20 real zoom clicks.
     await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
     const baseFlood = offlineFormFixture.floodRoutes[0];
     const forward = [[101.171, 6.824], [101.188, 6.850], [101.205, 6.839]];
@@ -1212,13 +1213,30 @@ for (const type of ["flood", "detour"] as const) {
         { ...baseFlood, id: "F-COMPARE-REVERSE", road_side: "RIGHT", coordinates_json: reverse,
           lon_start: 101.205, lat_start: 6.843, lon_end: 101.171, lat_end: 6.828,
           direction_meta: { eventId: "compare-flood", roadSide: "RIGHT", directionCode: "B_TO_A" } },
-      ] : [],
+      ] : [baseFlood],
       detourRoutes: type === "detour" ? [{ ...offlineFormFixture.detourRoutes[0], ...startEnd, direction_mode: "TWO_WAY",
-        coordinates_json: forward, reverse_coordinates_json: reverse }] : [],
+        coordinates_json: forward, reverse_coordinates_json: reverse }] : offlineFormFixture.detourRoutes,
+      highwayLayers: [{
+        layer_id: "MAIN_HIGHWAY", layer_name: "ทางหลวงทดสอบ", is_visible: true,
+        geojson_data: { type: "FeatureCollection", features: [{
+          type: "Feature", properties: { route_no: "42", section_name: "ทดสอบเส้นพื้นฐาน" },
+          geometry: { type: "LineString", coordinates: [[101.13, 6.81], [101.21, 6.86]] },
+        }] },
+      }],
     };
     const writes: string[] = [];
+    const vectorRenderer = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site/";
+    if (type === "detour") await page.route(vectorRenderer, (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<style>body{background:#85bf85}</style><script>const c="hdms-longdo-osm-v3";parent.postMessage({channel:c,type:"listen"},"*");addEventListener("message",e=>{if(e.data.channel===c&&e.data.type==="init")parent.postMessage({channel:c,type:"painted"},"*")});</script>',
+    }));
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
+      if (url.href === vectorRenderer) return route.fallback();
+      if (url.hostname.endsWith("arcgisonline.com")) return route.fulfill({ status: 503 });
+      if (url.hostname === "ms.longdo.com" || url.hostname.endsWith("tile.openstreetmap.org")) {
+        return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#ebeff0"/></svg>' });
+      }
       if (url.pathname === "/functions/v1/hdms-api") {
         const request = route.request().postDataJSON();
         const action: string = request?.action ?? "";
@@ -1236,8 +1254,14 @@ for (const type of ["flood", "detour"] as const) {
       }
       return url.origin === new URL(baseURL!).origin ? route.continue() : route.abort();
     });
-    await page.goto(base + "/admin/");
+    await page.goto(base + "/admin/" + (type === "detour" ? "?preview=longdo-osm" : ""));
     const reference = page.locator(".doh-saved-edit-line");
+    const mapSurface = page.locator("[data-hdms-map]").first();
+    const hasOverview = () => mapSurface.evaluate(node => {
+      const data = JSON.parse(node.querySelector<HTMLElement>("[data-public-layer-opacities]")?.dataset.publicLayerOpacities ?? "{}");
+      return ["highways", "floods", "detours"].map(key => Object.values(data[key] ?? {}).some(value => Number(value) > 0));
+    });
+    await expect.poll(hasOverview).toEqual([true, true, true]);
     const legend = page.getByRole("group", { name: "เปรียบเทียบแนวเส้น" });
     await expect(reference).toHaveCount(0);
     const menu = type === "flood" ? "รายการเหตุการณ์" : "รายการทางเลี่ยง";
@@ -1250,6 +1274,17 @@ for (const type of ["flood", "detour"] as const) {
     const formPane = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
     if (isMobile) await mapPane.tap();
     await expect(reference).toHaveCount(2);
+    await expect.poll(hasOverview).toEqual([false, false, false]);
+    await expect(mapSurface.locator(".leaflet-tile-loaded").first()).toBeVisible();
+    const draftCanvases = mapSurface.locator(".leaflet-overlay-pane canvas");
+    const canvasCount = await draftCanvases.count();
+    expect(canvasCount).toBe(1);
+    await expect.poll(() => draftCanvases.first().evaluate((el) => {
+      const canvas = el as HTMLCanvasElement;
+      const pixels = canvas.getContext("2d")?.getImageData(0, 0, canvas.width, canvas.height).data;
+      return pixels ? pixels.some((red, i) => i % 4 === 0 && Math.abs(red - 234) <= 3 &&
+        Math.abs(pixels[i + 1] - 88) <= 3 && Math.abs(pixels[i + 2] - 12) <= 3 && pixels[i + 3] >= 180) : false;
+    })).toBe(true);
     await expect(legend.getByText("แนวเดิม", { exact: true })).toBeVisible();
     await expect(legend.getByText("แนวที่กำลังแก้", { exact: true })).toBeVisible();
     for (const line of await reference.all()) {
@@ -1286,19 +1321,123 @@ for (const type of ["flood", "detour"] as const) {
     }
 
     await expect(legend.getByText("แนวที่กำลังแก้", { exact: true })).toBeVisible();
+    if (type === "detour") {
+      const showForm = () => isMobile ? formPane.tap() : Promise.resolve();
+      const showMap = () => isMobile ? mapPane.tap() : Promise.resolve();
+      const selectDir = (direction: string) => page.getByRole("group", { name: "เลือกทิศทางสำหรับดัดเส้น" }).getByRole("button", { name: direction, exact: true }).click();
+      const handles = mapSurface.locator(".doh-vertex-handle");
+      const midpoint = mapSurface.locator(".doh-vertex-mid").first();
+      await showForm();
+      await page.getByRole("button", { name: "ดัดเส้นอิสระ", exact: true }).click();
+      await showMap();
+      await expect(midpoint).toBeVisible();
+      const countAB = await handles.count();
+      if (isMobile) await midpoint.tap(); else await midpoint.click();
+      await expect(handles).toHaveCount(countAB + 1);
+
+      // A rejected raster must not remount the active drawing or lose its history.
+      const toolbar = mapSurface.getByRole("group", { name: "เครื่องมือแผนที่" });
+      const layerButton = toolbar.getByRole("button", { name: "เลเยอร์", exact: true });
+      const panel = mapSurface.getByRole("region", { name: "เลเยอร์และสัญลักษณ์แผนที่" });
+      const layerSelector = panel.getByRole("combobox", { name: "เลือกแผนที่ฐาน" });
+      const canvasBefore = await draftCanvases.first().elementHandle();
+      const readZoom = () => mapSurface.evaluate((node) => JSON.parse(
+        node.querySelector<HTMLElement>("[data-public-layer-opacities]")?.dataset.publicLayerOpacities ?? "{}"
+      ).zoom as number);
+      const zoomBefore = await readZoom();
+      expect(zoomBefore).toEqual(expect.any(Number));
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      await layerSelector.selectOption("sat");
+      await expect(panel.getByRole("status")).toHaveText("โหลด ดาวเทียม ไม่สำเร็จ ยังแสดง Longdo");
+      await expect(mapSurface).toHaveAttribute("data-active-base-map", "longdo");
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      expect(await readZoom()).toBe(zoomBefore);
+      expect(await draftCanvases.first().evaluate((current, previous) => current === previous, canvasBefore)).toBe(true);
+      expect(await savedPathLengths()).toEqual(originalLengths);
+      await expect(handles).toHaveCount(countAB + 1);
+      await expect.poll(hasOverview).toEqual([false, false, false]);
+
+      // Optional fixture-key build also checks the actual vector iframe versus
+      // the working canvas and an edit gesture while the frame is active.
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      const acceptsVector = await layerSelector.getByRole("option").filter({ hasText: "Longdo OSM Vector" }).count() > 0;
+      if (acceptsVector) {
+        await layerSelector.selectOption("longdo-osm");
+        const frame = mapSurface.locator('iframe[data-hdms-longdo-vector="active"]');
+        await expect(frame).toBeVisible();
+        await expect(frame).toHaveCSS("pointer-events", "none");
+        await expect(frame).toHaveCSS("z-index", "-1");
+      }
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      if (acceptsVector) {
+        if (isMobile) await midpoint.tap(); else await midpoint.click();
+        await expect(handles).toHaveCount(countAB + 2);
+        await showForm();
+        await page.getByRole("button", { name: "ย้อนกลับ", exact: true }).click();
+        await showMap();
+        await expect(handles).toHaveCount(countAB + 1);
+        expect(await savedPathLengths()).toEqual(originalLengths);
+      }
+
+      await showForm();
+      await selectDir("ขากลับ B → A");
+      await showMap();
+      await expect(midpoint).toBeVisible();
+      const countBA = await handles.count();
+      if (isMobile) await midpoint.tap(); else await midpoint.click();
+      await expect(handles).toHaveCount(countBA + 1);
+      await showForm();
+      await page.getByRole("button", { name: "ย้อนกลับ", exact: true }).click();
+      await showMap();
+      await expect(handles).toHaveCount(countBA);
+      await showForm();
+      await selectDir("ขาไป A → B");
+      await showMap();
+      await expect(handles).toHaveCount(countAB + 1);
+      await showForm();
+      await page.getByRole("button", { name: "ย้อนกลับ", exact: true }).click();
+      await showMap();
+      await expect(handles).toHaveCount(countAB);
+      await showForm();
+      await page.getByRole("button", { name: "ทำซ้ำ", exact: true }).click();
+      await showMap();
+      await expect(handles).toHaveCount(countAB + 1);
+      await showForm();
+      await selectDir("ขากลับ B → A");
+      await showMap();
+      await expect(handles).toHaveCount(countBA);
+      expect(await savedPathLengths()).toEqual(originalLengths);
+    }
     const zoom = page.getByRole("button", { name: "Zoom in", exact: true });
     expect((await legend.boundingBox())!.y + (await legend.boundingBox())!.height).toBeLessThan((await zoom.boundingBox())!.y);
     await zoom.click();
+    if (type === "detour") {
+      const zoomOut = page.getByRole("button", { name: "Zoom out", exact: true });
+      for (let i = 0; i < 10; i++) { await zoom.click(); await zoomOut.click(); }
+    }
     await expect(reference.first()).toBeVisible();
+    await expect(draftCanvases).toHaveCount(canvasCount);
     await page.locator(".hdms-admin-map-pane").screenshot({
       path: testInfo.outputPath(`saved-${type}-reference.png`), animations: "disabled",
     });
     if (isMobile) await formPane.tap();
+    if (type === "detour") {
+      await page.getByRole("button", { name: "ล้างข้อมูลทั้งหมด", exact: true }).click();
+      await page.getByRole("dialog", { name: "ล้างข้อมูลทั้งหมด?" }).getByRole("button", { name: "ตกลง", exact: true }).click();
+      await expect(reference).toHaveCount(0);
+      await expect.poll(hasOverview).toEqual([true, true, true]);
+      await page.getByRole("button", { name: "เลือกจุด A", exact: true }).click();
+      await expect(reference).toHaveCount(2);
+      await expect.poll(hasOverview).toEqual([false, false, false]);
+      if (isMobile) await formPane.tap();
+    }
     await openOfflineAdminMenu(page, isMobile, menu);
     const discard = page.getByRole("button", { name: "ละทิ้งการเปลี่ยนแปลง", exact: true });
     if (type === "flood") await discard.click();
     await expect(reference).toHaveCount(0);
     await expect(legend).toHaveCount(0);
+    await expect.poll(hasOverview).toEqual([true, true, true]);
+    await expect(mapSurface.locator(".doh-draft-endpoint, .doh-draft-rev-endpoint, .doh-vertex-handle")).toHaveCount(0);
     expect(writes).toEqual([]);
     await page.goto(base + "/");
     await expect(page.locator(".leaflet-container").first()).toBeVisible();
@@ -1306,3 +1445,36 @@ for (const type of ["flood", "detour"] as const) {
     await expect(legend).toHaveCount(0);
   });
 }
+
+test("new admin route temporarily isolates the draft when picking and restores layers on clear", async ({ page, isMobile, baseURL }) => {
+  const writes = await setupOfflineAdmin(page, new URL(baseURL!).origin);
+  await page.goto(base + "/admin/");
+  const canvas = page.locator("[data-hdms-map]").first();
+  const hasOperationalLines = () => canvas.evaluate((node) => {
+    const data = JSON.parse(node.querySelector<HTMLElement>("[data-public-layer-opacities]")?.dataset.publicLayerOpacities ?? "{}");
+    return [...Object.values(data.floods ?? {}), ...Object.values(data.detours ?? {})].some(value => Number(value) > 0);
+  });
+  await expect.poll(hasOperationalLines).toBe(true);
+  await openOfflineAdminMenu(page, isMobile, "รายงานสถานการณ์น้ำท่วม");
+  const legend = page.getByRole("group", { name: "เปรียบเทียบแนวเส้น" });
+  await expect(legend).toHaveCount(0);
+  await page.getByRole("button", { name: "เลือกจุด A", exact: true }).click();
+  const mapPane = page.getByRole("button", { name: "แผนที่ GIS", exact: true });
+  const formPane = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
+  if (isMobile && await mapPane.isVisible()) await mapPane.tap();
+  await expect(legend.getByText("ซ่อนแนวเส้นอื่นชั่วคราว")).toBeVisible();
+  await expect(legend.getByText("แนวเดิม", { exact: true })).toHaveCount(0);
+  await expect.poll(hasOperationalLines).toBe(false);
+  const size = (await canvas.boundingBox())!;
+  if (isMobile) await canvas.tap({ position: { x: size.width * 0.58, y: size.height * 0.60 } });
+  else await canvas.click({ position: { x: size.width * 0.58, y: size.height * 0.60 } });
+  await expect(canvas.locator(".doh-draft-endpoint")).toHaveText("A");
+  await expect.poll(hasOperationalLines).toBe(false);
+  if (isMobile) await formPane.tap();
+  await page.getByRole("button", { name: "ล้างข้อมูลทั้งหมด", exact: true }).click();
+  await page.getByRole("dialog", { name: "ล้างข้อมูลทั้งหมด?" }).getByRole("button", { name: "ตกลง", exact: true }).click();
+  await expect(legend).toHaveCount(0);
+  await expect(canvas.locator(".doh-draft-endpoint")).toHaveCount(0);
+  await expect.poll(hasOperationalLines).toBe(true);
+  expect(writes.filter(action => action !== "reverseGeocodeGoogleAction")).toEqual([]);
+});

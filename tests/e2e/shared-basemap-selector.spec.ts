@@ -62,7 +62,13 @@ test(`${portal} ${terrainEnabled ? "explicit terrain preview" : "standard"} shar
   expect(calls.road).toBe(0);
   expect(calls.terrain).toBe(0);
   expect(calls.sat).toBe(0);
+  // The click can return before Leaflet has entered zoom animation. Capture
+  // the snapshot only after zoomend has propagated to the route draw state.
+  const readZoom = async () => JSON.parse((await routeState.getAttribute("data-public-layer-opacities")) ?? "{}").zoom;
+  const previousZoom = await readZoom();
+  expect(previousZoom).toEqual(expect.any(Number));
   await toolbar.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect.poll(readZoom).toBe(previousZoom + 1);
   await expect(map.locator(".leaflet-zoom-anim")).toHaveCount(0);
   const canvas = await leaflet.elementHandle();
   const camera = await routeState.getAttribute("data-public-layer-opacities");

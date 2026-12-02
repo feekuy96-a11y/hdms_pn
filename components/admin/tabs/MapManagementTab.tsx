@@ -72,6 +72,7 @@ interface MapManagementTabProps {
   onClearEditingRoute?: () => void;
   onCancelFloodEdit?: () => void;
   onAbandonFloodReturn?: () => void;
+  onRouteDraftViewChange?: (active: boolean) => void;
   onSavedEditReferenceChange?: (reference: SavedRouteEditReference | null) => void;
   registerFloodExitGuard?: (guard: ((leave: () => void) => void) | null) => void;
 }
@@ -112,6 +113,7 @@ export function MapManagementTab({
   onAbandonFloodReturn,
   registerFloodExitGuard,
   onSavedEditReferenceChange,
+  onRouteDraftViewChange,
 }: MapManagementTabProps) {
   const {
     routeMode, setRouteMode, routingRequest, originalRouteCoordinates, originalReverseRouteCoordinates,
@@ -299,6 +301,17 @@ export function MapManagementTab({
     onToast,
   });
 
+  const [clearedDraftViewId, setClearedDraftViewId] = React.useState<string | null>(null);
+  const isPickingRoute = /^(?:PICK_(?:START|END|REV_START|REV_END)|ADD_(?:WAYPOINT|REVERSE_WAYPOINT|LINE_VERTEX))$/.test(adminPickMode ?? "");
+  const hasPickedRoutePoint = [[startLat, startLon], [endLat, endLon], [revStartLat, revStartLon], [revEndLat, revEndLon]]
+    .some(([lat, lon]) => Number.isFinite(Number(lat)) && Number.isFinite(Number(lon)) && Number(lat) !== 0 && Number(lon) !== 0);
+  const routeDraftViewActive = Boolean((editingRoute?.id && routeEditId === editingRoute.id && clearedDraftViewId !== routeEditId) ||
+    isPickingRoute || hasPickedRoutePoint || draftCoordinates.length || draftReverseCoordinates.length);
+  React.useLayoutEffect(() => {
+    onRouteDraftViewChange?.(routeDraftViewActive);
+    return () => onRouteDraftViewChange?.(false);
+  }, [onRouteDraftViewChange, routeDraftViewActive]);
+
   const [savedEditReference, setSavedEditReference] = React.useState<SavedRouteEditReference | null>(null);
   React.useLayoutEffect(() => {
     const active = savedEditReference?.id === routeEditId && savedEditReference?.id === editingRoute?.id &&
@@ -484,6 +497,8 @@ export function MapManagementTab({
 
   // Clear Route
   const handleClearRoute = () => {
+    setClearedDraftViewId(routeEditId || null);
+    setAdminPickMode(null);
     resetFreeGeometryHistory(true);
     resetFloodSituationState();
     resetBaseFormState(offlineForm.pauseLocalStorage || isAdminFormOffline() || (editingRoute?.type === "FLOOD" && Boolean(routeEditId)));
