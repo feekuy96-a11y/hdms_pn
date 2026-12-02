@@ -12,7 +12,7 @@ if (process.argv[2]==="tls") {
       const from=new URL(req.url,tls);
       if (from.origin!==tls || !["/rest/v1/","/storage/v1/"].some(p=>from.pathname.startsWith(p)))
         return res.writeHead(404).end();
-      const headers=Object.fromEntries(Object.entries(req.headers).filter(([k])=>!["host","connection"].includes(k)));
+      const headers=Object.fromEntries(Object.entries(req.headers).filter(([k])=>!["host","connection","transfer-encoding","keep-alive","expect","upgrade","te"].includes(k)));
       const body=["GET","HEAD"].includes(req.method)?undefined:req;
       const result=await fetchLocal(api+from.pathname+from.search,{method:req.method,
         headers,body,duplex:body?"half":undefined,redirect:"error"});

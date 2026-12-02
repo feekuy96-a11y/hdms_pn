@@ -35,9 +35,16 @@ export QA_LOCAL_ANON_KEY="$(env_read ANON_KEY)"
 export QA_LOCAL_SERVICE_ROLE_KEY="$(env_read SERVICE_ROLE_KEY)"
 [[ -n "$QA_LOCAL_ANON_KEY" && -n "$QA_LOCAL_SERVICE_ROLE_KEY" ]] || { echo "Local API keys missing"; exit 1; }
 export HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
-openssl req -x509 -nodes -newkey rsa:2048 -keyout "$temp/local-key.pem" -out "$temp/local-ca.pem" -days 1 \
-  -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1" >/dev/null 2>&1
-node scripts/qa-private-split-storage-transport.mjs tls "$temp/local-key.pem" "$temp/local-ca.pem" >"$temp/tls.log" 2>&1 &
+openssl req -x509 -nodes -newkey rsa:2048 -keyout "$temp/ca-key.pem" -out "$temp/local-ca.pem" -days 1 \
+  -subj "/CN=Disposable HDMS QA CA" -addext 'basicConstraints=critical,CA:TRUE' \
+  -addext 'keyUsage=critical,keyCertSign,cRLSign' >/dev/null 2>&1
+openssl req -new -nodes -newkey rsa:2048 -keyout "$temp/local-key.pem" -out "$temp/leaf.csr" \
+  -subj "/CN=127.0.0.1" >/dev/null 2>&1
+printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' \
+  'extendedKeyUsage=serverAuth' 'subjectAltName=IP:127.0.0.1' > "$temp/leaf.ext"
+openssl x509 -req -in "$temp/leaf.csr" -CA "$temp/local-ca.pem" -CAkey "$temp/ca-key.pem" \
+  -CAcreateserial -out "$temp/local-leaf.pem" -days 1 -extfile "$temp/leaf.ext" >/dev/null 2>&1
+node scripts/qa-private-split-storage-transport.mjs tls "$temp/local-key.pem" "$temp/local-leaf.pem" >"$temp/tls.log" 2>&1 &
 tls_pid=$!
 entry="$repo/supabase/functions/hdms-split-detour-drafts/index.ts"
 grep -Fq 'Deno.serve(makeDraftHandler' "$entry"
@@ -66,6 +73,13 @@ console.error(value.split("\n").filter(line=>/error|permission|denied|listening|
 ERRORS
   exit 1
 fi
+# Verify the authenticated Edge can actually reach PostgREST through trusted TLS,
+# before starting the expensive browser build; this reads only an empty fixture.
+status="$(curl -sS --max-time 10 -o "$temp/edge-preflight.json" -w '%{http_code}' \
+  -H "x-hdms-staff-code: $HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE" -H 'content-type: application/json' \
+  -d '{"action":"listDrafts"}' http://127.0.0.1:54389/)"
+if [[ "$status" != "200" ]]; then echo "Isolated Edge/PostgREST preflight failed: HTTP $status"; exit 1; fi
+node -e 'const answer=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));if(!Array.isArray(answer.items)||answer.items.length!==0) process.exit(1);console.log("Real isolated Edge/PostgREST empty-draft preflight passed")' "$temp/edge-preflight.json"
 export BASE_PATH=/hdms_pn NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_AGGREGATE=1 NEXT_OUTPUT=export
 export NEXT_PUBLIC_SUPABASE_URL=https://split-storage-fixture.supabase.co NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=synthetic-qa
 export NEXT_TELEMETRY_DISABLED=1 HDMS_TEST_ACTUAL_SPLIT_STORAGE=1
