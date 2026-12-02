@@ -1,6 +1,7 @@
+import { floodIncidentAnchor } from "./incident-polyline-midpoint";
 import { FLOOD_WAVE_PATH } from "@/lib/flood-map-symbol";
 import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
-import { APP_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
+import { DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { getLinkedEventsForDetour } from "@/lib/event-detour-links";
 import { parseFloodDirectionMeta, resolveFloodWaterReading } from "@/lib/flood-event-schema";
 import { getTrafficPresentation, TRAFFIC_ACCENT } from "@/lib/traffic-presentation";
@@ -34,6 +35,7 @@ export interface FloodMarkerCandidate {
   statusLabel: string;
   sideBadge: string;
   levelText: string;
+  recordedStart: boolean;
 }
 
 export type FloodPinPresentation = Pick<FloodMarkerCandidate, "capsuleClass" | "statusLabel" | "sideBadge" | "levelText"> & {
@@ -261,35 +263,17 @@ export function buildDetourPhotoBadgeSpec(
   };
 }
 
-/** คำนวณจุดศูนย์กลาง [centerLat, centerLon] ของกลุ่มเหตุการณ์น้ำท่วมจากพิกัด [lon, lat] */
-export function computeFloodEventCenter(
-  segments: FloodRoute[]
-): { centerLat: number; centerLon: number } {
-  let sumLat = 0;
-  let sumLon = 0;
-  let count = 0;
-  segments.forEach((seg) => {
-    const coords = parseRouteCoordinates(seg.coordinates_json);
-    const mid = coords.length > 0 ? coords[Math.floor(coords.length / 2)] : null;
-    const lat = mid ? mid[1] : seg.lat_start || APP_CONFIG.DEFAULT_CENTER.lat;
-    const lon = mid ? mid[0] : seg.lon_start || APP_CONFIG.DEFAULT_CENTER.lon;
-    sumLat += lat;
-    sumLon += lon;
-    count++;
-  });
-  return {
-    centerLat: count > 0 ? sumLat / count : APP_CONFIG.DEFAULT_CENTER.lat,
-    centerLon: count > 0 ? sumLon / count : APP_CONFIG.DEFAULT_CENTER.lon,
-  };
+/** Anchor a flood icon to its recorded line, or the explicitly recorded start. */
+export function resolveFloodIncidentAnchor(flood: FloodRoute) {
+  return floodIncidentAnchor(parseRouteCoordinates(flood.coordinates_json), flood.lon_start, flood.lat_start);
 }
 
 /** แปลงรายการจุดน้ำท่วมที่แสดงผลเป็นข้อมูลสำหรับปักหมุด (คงค่า UNKNOWN โดยไม่เดาทิศทาง) */
 export function buildFloodMarkerCandidates(visibleFloods: FloodRoute[]): FloodMarkerCandidate[] {
-  return visibleFloods.map((flood) => {
-    const coords = parseRouteCoordinates(flood.coordinates_json);
-    const midCoord = coords.length > 0 ? coords[Math.floor(coords.length / 2)] : null;
-    const lat = midCoord ? midCoord[1] : flood.lat_start || APP_CONFIG.DEFAULT_CENTER.lat;
-    const lon = midCoord ? midCoord[0] : flood.lon_start || APP_CONFIG.DEFAULT_CENTER.lon;
+  return visibleFloods.flatMap((flood) => {
+    const anchor = resolveFloodIncidentAnchor(flood);
+    if (!anchor) return [];
+    const [lat, lon] = anchor.position;
 
     const meta = flood.direction_meta;
     const trafficDetail = meta?.trafficStatusDetail;
@@ -326,81 +310,19 @@ export function buildFloodMarkerCandidates(visibleFloods: FloodRoute[]): FloodMa
               ? " [ขวา]"
               : "";
 
-    return {
+    return [{
       flood,
       lat,
       lon,
+      recordedStart: anchor.recordedStart,
       dirCode,
       zIndex,
       capsuleClass,
       statusLabel,
       sideBadge,
       levelText,
-    };
+    }];
   });
-}
-
-/** จัดกลุ่มหมุดน้ำท่วมที่อยู่ใกล้กัน (< ~35 ม.) เพื่อลดการทับซ้อนกันบนแผนที่ */
-export function clusterFloodMarkerCandidates(
-  candidates: FloodMarkerCandidate[]
-): FloodMarkerCandidate[][] {
-  const clusters: FloodMarkerCandidate[][] = [];
-  const assigned = new Set<number>();
-
-  for (let i = 0; i < candidates.length; i++) {
-    if (assigned.has(i)) continue;
-    const c1 = candidates[i];
-    const groupList: FloodMarkerCandidate[] = [c1];
-    assigned.add(i);
-
-    for (let j = i + 1; j < candidates.length; j++) {
-      if (assigned.has(j)) continue;
-      const c2 = candidates[j];
-      const distLat = Math.abs(c1.lat - c2.lat);
-      const distLon = Math.abs(c1.lon - c2.lon);
-      const isSameEvent = Boolean(
-        c1.flood.direction_meta?.eventId &&
-          c1.flood.direction_meta.eventId === c2.flood.direction_meta?.eventId
-      );
-      if (
-        (distLat < 0.00035 && distLon < 0.00045) ||
-        (isSameEvent && distLat < 0.0008 && distLon < 0.0008)
-      ) {
-        groupList.push(c2);
-        assigned.add(j);
-      }
-    }
-    clusters.push(groupList);
-  }
-  return clusters;
-}
-
-/** คำนวณตำแหน่งปักหมุด Leaflet [lat, lon] หลังเยื้องจุดที่ทับซ้อน (แยกฝั่งขาไป/ขากลับอัตโนมัติ) */
-export function computeDeoverlappedMarkerCoord(
-  item: FloodMarkerCandidate,
-  idx: number,
-  count: number
-): [number, number] {
-  let renderLat = item.lat;
-  let renderLon = item.lon;
-
-  if (count === 2) {
-    if (item.dirCode === "A_TO_B") {
-      renderLat += 0.00018;
-      renderLon -= 0.00012;
-    } else if (item.dirCode === "B_TO_A") {
-      renderLat -= 0.00018;
-      renderLon += 0.00012;
-    } else {
-      renderLat += idx === 0 ? 0.00018 : -0.00018;
-    }
-  } else if (count > 2) {
-    const factor = idx - (count - 1) / 2;
-    renderLat += factor * 0.00022;
-    renderLon += factor * 0.00012;
-  }
-
-  return [renderLat, renderLon];
 }
 
 const floodWaveSymbol = `<span class="doh-type-flood-wave" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" focusable="false"><path data-flood-type-glyph="wave" d="${FLOOD_WAVE_PATH}"/></svg></span>`;
