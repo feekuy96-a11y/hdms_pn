@@ -1,4 +1,5 @@
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { ActionButton } from "@/components/admin/ui";
 import { DividedDraftMapContext, localDraftPickMode, type DraftPick, type DraftVertex } from "./divided-detour-local-map";
 
 type Num = number | string;
@@ -10,7 +11,13 @@ type Point = "" | string;
 type Endpoint = "start" | "end";
 type EndpointInfo = { photo?: File; note?: string };
 type Draft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
-type Active = { side: Side; value: Draft };
+type Geometry = Pick<Draft, "start" | "end" | "path">;
+type Active = { side: Side; value: Draft; original: Geometry; past: Geometry[]; future: Geometry[] };
+const geometryOf = ({ start, end, path }: Geometry): Geometry => ({ start, end, path });
+const sameGeometry = (a: Geometry, b: Geometry) => a.start === b.start && a.end === b.end && a.path === b.path;
+const addGeometryHistory = (active: Active, previous: Geometry, value: Draft): Active =>
+  sameGeometry(previous, value) ? { ...active, value } :
+    { ...active, value, past: [...active.past.slice(-49), previous], future: [] };
 type MapState = {
   detourDirectionMode: Mode;
   startLat: Num; startLon: Num; endLat: Num; endLon: Num;
@@ -46,13 +53,14 @@ export function getMapDraft(map: MapState, side: Side): Draft {
 export function draftIsValid(data: Draft) {
   const line = readLine(data.path);
   return (!data.start || !!coordinates(data.start)) && (!data.end || !!coordinates(data.end))
-    && (line.length === 0 || (line.length >= 2 && line.length <= 300 && line.every(Boolean)));
+    && (line.length === 0 || (line.length >= 2 && line.length <= 300 && line.every(Boolean)
+      && !!coordinates(data.start) && !!coordinates(data.end)));
 }
 
 const validLine = (value: Draft): XY[] => {
   const parsed = readLine(value.path);
-  if (parsed.length) return parsed.length >= 2 && parsed.length <= 300 && parsed.every(Boolean) ? parsed as XY[] : [];
   const start = coordinates(value.start), end = coordinates(value.end);
+  if (parsed.length) return start && end && parsed.length >= 2 && parsed.length <= 300 && parsed.every(Boolean) ? parsed as XY[] : [];
   return start && end ? [start, end] : [];
 };
 const lineText = (line: XY[]) => line.map(p => anchor(p[1], p[0])).join("\n");
@@ -161,18 +169,36 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     setDeletingVertices(false);
     setActive(null);
   };
+  const fieldBefore = useRef<Geometry | null>(null);
+  const editGeometry = useCallback((update: (value: Draft) => Draft) => {
+    setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
+  }, []);
   const onVertex = useCallback((event: DraftVertex) =>
-    setActive(current => current ? { ...current, value: updateLocalDraftVertex(current.value, event) } : current), []);
+    editGeometry(value => updateLocalDraftVertex(value, event)), [editGeometry]);
+  const restoreOrHistory = (direction: "undo" | "redo" | "restore") => {
+    setDeletingVertices(false);
+    setActive(current => {
+      if (!current) return current;
+      if (direction === "restore") return addGeometryHistory(current, geometryOf(current.value),
+        { ...current.value, ...current.original });
+      const source = direction === "undo" ? current.past : current.future;
+      const target = source.at(-1);
+      if (!target) return current;
+      const opposite = [...(direction === "undo" ? current.future : current.past), geometryOf(current.value)];
+      return { ...current, value: { ...current.value, ...target },
+        past: direction === "undo" ? source.slice(0, -1) : opposite,
+        future: direction === "undo" ? opposite : source.slice(0, -1) };
+    });
+  };
 
   useEffect(() => {
     const request = pending.current;
     if (!request) return;
     if (picked && picked !== request.before && picked.mode === localDraftPickMode) {
       pending.current = null;
-      startTransition(() => setActive(current => current ? { ...current,
-        value: updateLocalDraftPin(current.value, request.endpoint, picked.lat, picked.lon) } : current));
+      startTransition(() => editGeometry(value => updateLocalDraftPin(value, request.endpoint, picked.lat, picked.lon)));
     } else if (mapMode !== localDraftPickMode) pending.current = null;
-  }, [picked, mapMode]);
+  }, [picked, mapMode, editGeometry]);
 
   useEffect(() => {
     if (!active || !setOverlay) return;
@@ -190,14 +216,46 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
   useEffect(() => () => {
     if (pending.current) { pending.current = null; setMode?.(null); }
   }, [setMode]);
-  const open = (side: Side) => setActive({ side, value: saved[side] ?? getMapDraft(map, side) });
-  const write = (key: "start" | "end" | "path" | "routeNote" | "guidance", value: string) =>
-    setActive(current => current ? { ...current, value: { ...current.value, [key]: value } } : current);
+  const open = (side: Side) => {
+    const value = saved[side] ?? getMapDraft(map, side);
+    fieldBefore.current = null;
+    setActive({ side, value, original: geometryOf(value), past: [], future: [] });
+  };
+  const write = (key: "start" | "end" | "path" | "routeNote" | "guidance", input: string) =>
+    setActive(current => {
+      if (!current) return current;
+      const currentValue = current.value;
+      let value = { ...currentValue, [key]: input };
+      if (key === "start" || key === "end") {
+        const chosen = coordinates(input);
+        const parsed = readLine(currentValue.path);
+        if (chosen && parsed.length >= 2 && parsed.length <= 300 && parsed.every(Boolean)) {
+          parsed[key === "start" ? 0 : parsed.length - 1] = chosen;
+          value = { ...value, path: lineText(parsed as XY[]) };
+        }
+      }
+      return { ...current, value };
+    });
+  const startFieldChange = () => { if (active) fieldBefore.current = geometryOf(active.value); };
+  const finishFieldChange = () => {
+    const before = fieldBefore.current;
+    fieldBefore.current = null;
+    if (before) setActive(current => current ? addGeometryHistory(current, before, current.value) : current);
+  };
+  const addMidpoint = () => editGeometry(value => {
+    const line = validLine(value);
+    if (line.length < 2) return value;
+    const index = Math.floor(line.length / 2);
+    const [a, b] = [line[index - 1], line[index]];
+    if (a[0] === b[0] && a[1] === b[1]) return value;
+    return updateLocalDraftVertex(value, { kind: "insert", index, coord: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] });
+  });
   const updateInfo = (end: Endpoint, patch: EndpointInfo) => setActive(current => current ? {
     ...current, value: { ...current.value, endpoints: { ...current.value.endpoints,
       [end]: { ...current.value.endpoints?.[end], ...patch } } },
   } : current);
   const desc = active ? captions[active.side] : null;
+  const lineSize = active ? validLine(active.value).length : 0;
   return (
     <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
       <h3 className="text-sm font-bold text-slate-100">แก้ร่างทางเลี่ยงแยกฝั่ง</h3>
@@ -230,25 +288,45 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
           <h4 className="text-sm font-bold text-slate-100">{sideLabel(active.side)} · {desc[0]}</h4>
           <label className="block text-sm text-slate-200">{desc[1]} (ละติจูด, ลองจิจูด)
-            <input className={inputStyle} value={active.value.start} onChange={e => write("start", e.currentTarget.value)} />
+            <input className={inputStyle} value={active.value.start} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e => write("start", e.currentTarget.value)} />
           </label>
           {bridge && <button type="button" className={buttonStyle} onClick={() => beginPick("start")}>เลือก {desc[1]} บนแผนที่</button>}
           <label className="block text-sm text-slate-200">{desc[2]} (ละติจูด, ลองจิจูด)
-            <input className={inputStyle} value={active.value.end} onChange={e => write("end", e.currentTarget.value)} />
+            <input className={inputStyle} value={active.value.end} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e => write("end", e.currentTarget.value)} />
           </label>
           {bridge && <>
             <button type="button" className={buttonStyle} onClick={() => beginPick("end")}>เลือก {desc[2]} บนแผนที่</button>
-            <p className="text-xs text-slate-300">ลากหรือเพิ่มจุดดัดบนเส้นพรีวิวด้วยเครื่องมือแผนที่เดิม จุดที่แก้จะอยู่เฉพาะทิศนี้</p>
-            <button type="button" className={buttonStyle} aria-pressed={deletingVertices} disabled={validLine(active.value).length < 3}
-              onClick={() => setDeletingVertices(!deletingVertices)}>แตะจุดกลางเพื่อลบ</button>
           </>}
-          <button type="button" className={buttonStyle} onClick={() => setActive({ side: active.side, value: { ...active.value, ...getMapDraft(map, active.side) } })}>
-            คัดลอกหมุดและแนวเส้นทิศนี้จากเครื่องมือแผนที่
-          </button>
-          <label className="block text-sm text-slate-200">แนวเส้นร่าง (ละติจูด, ลองจิจูด แยกบรรทัด)
-            <textarea className={inputStyle} rows={4} maxLength={14000} value={active.value.path}
-              onChange={e => write("path", e.currentTarget.value)} />
-          </label>
+          <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
+            <legend className="px-1 text-sm font-bold text-slate-100">เครื่องมือปรับจุดดัดเส้น</legend>
+            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ เครื่องมือในพรีวิวแก้เฉพาะทิศนี้และไม่คำนวณตามถนน</p>
+            <div className="flex flex-wrap gap-2">
+              {bridge && <>
+                <ActionButton className="min-h-11" aria-pressed={!deletingVertices} active={!deletingVertices} disabled={lineSize < 2}
+                  onClick={() => setDeletingVertices(false)}>ลากจุดดัด</ActionButton>
+                <ActionButton className="min-h-11" variant="danger" aria-pressed={deletingVertices} active={deletingVertices} disabled={lineSize < 3}
+                  onClick={() => setDeletingVertices(!deletingVertices)}>ลบจุดดัด</ActionButton>
+              </>}
+              <ActionButton className="min-h-11" disabled={lineSize < 2 || lineSize >= 300} onClick={addMidpoint}>เพิ่มจุดกึ่งกลางอัตโนมัติ</ActionButton>
+            </div>
+            {deletingVertices && <p role="status" className="text-xs text-slate-300">แตะจุดดัดที่ต้องการลบบนแผนที่ โดยไม่ลบหมุดต้นทางหรือปลายทาง</p>}
+            <div className="flex flex-wrap gap-2">
+              <ActionButton className="min-h-11" disabled={!active.past.length} onClick={() => restoreOrHistory("undo")}>ย้อนกลับ</ActionButton>
+              <ActionButton className="min-h-11" disabled={!active.future.length} onClick={() => restoreOrHistory("redo")}>ทำซ้ำ</ActionButton>
+              <ActionButton className="min-h-11" disabled={sameGeometry(active.original, active.value)} onClick={() => restoreOrHistory("restore")}>คืนค่าแนวเดิม</ActionButton>
+            </div>
+          </fieldset>
+          <details className="space-y-2 rounded-lg border border-surface p-2">
+            <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-100">กรอกพิกัดแนวเส้นเพิ่มเติม</summary>
+            <button type="button" className={buttonStyle} onClick={() => editGeometry(value => ({ ...value, ...getMapDraft(map, active.side) }))}>
+              คัดลอกหมุดและแนวเส้นทิศนี้จากเครื่องมือแผนที่
+            </button>
+            <label className="block text-sm text-slate-200">แนวเส้นร่าง (ละติจูด, ลองจิจูด แยกบรรทัด)
+              <textarea className={inputStyle} rows={4} maxLength={14000} value={active.value.path}
+                onFocus={startFieldChange} onBlur={finishFieldChange}
+                onChange={e => write("path", e.currentTarget.value)} />
+            </label>
+          </details>
           <div className="grid gap-2 sm:grid-cols-2">
             <LocalEndpointInfo label={desc[1]} value={active.value.endpoints?.start ?? {}} update={patch => updateInfo("start", patch)} />
             <LocalEndpointInfo label={desc[2]} value={active.value.endpoints?.end ?? {}} update={patch => updateInfo("end", patch)} />
