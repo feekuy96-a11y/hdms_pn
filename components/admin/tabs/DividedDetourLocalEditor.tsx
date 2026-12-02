@@ -1,4 +1,7 @@
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import { calculateRoadSnappedRoute, extractDirectionalAdviceForEdit, generateAutoDetourAdvice, isAdviceOnDrawnRoute } from "@/lib/gis-utils";
+import { readRouteFile } from "@/lib/route-import";
+import { RouteImportControl } from "./RouteImportControl";
 import { ActionButton } from "@/components/admin/ui";
 import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
 import type { DividedDetourDirectionDraft, DividedDetourDirectionPersistence } from "./divided-detour-direction-draft";
@@ -15,7 +18,7 @@ type EndpointInfo = { photo?: File; url?: string; note?: string };
 export type LocalDividedDetourDraft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
 type Draft = LocalDividedDetourDraft;
 type Geometry = Pick<Draft, "start" | "end" | "path">;
-type Active = { side: Side; value: Draft; original: Geometry; past: Geometry[]; future: Geometry[] };
+type Active = { session: number; side: Side; value: Draft; original: Geometry; past: Geometry[]; future: Geometry[] };
 const geometryOf = ({ start, end, path }: Geometry): Geometry => ({ start, end, path });
 const sameGeometry = (a: Geometry, b: Geometry) => a.start === b.start && a.end === b.end && a.path === b.path;
 const addGeometryHistory = (active: Active, previous: Geometry, value: Draft): Active =>
@@ -207,6 +210,9 @@ export function DividedDetourLocalEditor({ map, persistence }: {
   const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>({});
   const [saveState, setSaveState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const requestInFlight = useRef(false);
+  const editorSession = useRef(0);
+  const toolPending = useRef(false);
+  const [tool, setTool] = useState<{ busy: boolean; message?: string }>({ busy: false });
   const [lastConfirmed, setLastConfirmed] = useState<Side | null>(null);
   const [chosenSide, setChosenSide] = useState<PhysicalSide | "">("");
   const directions = availableSides(map.detourDirectionMode);
@@ -228,6 +234,9 @@ export function DividedDetourLocalEditor({ map, persistence }: {
   };
   const close = () => {
     if (requestInFlight.current) return;
+    editorSession.current++;
+    toolPending.current = false;
+    setTool({ busy: false });
     setSaveState({ busy: false });
     if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
     pending.current = null;
@@ -239,7 +248,7 @@ export function DividedDetourLocalEditor({ map, persistence }: {
     setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
   }, []);
   const onVertex = useCallback((event: DraftVertex) => {
-    if (!requestInFlight.current) editGeometry(value => updateLocalDraftVertex(value, event));
+    if (!requestInFlight.current && !toolPending.current) editGeometry(value => updateLocalDraftVertex(value, event));
   }, [editGeometry]);
   const restoreOrHistory = (direction: "undo" | "redo" | "restore") => {
     setDeletingVertices(false);
@@ -287,7 +296,9 @@ export function DividedDetourLocalEditor({ map, persistence }: {
     const value = persistence ? importDividedDirectionDraft(persistence.drafts[directionKey(side)])
       : saved[side] ?? getMapDraft(map, side);
     fieldBefore.current = null;
-    setActive({ side, value, original: geometryOf(value), past: [], future: [] });
+    toolPending.current = false;
+    setTool({ busy: false });
+    setActive({ session: ++editorSession.current, side, value, original: geometryOf(value), past: [], future: [] });
   };
   const write = (key: "start" | "end" | "path" | "routeNote" | "guidance", input: string) =>
     setActive(current => {
@@ -323,8 +334,86 @@ export function DividedDetourLocalEditor({ map, persistence }: {
       [end]: { ...current.value.endpoints?.[end], ...patch } } },
   } : current);
   const completeDraft = persistence && active ? exportDividedDirectionDraft(active.value) : null;
+  async function runDirectionalTool(
+    run: (value: Draft, side: Side) => Promise<Partial<Draft>>,
+    success: string,
+  ) {
+    if (!active || !persistence || toolPending.current || requestInFlight.current) return;
+    const { session, side, value } = active;
+    toolPending.current = true;
+    if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
+    pending.current = null;
+    setTool({ busy: true });
+    try {
+      const patch = await run(value, side);
+      if (editorSession.current !== session) return;
+      setActive(current => current?.session === session
+        && sameGeometry(current.value, value)
+        && (patch.guidance === undefined || current.value.guidance === value.guidance)
+        ? addGeometryHistory(current, geometryOf(current.value), { ...current.value, ...patch }) : current);
+      setTool({ busy: false, message: success });
+    } catch (error) {
+      if (editorSession.current === session) setTool({
+        busy: false, message: error instanceof Error ? error.message : "ดำเนินการไม่สำเร็จ กรุณาลองใหม่",
+      });
+    } finally {
+      if (editorSession.current === session) toolPending.current = false;
+    }
+  }
+
+  const analyzeDirection = () => runDirectionalTool(async (value, side) => {
+    const draft = exportDividedDirectionDraft(value);
+    if (!draft) throw new Error("กรุณาตรวจหมุดและยืนยันแนวเส้นของทิศนี้ก่อนวิเคราะห์คำแนะนำ");
+    const reverse = side === "reverse";
+    const description = await generateAutoDetourAdvice(
+      reverse ? draft.end : draft.start, reverse ? draft.start : draft.end,
+      reverse ? [] : draft.line, undefined, [], reverse ? draft.line : undefined,
+      reverse ? "REVERSE_ONLY" : "FORWARD_ONLY",
+    );
+    const result = extractDirectionalAdviceForEdit(description);
+    const guidance = (reverse ? result.reverse : result.forward).trim();
+    if (!guidance || !result.hasBoth || guidance.length > 2000) {
+      throw new Error("คำแนะนำเกินขนาดหรือไม่สมบูรณ์ ไม่ได้แทนข้อความเดิม");
+    }
+    return { guidance };
+  }, "ตรวจและแก้คำแนะนำของทิศนี้ก่อนบันทึก");
+
+  const calculateDirection = () => runDirectionalTool(async value => {
+    const start = coordinates(value.start), end = coordinates(value.end);
+    if (!start || !end || samePoint(start, end)) throw new Error("ต้องกำหนดหมุดต้นทางและปลายทางคนละจุด");
+    const draft = exportDividedDirectionDraft(value);
+    const via = draft ? draft.line.slice(1, -1) : [];
+    if (via.length > 20) throw new Error("แนวร่างมีจุดมากเกินกว่าที่ส่งคำนวณตามถนนได้โดยไม่ทิ้งจุด");
+    const line = await calculateRoadSnappedRoute(start, end, via);
+    if (line.length < 2 || line.length > 300 || !isAdviceOnDrawnRoute([start, end], [line[0], line.at(-1)!])) {
+      throw new Error("แนวที่คำนวณไม่ตรงกับหมุดหรือมีจุดเกินกำหนด ไม่ได้แทนแนวเดิม");
+    }
+    const adjusted = [start, ...line.slice(1, -1), end];
+    if (!exportDividedDirectionDraft({ ...value, path: lineText(adjusted) })) throw new Error("แนวเส้นไม่สมบูรณ์");
+    return { path: lineText(adjusted) };
+  }, "คำนวณแนวร่างของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+
+  const importDirection: React.ChangeEventHandler<HTMLInputElement> = event => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    void runDirectionalTool(async value => {
+      const features = await readRouteFile(file);
+      const line = features.length === 1 ? features[0].coords : [];
+      if (line.length < 2 || line.length > 300) throw new Error("เลือกไฟล์ที่มีแนวเดียวและมีจุด 2–300 จุด");
+      const first = line[0], last = line.at(-1)!;
+      const start = coordinates(value.start), end = coordinates(value.end);
+      if ((value.start && (!start || !samePoint(start, first))) || (value.end && (!end || !samePoint(end, last)))) {
+        throw new Error("แนวไฟล์ไม่เริ่มและจบตามหมุดของทิศนี้ ไม่กลับทิศหรือย้ายหมุดอัตโนมัติ");
+      }
+      const patch = { start: anchor(first[1], first[0]), end: anchor(last[1], last[0]), path: lineText(line) };
+      if (!exportDividedDirectionDraft({ ...value, ...patch })) throw new Error("แนวเส้นไม่สมบูรณ์");
+      return patch;
+    }, "นำเข้าเฉพาะแนวร่างทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+  };
+
   const saveCurrent = async () => {
-    if (!active || requestInFlight.current) return;
+    if (!active || requestInFlight.current || toolPending.current) return;
     if (!persistence) {
       if (!draftIsValid(active.value)) return;
       setSaved(previous => ({ ...previous, [active.side]: active.value }));
@@ -387,7 +476,7 @@ export function DividedDetourLocalEditor({ map, persistence }: {
           if (e.key === "Escape") { e.preventDefault(); close(); }
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
           <h4 className="text-sm font-bold text-slate-100">{sideLabel(active.side)} · {desc[0]}</h4>
-          <fieldset disabled={saveState.busy} className="min-w-0 space-y-2">
+          <fieldset disabled={saveState.busy || tool.busy} className="min-w-0 space-y-2">
           <label className="block text-sm text-slate-200">{desc[1]} (ละติจูด, ลองจิจูด)
             <input className={inputStyle} value={active.value.start} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e => write("start", e.currentTarget.value)} />
           </label>
@@ -400,8 +489,10 @@ export function DividedDetourLocalEditor({ map, persistence }: {
           </>}
           <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
             <legend className="px-1 text-sm font-bold text-slate-100">เครื่องมือปรับจุดดัดเส้น</legend>
-            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ เครื่องมือในพรีวิวแก้เฉพาะทิศนี้และไม่คำนวณตามถนน</p>
+            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ เครื่องมือแก้เฉพาะทิศนี้ ตรวจแนวเส้นก่อนบันทึก</p>
             <div className="flex flex-wrap gap-2">
+              {persistence && <ActionButton className="min-h-11" disabled={lineSize < 2}
+                onClick={() => void calculateDirection()}>คำนวณตามถนน</ActionButton>}
               {bridge && <>
                 <ActionButton className="min-h-11" aria-pressed={!deletingVertices} active={!deletingVertices} disabled={lineSize < 2}
                   onClick={() => setDeletingVertices(false)}>ลากจุดดัด</ActionButton>
@@ -422,6 +513,7 @@ export function DividedDetourLocalEditor({ map, persistence }: {
               <ActionButton className="min-h-11" disabled={sameGeometry(active.original, active.value)} onClick={() => restoreOrHistory("restore")}>คืนค่าแนวเดิม</ActionButton>
             </div>
           </fieldset>
+          {persistence && <RouteImportControl onImportFile={importDirection} />}
           <details className="space-y-2 rounded-lg border border-surface p-2">
             <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-100">กรอกพิกัดแนวเส้นเพิ่มเติม</summary>
             <button type="button" className={buttonStyle} onClick={() => editGeometry(value => ({ ...value, ...getMapDraft(map, active.side) }))}>
@@ -441,6 +533,9 @@ export function DividedDetourLocalEditor({ map, persistence }: {
             <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
               onChange={e => write("routeNote", e.currentTarget.value)} />
           </label>
+          {persistence && <ActionButton className="min-h-11" disabled={!completeDraft} onClick={() => void analyzeDirection()}>
+            วิเคราะห์คำแนะนำ
+          </ActionButton>}
           <label className="block text-sm text-slate-200">คำแนะนำการเดินทางทิศนี้ (ร่าง)
             <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
               onChange={e => write("guidance", e.currentTarget.value)} />
@@ -458,6 +553,9 @@ export function DividedDetourLocalEditor({ map, persistence }: {
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>
           </fieldset>
+          {(tool.busy || tool.message) && <p role="status" className="text-xs text-slate-200">
+            {tool.busy ? "กำลังประมวลผลเฉพาะทิศนี้…" : tool.message}
+          </p>}
         </section>
       )}
     </section>
