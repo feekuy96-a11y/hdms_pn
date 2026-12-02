@@ -399,6 +399,7 @@ export function FloodDossierModal({
                       <button
                         key={s.id}
                         type="button"
+                        aria-pressed={isCurrent}
                         onClick={() => {
                           setSelectedFloodId(s.id);
                           loadFloodPhotosOnDemand(s);

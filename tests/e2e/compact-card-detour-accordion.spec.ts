@@ -1,9 +1,46 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { expectDetailPopupLayout } from "./hdms-detail-popup-layout";
 
 const base = process.env.BASE_PATH || "";
 
-test("compact flood card, detour jump link, ordered exclusive accordion, and real data integrity", async ({ page }) => {
+function measureContrast<T extends string>(locator: Locator, selectors: Record<T, string>) {
+  return locator.evaluate(async (card, entries) => {
+    await Promise.allSettled(card.getAnimations().map((animation) => animation.finished));
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("Cannot measure computed CSS colors");
+    const layers: string[] = [];
+    for (let el: Element | null = card; el; el = el.parentElement) {
+      layers.unshift(getComputedStyle(el).backgroundColor);
+    }
+    const luminance = (foreground?: string) => {
+      ctx.clearRect(0, 0, 1, 1);
+      for (const color of foreground ? [...layers, foreground] : layers) {
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data).map((value) => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const surface = luminance();
+    const contrastFor = (selector: string) => {
+      const element = card.querySelector(selector);
+      if (!element) throw new Error(`Missing contrast subject: ${selector}`);
+      const foreground = luminance(getComputedStyle(element).color);
+      return (Math.max(surface, foreground) + 0.05) / (Math.min(surface, foreground) + 0.05);
+    };
+    return { surface, ...Object.fromEntries(Object.entries(entries).map(([name, selector]) =>
+      [name, contrastFor(selector as string)],
+    )) as Record<T, number> };
+  }, selectors);
+}
+
+(["light", "dark"] as const).forEach((theme) => test(`compact flood card, detour jump link, ordered exclusive accordion, and real data integrity (${theme})`, async ({ page }, testInfo) => {
+  await page.addInitScript((mode) => localStorage.setItem("hdms.citizen.theme", mode), theme);
   const updatedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 
   await page.route("**/functions/v1/hdms-api", async (route) => {
@@ -77,6 +114,24 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
             district: "หนองจิก",
             trend: "STEADY",
           },
+          {
+            id: "F-NARATHIWAT-2",
+            route_no: "4061",
+            section_name: "ตอนปะนาเระช่วงต่อเนื่อง",
+            km_start: "32+200",
+            km_end: "33+000",
+            lat_start: 6.46,
+            lon_start: 101.83,
+            lat_end: 6.462,
+            lon_end: 101.833,
+            coordinates_json: [[101.83, 6.46], [101.833, 6.462]],
+            water_level_cm: 20,
+            traffic_status: "WARNING",
+            direction_meta: { schemaVersion: 2, eventId: "EV-4061", waterLevelKnown: true },
+            latest_photo_url: "",
+            is_active: true,
+            updated_at: updatedAt,
+          },
         ],
         detourRoutes: [
           {
@@ -104,7 +159,7 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
             lat_end: 6.46,
             lon_end: 101.83,
             coordinates_json: [[101.82, 6.45], [101.822, 6.458], [101.83, 6.46]],
-            description: "=== ทิศทางขาไป ===\n1. จุดเริ่มต้น: แยกตะลุโบ๊ะ\n2. ถึงจุดบรรจบแยกสายหมอ สัญจรต่อได้ตามปกติ\n\n=== ทิศทางขากลับ ===\n1. จุดเริ่มต้น: แยกสายหมอ\n2. ถึงจุดบรรจบแยกตะลุโบ๊ะ สัญจรต่อได้ตามปกติ",
+            description: "=== ทิศทางขาไป ===\n1. จุดเริ่มต้น: แยกตะลุโบ๊ะ\n2. เลี้ยวขวาเข้าสู่ถนนสายทดสอบ (120 ม.)\n3. ถึงจุดบรรจบแยกสายหมอ สัญจรต่อได้ตามปกติ\n\n=== ทิศทางขากลับ ===\n1. จุดเริ่มต้น: แยกสายหมอ\n2. ถึงจุดบรรจบแยกตะลุโบ๊ะ สัญจรต่อได้ตามปกติ",
             detour_meta: {
               order_index: 1,
               event_orders: { "F-NARATHIWAT-1": 1 },
@@ -180,6 +235,24 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
   await expect(firstTrigger).not.toContainText("เวลาประมาณ 5 นาที");
   const firstPanel = dialog.locator("#dossier-detour-panel-D-FIRST");
   await expect(firstPanel).toContainText("เวลาประมาณ 5 นาที");
+  await expect(page.locator(".citizen-ui")).toHaveAttribute("data-citizen-theme", theme);
+  await expect(firstPanel.locator('[data-guidance-maneuver="turn_right"]')).toContainText("ถนนสายทดสอบ");
+  const contrast = await measureContrast(firstCardWrapper, {
+    title: 'button[aria-expanded=true] .font-heading',
+    stepNumber: '[data-guidance-maneuver=turn_right] > .hdms-guide-copy',
+    copy: '[data-guidance-maneuver=turn_right] [data-guide-body]',
+    arrow: '[data-guidance-maneuver=turn_right] svg',
+  });
+  if (theme === "light") expect(contrast.surface).toBeGreaterThan(0.75);
+  else expect(contrast.surface).toBeLessThan(0.15);
+  expect(contrast.title).toBeGreaterThanOrEqual(4.5);
+  expect(contrast.stepNumber).toBeGreaterThanOrEqual(4.5);
+  expect(contrast.copy).toBeGreaterThanOrEqual(4.5);
+  expect(contrast.arrow).toBeGreaterThanOrEqual(3);
+  if (process.env.HDMS_DETOUR_THEME_EVIDENCE === "1") {
+    await firstCardWrapper.screenshot({ path: testInfo.outputPath(`expanded-recommendation-${theme}.png`) });
+  }
+
   await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toHaveCount(0);
   await firstCardWrapper.locator('[data-public-detour-direction="FORWARD"]').click();
   await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toBeVisible();
@@ -189,7 +262,40 @@ test("compact flood card, detour jump link, ordered exclusive accordion, and rea
   await secondTrigger.click();
   await expect(secondTrigger).toHaveAttribute("aria-expanded", "true");
   await expect(firstTrigger).toHaveAttribute("aria-expanded", "false");
-});
+
+  const segments = dialog.locator(".citizen-incident-siblings");
+  const firstSegment = segments.getByRole("button", { name: /26\+790.*32\+200/ });
+  const secondSegment = segments.getByRole("button", { name: /32\+200.*33\+000/ });
+  await expect(firstSegment).toHaveAttribute("aria-pressed", "true");
+  await expect(secondSegment).toHaveAttribute("aria-pressed", "false");
+  const segmentParts = { km: ".font-semibold", depth: ".font-mono", status: ":scope > .text-slate-300" };
+  const unchanged = await measureContrast(secondSegment, segmentParts);
+  if (testInfo.project.name.startsWith("mobile")) {
+    await secondSegment.tap();
+  } else {
+    await firstSegment.focus();
+    await page.keyboard.press("Tab");
+    await expect(secondSegment).toBeFocused();
+    await expect(secondSegment).toHaveCSS("outline-style", "solid");
+    await secondSegment.press("Enter");
+  }
+  await expect(firstSegment).toHaveAttribute("aria-pressed", "false");
+  await expect(secondSegment).toHaveAttribute("aria-pressed", "true");
+  await expect(secondSegment).toContainText("20 ซม.");
+  const selected = await measureContrast(secondSegment, segmentParts);
+  if (theme === "light") expect(selected.surface).toBeGreaterThan(0.7);
+  else expect(selected.surface).toBeLessThan(0.15);
+  expect(Math.abs(selected.surface - unchanged.surface)).toBeGreaterThan(0.009);
+  for (const label of ["km", "depth", "status"] as const) expect(selected[label]).toBeGreaterThanOrEqual(4.5);
+  if (!testInfo.project.name.startsWith("mobile")) {
+    await secondSegment.hover();
+    const hovered = await measureContrast(secondSegment, segmentParts);
+    for (const label of ["km", "depth", "status"] as const) expect(hovered[label]).toBeGreaterThanOrEqual(4.5);
+  }
+  if (process.env.HDMS_DETOUR_THEME_EVIDENCE === "1") {
+    await segments.screenshot({ path: testInfo.outputPath(`selected-flood-segment-${theme}.png`) });
+  }
+}));
 
 test("admin detour order controls swap order_index and persist updates", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Admin table reorder test targets desktop view");
