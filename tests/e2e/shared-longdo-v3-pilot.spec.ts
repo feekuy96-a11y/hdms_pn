@@ -82,3 +82,65 @@ for (const portal of ["public", "admin"] as const) {
     expect(requests).toBe(1);
   });
 }
+
+for (const portal of ["public", "admin"] as const) {
+  test(`${portal}: all basemaps share one dropdown, and switching preserves map overlays`, async ({ page, baseURL, isMobile }) => {
+    test.skip(!process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY && !process.env.NEXT_PUBLIC_LONGDO_MAP_KEY,
+      "The combined preview uses the same browser key gate as the existing Longdo Vector preview");
+    const origin = new URL(baseURL!).origin;
+    const selectedProfiles: string[] = [];
+    let trafficFail = true;
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.route("**/functions/v1/hdms-api", route => route.fulfill({json:payload}));
+    for (const provider of Object.values(byProvider)) await page.route(provider, route => route.fulfill({contentType:"image/svg+xml",body:mockTile}));
+    await page.route(/^https:\/\/hdms-pattani-longdo-renderer\.gentlesparrow16\.chatgpt\.site\//, route => {
+      const profile = new URL(route.request().url()).searchParams.get("profile") || "osm";
+      selectedProfiles.push(profile);
+      const command = profile === "traffic" && trafficFail ? "failed" : "painted";
+      return route.fulfill({contentType:"text/html",body:`<script>
+        const channel="hdms-longdo-osm-v3", exact=${JSON.stringify(origin)}, profile=${JSON.stringify(profile)};
+        const notify=(type,p=profile)=>parent.postMessage({channel,type,profile:p},exact);
+        addEventListener("message",e=>{
+          if(e.source!==parent||e.origin!==exact||e.data.channel!==channel||e.data.type!=="init"||e.data.profile!==profile)return;
+          if(profile!=="osm") notify("painted","osm");
+          setTimeout(()=>notify(${JSON.stringify(command)}),100);
+        });
+        notify("listen");
+      </script>`});
+    });
+    const app = base + (portal === "admin" ? "/admin/" : "/");
+    await page.goto(app + "?preview=basemaps");
+    if (isMobile && portal === "admin") await page.getByRole("button",{name:"แผนที่ GIS",exact:true}).click();
+    const map = page.locator("[data-hdms-map]");
+    const mark = map.locator(".doh-map-capsule-pin").first();
+    const marker = await mark.elementHandle();
+    const leaflet = map.locator(".leaflet-container");
+    const originalMap = await leaflet.elementHandle();
+    const routeState = map.locator("[data-public-layer-opacities]");
+    const originalFilters = await routeState.getAttribute("data-public-layer-opacities");
+    await map.getByRole("button",{name:"เลเยอร์",exact:true}).click();
+    const select = map.getByRole("combobox",{name:"เลือกแผนที่ฐาน"});
+    await expect(select.getByRole("option")).toHaveCount(7);
+    await expect(select).toHaveValue("longdo");
+    const frame = map.locator("iframe[data-hdms-longdo-vector]");
+    const steps = ["road", "sat", "terrain", "longdo-osm", "longdo-political", "longdo-traffic", "longdo-political", "longdo-osm", "terrain", "sat", "road", "longdo"];
+    for (const choice of steps) {
+      if (choice === "longdo-traffic" && trafficFail) {
+        await select.selectOption(choice);
+        await expect(map.getByRole("status").filter({hasText:/โหลด .*จราจร.* ไม่สำเร็จ/})).toBeVisible();
+        // Wrong-profile 'painted' must not displace the last verified raster.
+        await expect(map).toHaveAttribute("data-active-base-map", "terrain");
+        await expect(frame).toHaveCount(0);
+        trafficFail = false;
+      }
+      await select.selectOption(choice);
+      await expect(map).toHaveAttribute("data-active-base-map", choice);
+      await expect(frame).toHaveCount(choice.startsWith("longdo-") ? 1 : 0);
+      await expect(mark).toBeVisible();
+      expect(await mark.evaluate((current, previous) => current === previous, marker)).toBe(true);
+      expect(await leaflet.evaluate((current, previous) => current === previous, originalMap)).toBe(true);
+      await expect(routeState).toHaveAttribute("data-public-layer-opacities", originalFilters!);
+    }
+    expect(selectedProfiles).toEqual(["osm", "political", "traffic", "traffic", "political", "osm"]);
+  });
+}
