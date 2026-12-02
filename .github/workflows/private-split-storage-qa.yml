@@ -1,4 +1,4 @@
-name: Private split composed UI disposable Storage QA
+name: Private split release candidate disposable Storage QA
 on:
   pull_request:
     types: [opened, reopened, synchronize]
@@ -14,7 +14,7 @@ jobs:
       github.repository == 'feekuy96-a11y/hdms_pn' &&
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'dot/private-split-composed-storage-qa'
+      github.event.pull_request.head.ref == 'dot/private-split-candidate-storage-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -31,22 +31,16 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: 2.8.0
-      - name: Attach exact UI draft in the disposable checkout
+      - name: Use the exact release candidate plus verified disposable test files
         run: |
           set -Eeuo pipefail
-          git fetch origin refs/pull/213/head
-          test "$(git rev-parse FETCH_HEAD)" = '5f3e3adf4c291e8efe8aefab7f59aad2a9fc1990'
-          git cherry-pick --no-commit FETCH_HEAD
-          git fetch origin refs/pull/216/head
-          test "$(git rev-parse FETCH_HEAD)" = '47a6dc7b7adfac3e778fe51ed6d2c78b7c643de7'
-          git cherry-pick --no-commit FETCH_HEAD
-          git fetch origin refs/pull/218/head
-          test "$(git rev-parse FETCH_HEAD)" = '1c7fa0fb7657d1bab1826fcf41a8f631d2f81a8b'
-          git cherry-pick --no-commit FETCH_HEAD
-          git fetch origin refs/pull/219/head
-          test "$(git rev-parse FETCH_HEAD)" = 'b985d5bcdb74049fd5aa470657df040b39163b7b'
-          git cherry-pick --no-commit FETCH_HEAD
-          node --test tests/backend/split-detour-loopback*.test.mjs
+          qa_revision="$(git rev-parse HEAD)"
+          git fetch origin refs/pull/220/head
+          test "$(git rev-parse FETCH_HEAD)" = '817a00b2d32d875e6a5ec3cee77fb6c1bcaebbba'
+          git switch --detach FETCH_HEAD
+          git checkout "$qa_revision" -- scripts/private-split-storage.playwright.cjs scripts/qa-private-split-storage-acl.mjs scripts/qa-private-split-storage-transport.mjs scripts/run-private-split-storage-qa.sh tests/e2e/private-split-real-storage.spec.ts
+          test "$(git rev-parse HEAD)" = '817a00b2d32d875e6a5ec3cee77fb6c1bcaebbba'
+          node --test tests/backend/split-detour-loopback*.test.mjs tests/backend/split-detour-side-fields.test.mjs tests/backend/split-detour-aggregate-contract.test.mjs
       - name: Install locked app and Chromium
         run: |
           npm ci
