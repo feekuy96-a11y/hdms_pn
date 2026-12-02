@@ -87,8 +87,11 @@ export function useMapFreeGeometryEdit({
   const activeEditTarget: "FORWARD" | "REVERSE" = supportsTwoWayLineEdit ? freeEditTarget : "FORWARD";
   const [freeVertexTool, setFreeVertexTool] = useState<"move" | "delete">("move");
   const [, setFreeHistoryVersion] = useState(0);
-  const freePast = useRef<[number, number][][]>([]);
-  const freeFuture = useRef<[number, number][][]>([]);
+  type History = [number, number][][];
+  const forwardPast = useRef<History>([]), reversePast = useRef<History>([]);
+  const forwardFuture = useRef<History>([]), reverseFuture = useRef<History>([]);
+  const freePast = activeEditTarget === "REVERSE" ? reversePast : forwardPast;
+  const freeFuture = activeEditTarget === "REVERSE" ? reverseFuture : forwardFuture;
   const handledFreeVertexSeq = useRef(0);
   const onVertexEditChangeRef = useRef(onVertexEditChange);
   onVertexEditChangeRef.current = onVertexEditChange;
@@ -115,8 +118,10 @@ export function useMapFreeGeometryEdit({
   useEffect(() => {
     setFreeEditEnabled(false);
     setFreeEditTarget("FORWARD");
-    freePast.current = [];
-    freeFuture.current = [];
+    forwardPast.current = [];
+    forwardFuture.current = [];
+    reversePast.current = [];
+    reverseFuture.current = [];
     setFreeHistoryVersion((v) => v + 1);
   }, [routeMode, editingRouteId]);
 
@@ -127,7 +132,7 @@ export function useMapFreeGeometryEdit({
     if (
       next.length < 2 ||
       next === current ||
-      next.every((point, index) => point[0] === current[index]?.[0] && point[1] === current[index]?.[1])
+      (next.length === current.length && next.every((point, index) => point[0] === current[index]?.[0] && point[1] === current[index]?.[1]))
     ) {
       return;
     }
@@ -183,8 +188,10 @@ export function useMapFreeGeometryEdit({
     if (disableEdit) {
       setFreeEditEnabled(false);
     }
-    freePast.current = [];
-    freeFuture.current = [];
+    forwardPast.current = [];
+    forwardFuture.current = [];
+    reversePast.current = [];
+    reverseFuture.current = [];
     setFreeHistoryVersion((v) => v + 1);
   };
 
@@ -276,7 +283,7 @@ export function useMapFreeGeometryEdit({
     }
     setFreeEditTarget(nextTarget);
     setAdminPickMode(null);
-    resetFreeGeometryHistory(false);
+    setFreeVertexTool("move");
   };
 
   return {

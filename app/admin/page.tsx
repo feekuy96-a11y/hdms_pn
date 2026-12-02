@@ -127,6 +127,7 @@ export default function AdminPage() {
     }
   };
   const [adminPickMode, setAdminPickMode] = useState<string | null>(null);
+  const [routeDraftViewActive, setRouteDraftViewActive] = useState(false);
   const [localDetourOverlay, setLocalDetourOverlay] = useState<DraftMapOverlay | null>(null);
   const [savedEditReference, setSavedEditReference] = useState<SavedRouteEditReference | null>(null);
   const [draftCoordinates, setDraftCoordinates] = useState<[number, number][]>([]);
@@ -164,7 +165,9 @@ export default function AdminPage() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [editableOfficeId, setEditableOfficeId] = useState<string | null>(null);
   const mapViewportApiRef = useRef<GisMapViewportApi | null>(null);
+  const isolateRouteDraft = routeDraftViewActive || Boolean(localDetourOverlay);
   const isEditingBlocked = Boolean(
+    isolateRouteDraft ||
     adminPickMode ||
       vertexEditable ||
       draftCoordinates.length > 0 ||
@@ -611,6 +614,7 @@ export default function AdminPage() {
               draftConflictPoints={draftConflictPoints}
               setDraftConflictPoints={setDraftConflictPoints}
               onDraftModeChange={setDraftMode}
+              onRouteDraftViewChange={setRouteDraftViewActive}
               onSavedEditReferenceChange={setSavedEditReference}
               pickedCoordinate={pickedCoordinate}
               onDetourTurnMarkersChange={setDetourTurnMarkers}
@@ -681,12 +685,13 @@ export default function AdminPage() {
               mobileActivePane === "form" ? "hidden lg:flex" : "flex"
             } hdms-admin-map-pane h-[calc(100dvh-8.5rem)] min-h-[22.5rem] lg:h-auto lg:min-h-0 lg:flex-1 relative isolate flex-col bg-surface-canvas`}
           >
-            {savedEditReference && (
+            {isolateRouteDraft && (
               <div role="group" aria-label="เปรียบเทียบแนวเส้น" className="hdms-map-surface flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1.5 text-xs font-semibold">
-                <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-5 border-t-2 border-dashed border-[var(--hdms-slate-500)]" />แนวเดิม</span>
-                {(draftCoordinates.length >= 2 || draftReverseCoordinates.length >= 2) && (
-                  <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-5 border-t-2" style={{ borderColor: draftRouteStroke(draftMode, systemData.mapStyles || DEFAULT_MAP_STYLES) }} />แนวที่กำลังแก้</span>
+                {savedEditReference && (
+                  <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-5 border-t-2 border-dashed border-[var(--hdms-slate-500)]" />แนวเดิม</span>
                 )}
+                <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="w-5 border-t-2" style={{ borderColor: draftRouteStroke(draftMode, systemData.mapStyles || DEFAULT_MAP_STYLES, true) }} />แนวที่กำลังแก้</span>
+                <span className="font-normal">ซ่อนแนวเส้นอื่นชั่วคราว</span>
               </div>
             )}
             <div className="relative min-h-0 flex-1">
@@ -722,7 +727,8 @@ export default function AdminPage() {
                   setFocusCoordinates([detour.lon_start, detour.lat_start]);
                 }
               }}
-              savedEditReference={savedEditReference}
+              savedEditReference={isolateRouteDraft ? savedEditReference : null}
+              isolateRouteDraft={isolateRouteDraft}
               adminPickMode={adminPickMode}
               onCoordinatePicked={(lat, lon, mode) => {
                 setPickedCoordinate({ lat, lon, mode, ts: Date.now() });

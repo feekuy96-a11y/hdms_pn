@@ -80,6 +80,7 @@ interface LongdoGisMapProps {
   adminPickMode?: string | null;
   onCoordinatePicked?: (lat: number, lon: number, mode: string) => void;
   savedEditReference?: SavedRouteEditReference | null;
+  isolateRouteDraft?: boolean;
   draftCoordinates?: [number, number][];
   draftReverseCoordinates?: [number, number][];
   draftWaypoints?: [number, number][];
@@ -148,6 +149,7 @@ export function LongdoGisMap({
   adminPickMode = null,
   onCoordinatePicked,
   savedEditReference,
+  isolateRouteDraft = false,
   draftCoordinates = EMPTY_COORDS,
   draftReverseCoordinates = EMPTY_COORDS,
   draftWaypoints = EMPTY_COORDS,
@@ -244,15 +246,17 @@ export function LongdoGisMap({
   const [detourDisplayMode, setDetourDisplayMode] = useState<"GROUPED" | "DIRECTIONS">("GROUPED");
   const [floodDisplayMode, setFloodDisplayMode] = useState<"SEGMENTS" | "EVENTS">("EVENTS");
   const [showDetourLayer, setShowDetourLayer] = useState(true);
-  const effectiveShowFloodLayer = isFocusMode ? false : showFloodLayer;
-  const effectiveShowDetourLayer = isFocusMode ? false : showDetourLayer;
+  const adminDraftIsolation = !publicMode && isolateRouteDraft;
+  const showOverviewRoutes = !isFocusMode && !adminDraftIsolation;
+  const effectiveShowFloodLayer = showOverviewRoutes && showFloodLayer;
+  const effectiveShowDetourLayer = showOverviewRoutes && showDetourLayer;
   const [showMainHwy, setShowMainHwy] = useState(true);
   const [showSecHwy, setShowSecHwy] = useState(true);
   const [showHighwayShields, setShowHighwayShields] = useState(true);
   const [showOffices, setShowOffices] = useState(true);
-  const effectiveShowMainHwy = isFocusMode ? false : showMainHwy;
-  const effectiveShowSecHwy = isFocusMode ? false : showSecHwy;
-  const effectiveShowHighwayShields = isFocusMode ? false : showHighwayShields;
+  const effectiveShowMainHwy = showOverviewRoutes && showMainHwy;
+  const effectiveShowSecHwy = showOverviewRoutes && showSecHwy;
+  const effectiveShowHighwayShields = showOverviewRoutes && showHighwayShields;
   const effectiveShowOffices = isFocusMode ? false : showOffices;
   const [showRoadLabels, setShowRoadLabels] = useState(true);
   const [legendRouteList, setLegendRouteList] = useState<"MAIN_HIGHWAY" | "SECOND_HIGHWAY" | null>(null);
@@ -817,6 +821,7 @@ export function LongdoGisMap({
     const isLowZoom = currentZoom < 11;
     const motionLines: Record<"primary" | "secondary", Polyline[]> = { primary: [], secondary: [] };
     highwayMotionLinesRef.current = motionLines;
+    if (adminDraftIsolation) return;
     const collectMotion = (kind: "primary" | "secondary") => {
       const style = mapStyles[kind];
       return currentZoom >= HIGHWAY_MOTION_MIN_ZOOM && routeMotionEffect(style) !== "none"
@@ -932,7 +937,7 @@ export function LongdoGisMap({
       highwayMotionLinesRef.current = { primary: [], secondary: [] };
       group.clearLayers();
     };
-  }, [mapReady, systemData.highwayLayers, mapStyles, effectiveShowMainHwy, effectiveShowSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, publicMode]);
+  }, [mapReady, systemData.highwayLayers, mapStyles, adminDraftIsolation, effectiveShowMainHwy, effectiveShowSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, publicMode]);
 
   // 4b. Highway shield labels - viewport-limited, grid-based collision check, redrawn on pan/zoom.
   useEffect(() => {
@@ -1280,6 +1285,7 @@ export function LongdoGisMap({
       inspectDraftTurnRef,
       detourTurnMarkers: draftMode === "DETOUR" && !adminPickMode ? detourTurnMarkers : undefined,
       draftMode,
+      isolateRouteDraft: adminDraftIsolation,
       mapStyles,
       vertexEditable,
       draftLineRef,
@@ -1294,7 +1300,7 @@ export function LongdoGisMap({
       revDraftLineRef.current = null;
       group.clearLayers();
     };
-  }, [mapReady, incomingGisLines, draftCoordinates, draftReverseCoordinates, draftWaypoints, draftReverseWaypoints, draftConflictPoints, draftPickMarkers, detourTurnMarkers, detourTurnDirection, adminPickMode, draftMode, mapStyles, vertexEditable]);
+  }, [mapReady, incomingGisLines, draftCoordinates, draftReverseCoordinates, draftWaypoints, draftReverseWaypoints, draftConflictPoints, draftPickMarkers, detourTurnMarkers, detourTurnDirection, adminPickMode, draftMode, adminDraftIsolation, mapStyles, vertexEditable]);
 
   // 4f-arrows. Directional Arrow System (Items 2 & 4): Viewport-culled, zoom-gated directional arrows for highways, detours, and active draft previews.
   useEffect(() => {

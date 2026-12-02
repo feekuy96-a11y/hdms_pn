@@ -22,7 +22,9 @@ export function savedRouteEditLine(id: string, coordinates: [number, number][]) 
   return [{ id, coordinates: coordinates.map(([lon, lat]): [number, number] => [lon, lat]) }];
 }
 
-export function draftRouteStroke(mode: SavedRouteEditReference["type"], mapStyles: SystemDataPayload["mapStyles"]) {
+// Canvas requires a concrete CSS color, not var(). Share it with the admin legend.
+export function draftRouteStroke(mode: SavedRouteEditReference["type"], mapStyles: SystemDataPayload["mapStyles"], isolated = false) {
+  if (isolated) return "#ea580c";
   return (mode === "FLOOD" ? mapStyles?.flood?.color : mapStyles?.detour?.color) ||
     (mode === "FLOOD" ? LAYER_CONFIG.FLOOD_RED_LINE.color : LAYER_CONFIG.DETOUR_YELLOW_LINE.color);
 }
@@ -50,6 +52,7 @@ export interface RenderDraftAndConflictLayerParams {
   inspectDraftTurnRef: React.MutableRefObject<(() => void) | undefined>;
   detourTurnMarkers?: import("@/lib/detour-turn-preview").DetourTurnPoint[];
   draftMode: "FLOOD" | "DETOUR";
+  isolateRouteDraft?: boolean;
   mapStyles: NonNullable<SystemDataPayload["mapStyles"]>;
   vertexEditable: boolean;
   draftLineRef: React.MutableRefObject<any>;
@@ -78,6 +81,7 @@ export function renderDraftAndConflictLayer({
   detourTurnDirection, inspectDraftTurnRef,
   detourTurnMarkers,
   draftMode,
+  isolateRouteDraft,
   mapStyles,
   vertexEditable,
   draftLineRef,
@@ -92,7 +96,7 @@ export function renderDraftAndConflictLayer({
   revDraftLineRef.current = null;
 
   // Blue dashed preview of the GIS file being imported / geometry being edited
-  incomingGisLines.forEach((line) => {
+  (isolateRouteDraft ? [] : incomingGisLines).forEach((line) => {
     if (line.length < 2) return;
     L.polyline(line.map(toLeafletLatLng) as any, {
       color: "#0284c7",
@@ -104,8 +108,8 @@ export function renderDraftAndConflictLayer({
   });
 
   const draftStyle = draftMode === "FLOOD" ? mapStyles.flood : mapStyles.detour;
-  const draftColor = draftRouteStroke(draftMode, mapStyles);
-  const draftDash = dashArrayFor(draftStyle);
+  const draftColor = draftRouteStroke(draftMode, mapStyles, isolateRouteDraft);
+  const draftDash = isolateRouteDraft ? undefined : dashArrayFor(draftStyle);
 
   // Snapped draft route (Primary / Forward A->B)
   if (draftCoordinates.length >= 2) {
