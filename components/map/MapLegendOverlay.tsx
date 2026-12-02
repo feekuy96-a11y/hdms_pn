@@ -17,6 +17,7 @@ export const MAP_BASE_LABELS = {
   road: "ถนน OSM",
   sat: "ดาวเทียม",
   terrain: "ภูมิประเทศ OpenTopoMap (ทดลอง)",
+  "longdo-osm": "Longdo OSM Vector (ทดลอง)",
 } as const;
 export type MapBaseKey = keyof typeof MAP_BASE_LABELS;
 
@@ -60,6 +61,7 @@ interface MapLegendOverlayProps {
   legendRoutes: (type: "MAIN_HIGHWAY" | "SECOND_HIGHWAY") => { code: string; name: string }[];
   activeBaseMap: MapBaseKey;
   terrainPreview: boolean;
+  longdoVectorPreview?: boolean;
   pendingBaseMap?: MapBaseKey | null;
   baseMapStatus?: string | null;
   switchBaseMap: (key: MapBaseKey) => void;
@@ -112,6 +114,7 @@ export function MapLegendOverlay({
   legendRoutes,
   activeBaseMap,
   terrainPreview,
+  longdoVectorPreview,
   pendingBaseMap,
   baseMapStatus,
   switchBaseMap,
@@ -247,7 +250,7 @@ export function MapLegendOverlay({
         }}
         className="hdms-basemap-select hdms-map-control w-full min-w-0 rounded-lg"
       >
-        {(Object.keys(MAP_BASE_LABELS) as MapBaseKey[]).filter(key => key !== "terrain" || terrainPreview).map((key) => (
+        {(Object.keys(MAP_BASE_LABELS) as MapBaseKey[]).filter(key => (key !== "terrain" || terrainPreview) && (key !== "longdo-osm" || longdoVectorPreview)).map((key) => (
           <option key={key} value={key}>{MAP_BASE_LABELS[key]}</option>
         ))}
       </select>

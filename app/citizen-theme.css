@@ -96,6 +96,25 @@
 .citizen-ui .citizen-header [class~="bg-amber-400"] { background: var(--cit-selected); color: var(--cit-action); }
 .citizen-ui .citizen-header .citizen-live { background: var(--cit-selected); border-color: var(--surface-border); color: var(--cit-action); }
 .citizen-ui .citizen-dossier-frame > div:first-child { box-shadow: none; }
+/* The expanded flood recommendation must pair its themed guidance ink with a light surface. */
+.citizen-ui[data-citizen-theme=light] #dossier-detour-section [data-detour-card]:has(> button[aria-expanded=true]) {
+  background-color: var(--surface-card);
+}
+
+.citizen-ui[data-citizen-theme=light] .citizen-incident-siblings button[aria-pressed=true] {
+  background-color: var(--cit-selected);
+  border-color: var(--cit-action);
+  --tw-ring-color: var(--cit-action);
+}
+@media (hover: hover) {
+  .citizen-ui[data-citizen-theme=light] .citizen-incident-siblings button[aria-pressed=true]:hover {
+    background-color: color-mix(in srgb, var(--cit-selected) 89%, var(--cit-action));
+  }
+  .citizen-ui[data-citizen-theme=light] .citizen-incident-siblings button[aria-pressed=false]:hover {
+    background-color: var(--state-hover);
+  }
+}
+
 .citizen-ui :is(.citizen-flood-dossier,.citizen-detour-dossier) { background: #112b4059; backdrop-filter: none; }
 .citizen-ui .citizen-dossier-frame button[class*="bg-[#1320"] { color: var(--cit-action); }
 .citizen-ui .citizen-dossier-frame a[class*="bg-[#10b981]"] { background: var(--cit-action); color: var(--cit-on-action); }

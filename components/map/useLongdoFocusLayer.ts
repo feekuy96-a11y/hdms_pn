@@ -2,15 +2,16 @@
 
 import { useEffect, type RefObject } from "react";
 import type { LayerGroup, Map as LeafletMap, Renderer } from "leaflet";
-import type { DetourRoute, SystemDataPayload } from "@/db/default-data";
+import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
 import { isDetourDirectionAllowed } from "@/lib/detour-presentation";
+import { getLinkedEventsForDetour } from "@/lib/event-detour-links";
 import { collectFocusBoundsPoints, resolveDetourFocusGeometry, resolveFloodFocusData, type GisFocusDirection, type GisFocusState } from "@/lib/gis-focus-mode";
 import { resolveVisibleArrowColor } from "@/lib/map-style-utils";
 import { getTrafficPresentation } from "@/lib/traffic-presentation";
 import { placeArrowsOnLine } from "./longdo-arrow-layer";
 import { drawFloodStatusAccent } from "./longdo-flood-status-accent";
-import { buildDetourPhotoBadgeSpec, resolveDetourPhotoPointCoords } from "./longdo-layer-builders";
+import { buildDetourPhotoBadgeSpec, buildFloodMarkerCandidates, resolveDetourPhotoPointCoords } from "./longdo-layer-builders";
 import {
   bindPublicEndpointInspector,
   bindSharedMapPopup,
@@ -19,6 +20,7 @@ import {
   dashArrayFor,
   escapeHtml,
   getPublicMapDetourEndpointLabel,
+  isFloodLineVisibleOnCurrentMap,
   labelPublicDetourEndpointMarker,
   parseRouteCoordinates,
   raisePathLayers,
@@ -65,10 +67,76 @@ export function useLongdoFocusLayer({
     const allPolylines: [number, number][][] = [];
     const allPoints: ([number, number] | null)[] = [];
     const focusedFloodIds: string[] = [];
+    const linkedFloodGroups: string[][] = [];
     const focusedDetourIds = new Set<string>();
     const requestedEndpoint: { marker?: ReturnType<typeof L.marker> } = {};
     const shouldOpenDirectionEndpoint = publicMode && gisFocus.openDirectionEndpoint &&
       gisFocus.fitRequestId !== lastFittedRequestIdRef.current;
+
+    const floodStyle = mapStyles.flood;
+    const floodBorderColor = floodStyle?.borderActive ? floodStyle.borderColor || "#ffffff" : "#091326";
+    const floodBorderWidth = floodStyle?.borderActive ? Math.max(1, Number(floodStyle.borderWidth) || 1) : 2;
+
+    const drawFocusedFloodLine = (segment: FloodRoute, coords: [number, number][], interactive: boolean) => {
+      const weight = (floodStyle?.weight || LAYER_CONFIG.FLOOD_RED_LINE.weight) + 0.5;
+      const opacity = floodStyle?.opacity ?? 0.95;
+      const latLngs = coords.map(toLeafletLatLng);
+      L.polyline(latLngs, {
+        renderer, color: floodBorderColor, weight: weight + floodBorderWidth * 2, opacity, interactive,
+      }).addTo(group);
+      const line = L.polyline(latLngs, {
+        renderer, color: floodStyle?.color || LAYER_CONFIG.FLOOD_RED_LINE.color,
+        weight, opacity, dashArray: dashArrayFor(floodStyle), interactive,
+      }).addTo(group);
+      raisePathLayers(line);
+      drawFloodStatusAccent(L, group, latLngs, renderer, segment, weight, opacity);
+      allPolylines.push(coords);
+    };
+
+    const drawLinkedFloodsForDetour = (detour: DetourRoute) => {
+      const seen = new Set<string>();
+      const badgesByAnchor = new Map<string, {
+        position: [number, number];
+        badges: string[];
+      }>();
+      for (const event of getLinkedEventsForDetour(detour, systemData)) {
+        const segmentIds: string[] = [];
+        for (const flood of event.floodRoutes) {
+          if (seen.has(flood.id) || !isFloodLineVisibleOnCurrentMap(flood)) continue;
+          seen.add(flood.id);
+          const badge = buildFloodMarkerCandidates([flood])[0];
+          if (!badge) continue;
+          const position: [number, number] = [badge.lat, badge.lon];
+          if (badge.recordedStart) {
+            // Missing/invalid geometry: keep the recorded point, never invent a line.
+            allPoints.push([badge.lon, badge.lat]);
+          } else {
+            drawFocusedFloodLine(flood, parseRouteCoordinates(flood.coordinates_json), false);
+          }
+          segmentIds.push(flood.id);
+
+          const key = position.join(",");
+          const atSamePoint = badgesByAnchor.get(key) ?? { position, badges: [] };
+          atSamePoint.badges.push(
+            `<span class="${badge.capsuleClass} doh-capsule-zoom-near" data-focus-linked-flood-id="${escapeHtml(flood.id)}" data-focus-flood-anchor="${badge.recordedStart ? "recorded-point" : "line-midpoint"}">` +
+            `ทล.${escapeHtml(flood.route_no)}${escapeHtml(badge.sideBadge)} · ${escapeHtml(badge.statusLabel)}</span>`
+          );
+          badgesByAnchor.set(key, atSamePoint);
+        }
+        if (segmentIds.length) linkedFloodGroups.push(segmentIds);
+      }
+
+      for (const { position, badges } of badgesByAnchor.values()) {
+        L.marker(position, {
+          interactive: false, keyboard: false, zIndexOffset: 850,
+          icon: L.divIcon({
+            className: "hdms-focus-linked-flood pointer-events-none",
+            iconSize: [0, 0],
+            html: `<div style="transform:translate(-50%,-50%);width:max-content" class="grid justify-items-center gap-1">${badges.join("")}</div>`,
+          }),
+        }).addTo(group);
+      }
+    };
 
     const drawDetourFocusOverlay = (
       detour: DetourRoute,
@@ -176,54 +244,18 @@ export function useLongdoFocusLayer({
     if (gisFocus.targetType === "DETOUR") {
       const detour = (systemData.detourRoutes || []).find((d) => d.id === gisFocus.targetId);
       if (detour) {
+        // Keep the detour and its A/B marker actions above the read-only context.
+        drawLinkedFloodsForDetour(detour);
         drawDetourFocusOverlay(detour, gisFocus.direction, true);
-        // Show linked flood impact warning marker if an active flood affects this detour
-        const linkedFlood = (systemData.floodRoutes || []).find(
-          (f) => f.id === detour.flood_id_ref && f.is_active !== false && f.water_level_cm > 0
-        );
-        if (linkedFlood && Number.isFinite(linkedFlood.lon_start) && Number.isFinite(linkedFlood.lat_start)) {
-          const status = getTrafficPresentation(linkedFlood.traffic_status);
-          L.marker([linkedFlood.lat_start, linkedFlood.lon_start], {
-            interactive: false,
-            zIndexOffset: 850,
-            icon: L.divIcon({
-              className: "hdms-focus-warning",
-              html: `<div style="transform:translate(-50%,-50%)" class="rounded-lg border border-rose-400 bg-rose-950/95 px-2 py-0.5 text-[10px] font-bold text-rose-200 shadow-lg whitespace-nowrap">⚠️ ทล.${escapeHtml(linkedFlood.route_no)} ${escapeHtml(status.label)}</div>`,
-              iconSize: [0, 0],
-            }),
-          }).addTo(group);
-          focusedFloodIds.push(linkedFlood.id);
-        }
       }
     } else if (gisFocus.targetType === "FLOOD") {
       const floodData = resolveFloodFocusData(gisFocus.targetId, systemData);
       if (floodData.primaryFlood && !floodData.isResolved) {
         // Draw all active segments (including LT/RT siblings) exempt from zoom-dependent hiding
-        const style = mapStyles.flood;
-        const borderColor = style?.borderActive ? style.borderColor || "#ffffff" : "#091326";
-        const borderWidth = style?.borderActive ? Math.max(1, Number(style.borderWidth) || 1) : 2;
-        const weight = (style?.weight || LAYER_CONFIG.FLOOD_RED_LINE.weight) + 0.5;
-        const color = style?.color || LAYER_CONFIG.FLOOD_RED_LINE.color;
         floodData.activeSegments.forEach((seg) => {
           const segCoords = (floodData.coordsList.find((_, idx) => floodData.activeSegments[idx]?.id === seg.id)) || [];
           if (segCoords.length >= 2) {
-            const latLngs = segCoords.map(toLeafletLatLng);
-            L.polyline(latLngs, {
-              renderer,
-              color: borderColor,
-              weight: weight + borderWidth * 2,
-              opacity: style?.opacity ?? 0.95,
-            }).addTo(group);
-            const line = L.polyline(latLngs, {
-              renderer,
-              color,
-              weight,
-              opacity: style?.opacity ?? 0.95,
-              dashArray: dashArrayFor(style),
-            }).addTo(group);
-            raisePathLayers(line);
-            drawFloodStatusAccent(L, group, latLngs, renderer, seg, weight, style?.opacity ?? 0.95);
-            allPolylines.push(segCoords);
+            drawFocusedFloodLine(seg, segCoords, true);
             focusedFloodIds.push(seg.id);
           } else if (Number.isFinite(seg.lon_start) && Number.isFinite(seg.lat_start)) {
             allPoints.push([seg.lon_start, seg.lat_start]);
@@ -231,10 +263,10 @@ export function useLongdoFocusLayer({
             L.circleMarker([seg.lat_start, seg.lon_start], {
               renderer,
               radius: 10,
-              color: borderColor,
-              weight: borderWidth,
+              color: floodBorderColor,
+              weight: floodBorderWidth,
               fillColor: getTrafficPresentation(seg.traffic_status, seg.water_level_cm, seg.direction_meta?.trafficStatusDetail).hex,
-              fillOpacity: style?.opacity ?? 0.95,
+              fillOpacity: floodStyle?.opacity ?? 0.95,
             }).addTo(group);
           }
         });
@@ -255,7 +287,7 @@ export function useLongdoFocusLayer({
     }
 
     if (publicMode) onPublicMapSummaryChange?.({
-      floodPointIds: focusedFloodIds.length ? [focusedFloodIds] : [],
+      floodPointIds: gisFocus.targetType === "DETOUR" ? linkedFloodGroups : focusedFloodIds.length ? [focusedFloodIds] : [],
       detourCount: focusedDetourIds.size,
     });
 
