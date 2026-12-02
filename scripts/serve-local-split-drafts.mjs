@@ -1,22 +1,22 @@
 import { createServer } from "node:http";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
-import { createLocalSplitDraftProxy, DRAFT_API_PATH } from "./local-split-detour-drafts-proxy.mjs";
+import { createLocalSplitDraftProxy, localSplitDraftApiPath } from "./local-split-detour-drafts-proxy.mjs";
 
 if (process.env.HDMS_ENABLE_LOCAL_SPLIT_DRAFTS!=="1") throw new Error("Local split drafts not enabled");
 const port=Number(process.env.PORT||3000);
 const host=`127.0.0.1:${port}`;
 const base=process.env.BASE_PATH||"";
-if (base && !/^\/[A-Za-z0-9_-]+$/.test(base)) throw new Error("Invalid static base path");
+const apiPath=localSplitDraftApiPath(base);
 const root=await realpath(resolve("out"));
 const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json",
   ".svg":"image/svg+xml",".png":"image/png",".webp":"image/webp",".woff2":"font/woff2",".ico":"image/x-icon",
   ".jpg":"image/jpeg",".txt":"text/plain"};
-const proxy=createLocalSplitDraftProxy({port,projectUrl:process.env.HDMS_LOCAL_SUPABASE_URL,
+const proxy=createLocalSplitDraftProxy({port,basePath:base,projectUrl:process.env.HDMS_LOCAL_SUPABASE_URL,
   publishableKey:process.env.HDMS_LOCAL_SUPABASE_PUBLISHABLE_KEY,machineCode:process.env.HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE});
 const server=createServer(async (req,res)=>{
   if (req.headers.host!==host || req.socket.remoteAddress!=="127.0.0.1") {res.writeHead(403);res.end();return;}
-  if (req.url===DRAFT_API_PATH) {await proxy(req,res);return;}
+  if (req.url===apiPath) {await proxy(req,res);return;}
   if (!["GET","HEAD"].includes(req.method||"")) {res.writeHead(405);res.end();return;}
   try {
     const url = new URL(req.url,`http://${host}`);
