@@ -2,6 +2,8 @@
 
 ## Scope and evidence
 
+- For meaningful changes, turn the user's words into an outcome, affected surfaces, invariant data, edge cases, and acceptance checks before Plan; see [Task intake](docs/ai-playbooks/intake.md). Do not use this to expand permissions.
+
 - When starting or resuming HDMS work, read `docs/AI_HANDOFF.md` for the latest verified release and recent changes; verify against `origin/main` and the deployment workflow before relying on it.
 
 - For previously solved work, open [AI playbooks](docs/ai-playbooks/README.md) and read only the relevant entry. Reuse the proven approach, verify current evidence, and add a short regression lesson once confirmed.
