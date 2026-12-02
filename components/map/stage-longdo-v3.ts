@@ -17,6 +17,7 @@ export function readLongdoVectorPreview() {
 /** The SDK runs in one disposable frame, behind Leaflet's unchanged event panes. */
 export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: () => void) {
   const container = map.getContainer();
+  const oldIsolation = container.style.isolation;
   const raster = map.getPane("tilePane");
   const oldVisibility = raster?.style.visibility ?? "";
   const iframe = document.createElement("iframe");
@@ -27,7 +28,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   iframe.referrerPolicy = "origin";
   iframe.setAttribute("aria-hidden", "true");
   iframe.dataset.hdmsLongdoVector = "pending";
-  iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;visibility:hidden;";
+  iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;visibility:hidden;";
   iframe.src = RENDERER_ORIGIN + "/";
   let closed = false;
   let ready = false;
@@ -70,6 +71,9 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
 
   window.addEventListener("message", receive);
   map.on("move zoom moveend zoomend resize", schedule);
+  // Keep the provider background (including its traffic graphics) under
+  // Leaflet, but above this container's own fallback background.
+  container.style.isolation = "isolate";
   container.prepend(iframe);
 
   return () => {
@@ -84,5 +88,6 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
       map.attributionControl?.removeAttribution(CREDIT);
     }
     iframe.remove();
+    container.style.isolation = oldIsolation;
   };
 }

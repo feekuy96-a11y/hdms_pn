@@ -27,7 +27,6 @@ import {
   routeNameOf,
   geoJsonFeatures,
   dashArrayFor,
-  raisePathLayers,
   bindSharedMapPopup,
   openSharedHighwayPopup,
   buildHighwayShieldPopupHtml,
@@ -46,6 +45,7 @@ import { installRouteMotion } from "./longdo-route-motion";
 import { HIGHWAY_MOTION_MIN_ZOOM, routeMotionEffect, routeMotionSpeedPercent } from "@/lib/route-motion";
 import { renderVertexEditHandles } from "./longdo-vertex-handles";
 import { renderDraftAndConflictLayer, type SavedRouteEditReference } from "./longdo-draft-layer";
+import { installSharedPathOrder } from "./shared-path-order";
 import { useLongdoFocusLayer } from "./useLongdoFocusLayer";
 import { useAdministrativeBoundaries } from "./useAdministrativeBoundaries";
 import { useLongdoPopupBridge, useLongdoRouteLayers } from "./useLongdoRouteLayers";
@@ -387,6 +387,7 @@ export function LongdoGisMap({
   // 1. Initialize Leaflet Map Instance
   useEffect(() => {
     let isMounted = true;
+    let stopPathOrder: (() => void) | undefined;
     const initialResizeTimers: ReturnType<typeof setTimeout>[] = [];
 
     async function initMap() {
@@ -452,6 +453,9 @@ export function LongdoGisMap({
         officeGroupRef.current = L.layerGroup().addTo(map);
         shieldGroupRef.current = L.layerGroup().addTo(map);
         focusGroupRef.current = L.layerGroup().addTo(map);
+        stopPathOrder = installSharedPathOrder(map, L.Path, [
+          detourGroupRef.current, floodGroupRef.current, focusGroupRef.current, draftGroupRef.current,
+        ]);
 
         setCurrentZoom(map.getZoom());
         map.on("zoomend", () => {
@@ -532,6 +536,7 @@ export function LongdoGisMap({
     return () => {
       isMounted = false;
       initialResizeTimers.forEach(clearTimeout);
+      stopPathOrder?.();
       cancelBaseMapLoadRef.current?.();
       stopLongdoVectorRef.current?.();
       stopLongdoVectorRef.current = null;
@@ -1053,7 +1058,6 @@ export function LongdoGisMap({
     rendererRef,
     detourGroupRef,
     floodGroupRef,
-    draftGroupRef,
     detourLinesRef,
     floodLinesRef,
     selectedFloodIdRef,

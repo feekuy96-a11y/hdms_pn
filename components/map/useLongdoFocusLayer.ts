@@ -23,7 +23,6 @@ import {
   isFloodLineVisibleOnCurrentMap,
   labelPublicDetourEndpointMarker,
   parseRouteCoordinates,
-  raisePathLayers,
   toLeafletLatLng,
 } from "./longdo-map-popups";
 import { resolveMapDetourDash } from "./useLongdoRouteLayers";
@@ -123,7 +122,6 @@ export function useLongdoFocusLayer({
         renderer, color: floodStyle?.color || LAYER_CONFIG.FLOOD_RED_LINE.color,
         weight, opacity, dashArray: dashArrayFor(floodStyle), interactive,
       }).addTo(group);
-      raisePathLayers(line);
       drawFloodStatusAccent(L, group, latLngs, renderer, segment, weight, opacity);
       allPolylines.push(coords);
     };
@@ -217,7 +215,6 @@ export function useLongdoFocusLayer({
           opacity: style?.opacity ?? 0.95,
           dashArray: isPrimary ? resolveMapDetourDash(style) : "10, 6",
         }).addTo(group);
-        raisePathLayers(line);
         allPolylines.push(geom.coords);
         focusedDetourIds.add(detour.id);
 
