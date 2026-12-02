@@ -1,5 +1,6 @@
 "use client";
 
+import { readDetourManualNavigationLink } from "@/lib/detour-navigation";
 import { decodeFloodImpactParts } from "@/lib/flood-event-schema";
 import { savedRouteEditLine, type SavedRouteEditReference } from "@/components/map/longdo-draft-layer";
 import React, { useEffect, useRef } from "react";
@@ -339,8 +340,8 @@ export function useMapRouteHydration(params: UseMapRouteHydrationParams) {
       setDetourName(detour.route_name);
       setDetourDesc(detour.description || "");
       setDetourDirectionMode((detour.direction_mode as DetourDirectionModeType) || ("" as DetourDirectionModeType));
-      setDetourGoogleMapsUrlFwd(detour.detour_meta?.google_maps_url_forward || detour.detour_meta?.google_maps_url || "");
-      setDetourGoogleMapsUrlRev(detour.detour_meta?.google_maps_url_reverse || "");
+      setDetourGoogleMapsUrlFwd(readDetourManualNavigationLink(detour.detour_meta, "FORWARD"));
+      setDetourGoogleMapsUrlRev(readDetourManualNavigationLink(detour.detour_meta, "REVERSE"));
       setDetourRoadCondition(detour.detour_meta?.road_condition || "");
       setDetourDistanceMeters({
         forward: Number(detour.detour_meta?.forward_distance_m) || 0,

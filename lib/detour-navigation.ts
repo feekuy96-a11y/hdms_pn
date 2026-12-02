@@ -90,6 +90,69 @@ function matchApprovedNavigationAnchors(
   }
 }
 
+export function readDetourManualNavigationLink(
+  meta: DetourRoute["detour_meta"],
+  direction: "FORWARD" | "REVERSE",
+): string {
+  const raw = direction === "REVERSE"
+    ? meta?.google_maps_url_reverse
+    : meta?.google_maps_url_forward ?? meta?.google_maps_url;
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+export function writeDetourManualNavigationLinks(
+  meta: NonNullable<DetourRoute["detour_meta"]>,
+  forward: string,
+  reverse: string,
+): void {
+  if (forward.trim()) {
+    meta.google_maps_url_forward = forward.trim();
+    meta.google_maps_url = forward.trim();
+  } else {
+    delete meta.google_maps_url_forward;
+    delete meta.google_maps_url;
+  }
+  if (reverse.trim()) meta.google_maps_url_reverse = reverse.trim();
+  else delete meta.google_maps_url_reverse;
+}
+
+function requiresDedicatedReverse(meta: DetourRoute["detour_meta"]): boolean {
+  return meta?.carriageway_type === "ASYMMETRIC_DETOUR" ||
+    meta?.carriageway_type === "DUAL_CARRIAGEWAY" || meta?.is_asymmetric === true;
+}
+
+export function validateChangedDetourManualNavigationLinks(
+  route: Pick<DetourRoute, "lat_start" | "lon_start" | "lat_end" | "lon_end" | "reverse_coordinates_json" | "direction_mode" | "detour_meta">,
+  previous: DetourRoute["detour_meta"],
+  forward: string,
+  reverse: string,
+): string | null {
+  const A: [number, number] = [route.lat_start, route.lon_start];
+  const B: [number, number] = [route.lat_end, route.lon_end];
+  const alternate = parseCoords(route.reverse_coordinates_json);
+  const reverseStart: [number, number] = alternate.length >= 2 ? [alternate[0][1], alternate[0][0]] : B;
+  const reverseEnd: [number, number] = alternate.length >= 2
+    ? [alternate[alternate.length - 1][1], alternate[alternate.length - 1][0]] : A;
+  for (const direction of ["FORWARD", "REVERSE"] as const) {
+    const isReverse = direction === "REVERSE";
+    const value = (isReverse ? reverse : forward).trim();
+    if (!value || value === readDetourManualNavigationLink(previous, direction)) continue;
+    const label = isReverse ? "ขากลับ (B → A)" : "ขาไป (A → B)";
+    if (route.direction_mode === (isReverse ? "FORWARD_ONLY" : "REVERSE_ONLY")) {
+      return `เส้นทางนี้ไม่ได้เปิดใช้งาน${label} กรุณาเว้นช่องลิงก์ทิศนี้ไว้`;
+    }
+    if (isReverse && requiresDedicatedReverse(route.detour_meta) && alternate.length < 2) {
+      return "กรุณาตรวจแนวเส้นขากลับ (B → A) สำหรับทางเลี่ยงสองแนวก่อนกำหนดลิงก์";
+    }
+    const start = isReverse ? reverseStart : A;
+    const end = isReverse ? reverseEnd : B;
+    if (sameAnchor(start, end) || !matchApprovedNavigationAnchors(value, start, end)) {
+      return `ลิงก์ Google Maps ${label} ต้องเป็นลิงก์เส้นทางแบบเต็ม (api=1) ที่มีพิกัดต้นทางและปลายทางตรงตามทิศนี้ หรือเว้นว่างเพื่อใช้ลิงก์อัตโนมัติ`;
+    }
+  }
+  return null;
+}
+
 /**
  * สถาปัตยกรรม Google Maps Detour Navigation 5 ขั้นตอน (Single Source of Truth)
  */
@@ -142,9 +205,7 @@ export function resolveDetourGoogleMapsNavigation(
 
   const forwardCoords = parseCoords(detour.coordinates_json);
   const reverseCoords = parseCoords(detour.reverse_coordinates_json);
-  const hasSeparateCarriageways = meta.carriageway_type === "ASYMMETRIC_DETOUR" ||
-    meta.carriageway_type === "DUAL_CARRIAGEWAY" || meta.is_asymmetric === true;
-  if (direction === "REVERSE" && hasSeparateCarriageways && reverseCoords.length < 2) {
+  if (direction === "REVERSE" && requiresDedicatedReverse(meta) && reverseCoords.length < 2) {
     return {
       url: null,
       isValid: false,
@@ -231,9 +292,7 @@ export function resolveDetourGoogleMapsNavigation(
   // Stored links must match the direction-specific recorded pins before use.
   // In particular, a trusted Google domain does not validate a short link's trip.
   const approved = matchApprovedNavigationAnchors(
-    direction === "REVERSE"
-      ? meta.google_maps_url_reverse
-      : meta.google_maps_url_forward || meta.google_maps_url,
+    readDetourManualNavigationLink(meta, direction),
     origin, destination,
   );
   if (approved) {

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { resolveDetourGoogleMapsNavigation, getUnifiedTrafficStatus, sampleWaypointsForGoogleMaps } from "../../lib/detour-navigation";
+import { resolveDetourGoogleMapsNavigation, getUnifiedTrafficStatus, sampleWaypointsForGoogleMaps, validateChangedDetourManualNavigationLinks, writeDetourManualNavigationLinks } from "../../lib/detour-navigation";
 import { getTrafficPresentation, resolveReportFreshness } from "../../lib/traffic-presentation";
 import { DETAILED_TRAFFIC_STATUS_CONFIG } from "../../lib/flood-event-schema";
 import { DetourRoute, FloodRoute } from "../../db/default-data";
@@ -46,6 +46,46 @@ test.describe("Phase 5.7: Google Maps Detour Navigation Architecture (5 Steps)",
     expect(result.isValid).toBe(true);
     expect(result.source).toBe("APPROVED_URL");
     expect(result.url).toBe("https://www.google.com/maps/dir/?api=1&origin=6.84%2C101.23&destination=6.87%2C101.28&travelmode=driving");
+  });
+
+  test("manual links stay independent per direction, clearing removes aliases and restores automatic only for that trip", () => {
+    const forward = "https://www.google.com/maps/dir/?api=1&origin=6.84%2C101.23&destination=6.87%2C101.28&waypoints=6.85%2C101.25";
+    const reverse = "https://www.google.com/maps/dir/?api=1&origin=6.87,101.28&destination=6.84,101.23&waypoints=6.855,101.251";
+    const route: DetourRoute = {
+      id: "detour-manual-contract", direction_mode: "TWO_WAY", flood_id_ref: null,
+      route_name: "ทางเลี่ยงทดสอบลิงก์", lat_start: 6.84, lon_start: 101.23,
+      lat_end: 6.87, lon_end: 101.28,
+      coordinates_json: [[101.23, 6.84], [101.252, 6.857], [101.28, 6.87]],
+      is_active: true, updated_at: "2026-12-02T00:00:00Z", description: "",
+      detour_meta: { road_condition: "normal" },
+    };
+    const meta = route.detour_meta!;
+    expect(validateChangedDetourManualNavigationLinks(route, undefined, forward, reverse)).toBeNull();
+    writeDetourManualNavigationLinks(meta, forward, reverse);
+    expect(resolveDetourGoogleMapsNavigation(route, "FORWARD").url).toBe(forward);
+    expect(resolveDetourGoogleMapsNavigation(route, "REVERSE").url).toBe(reverse);
+    expect(resolveDetourGoogleMapsNavigation({ ...route, direction_mode: "FORWARD_ONLY" }, "REVERSE").url).toBeNull();
+    writeDetourManualNavigationLinks(meta, "  ", reverse);
+    expect(meta).not.toHaveProperty("google_maps_url");
+    expect(resolveDetourGoogleMapsNavigation(route, "FORWARD").source).toBe("GENERATED_WAYPOINTS");
+    expect(resolveDetourGoogleMapsNavigation(route, "REVERSE").url).toBe(reverse);
+    writeDetourManualNavigationLinks(meta, forward, " ");
+    expect(resolveDetourGoogleMapsNavigation(route, "FORWARD").url).toBe(forward);
+    expect(resolveDetourGoogleMapsNavigation(route, "REVERSE").source).toBe("GENERATED_WAYPOINTS");
+    writeDetourManualNavigationLinks(meta, "", "");
+    expect(meta).toEqual({ road_condition: "normal" });
+    for (const direction of ["FORWARD", "REVERSE"] as const) {
+      expect(resolveDetourGoogleMapsNavigation(route, direction).source).toBe("GENERATED_WAYPOINTS");
+    }
+    expect(resolveDetourGoogleMapsNavigation({
+      ...route, detour_meta: { google_maps_url_forward: " ", google_maps_url: forward },
+    }, "FORWARD").source).toBe("GENERATED_WAYPOINTS");
+    expect(validateChangedDetourManualNavigationLinks(route, undefined, "https://maps.app.goo.gl/opaque", reverse)).toContain("ขาไป (A → B)");
+    expect(validateChangedDetourManualNavigationLinks(
+      route, { google_maps_url: "https://maps.app.goo.gl/opaque" }, "https://maps.app.goo.gl/opaque", reverse,
+    )).toBeNull();
+    expect(validateChangedDetourManualNavigationLinks(route, undefined, forward, forward)).toContain("ขากลับ (B → A)");
+    expect(validateChangedDetourManualNavigationLinks({ ...route, direction_mode: "FORWARD_ONLY" }, undefined, forward, reverse)).toContain("ไม่ได้เปิดใช้งาน");
   });
 
   test("rejects opaque or reversed stored links, maintains divided return coordinates, and blocks identical pins", () => {

@@ -342,13 +342,14 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
         </div>
 
         <div className="p-3 bg-slate-900/80 rounded-xl border border-slate-800 space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-heading font-bold text-emerald-400 flex items-center gap-1.5">
               <Navigation className="w-3.5 h-3.5" />
               <span>Google Maps URL ที่เจ้าหน้าที่อนุมัติแล้ว (Optional)</span>
             </span>
-            <span className="text-[10px] text-slate-400">หากระบุ จะใช้นำทางแทนการคำนวณอัตโนมัติ</span>
+            <span className="text-[10px] text-slate-400">เว้นว่างเพื่อใช้ลิงก์อัตโนมัติแยกตามทิศ</span>
           </div>
+          <p id="detour-gmaps-help" className="text-xs text-slate-300">ใช้ลิงก์ Google Maps แบบเต็มที่มี api=1 และพิกัดต้นทาง–ปลายทางตรงกับทิศที่เลือก ไม่รองรับลิงก์ย่อ</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label htmlFor="detour-gmaps-url-fwd" className="text-[11px] text-slate-300 block mb-1">ลิงก์ขาไป (A → B):</label>
@@ -357,7 +358,8 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
                 type="url"
                 value={detourGoogleMapsUrlFwd}
                 onChange={(e) => setDetourGoogleMapsUrlFwd(e.target.value)}
-                placeholder="https://maps.app.goo.gl/... หรือ Google Maps URL"
+                aria-describedby="detour-gmaps-help"
+                placeholder="https://www.google.com/maps/dir/?api=1&origin=…&destination=…"
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 font-mono"
               />
             </div>
@@ -368,7 +370,8 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
                 type="url"
                 value={detourGoogleMapsUrlRev}
                 onChange={(e) => setDetourGoogleMapsUrlRev(e.target.value)}
-                placeholder="https://maps.app.goo.gl/... หรือ Google Maps URL"
+                aria-describedby="detour-gmaps-help"
+                placeholder="https://www.google.com/maps/dir/?api=1&origin=…&destination=…"
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 font-mono"
               />
             </div>

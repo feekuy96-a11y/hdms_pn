@@ -86,3 +86,60 @@ test("save a replacement, recover a relocated photo after reload, and retry a mi
   await expect.poll(() => page.getByRole("img", { name: "ภาพทางเข้าจุดสิ้นสุด B" }).evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   expect(writes).toEqual(["uploadExternalMediaAction", "upsertRouteAction"]);
 });
+
+test("optional manual navigation edits reject a new short link and save clearing one direction independently", async ({ page, baseURL, isMobile }) => {
+  const origin = new URL(baseURL!).origin;
+  const legacy = "https://maps.app.goo.gl/fixture-legacy";
+  const forward = `https://www.google.com/maps/dir/?api=1&origin=${panare[1]},${panare[0]}&destination=${mayo[1]},${mayo[0]}`;
+  const reverse = `https://www.google.com/maps/dir/?api=1&origin=${mayo[1]},${mayo[0]}&destination=${panare[1]},${panare[0]}`;
+  const seeded = makeRoute("", "");
+  let routeRow = { ...seeded, direction_mode: "TWO_WAY",
+    detour_meta: { ...seeded.detour_meta, google_maps_url: legacy, google_maps_url_reverse: reverse } };
+  const writes: { google_maps_url?: string; google_maps_url_forward?: string; google_maps_url_reverse?: string }[] = [];
+  const snapshot = () => ({ updatedAt: stamp, floodRoutes: [], detourRoutes: [routeRow], timelineUpdates: [], mitigationProjects: [],
+    highwayLayers: [], offices: [], mapStyles: null, systemSettings: { name: "ทดสอบ", org: "ทดสอบ" } });
+  await page.route("**/*", async (r) => {
+    const req = r.request(), url = new URL(req.url());
+    if (!url.pathname.endsWith("/functions/v1/hdms-api")) return url.origin === origin ? r.continue() : r.abort();
+    const { action, args = [] } = req.postDataJSON();
+    if (action === "upsertRouteAction") {
+      writes.push(args[0].detourMeta);
+      routeRow = { ...routeRow, detour_meta: args[0].detourMeta };
+      return r.fulfill({ json: { success: true, systemData: snapshot() } });
+    }
+    if (String(action).startsWith("get")) return r.fulfill({ json: snapshot() });
+    return r.abort();
+  });
+  const openEditor = async () => {
+    await page.goto(base + "/admin/");
+    const entry = page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true });
+    if (isMobile && !await entry.isVisible()) await page.getByRole("button", { name: "เมนู", exact: true }).click();
+    await entry.click();
+    await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();
+  };
+  const forwardField = page.getByLabel(/ลิงก์ขาไป/);
+  const reverseField = page.getByLabel(/ลิงก์ขากลับ/);
+  const save = page.getByRole("button", { name: /บันทึกการแก้ไข|บันทึกข้อมูล/ }).last();
+  const saved = page.getByRole("dialog", { name: "บันทึกข้อมูลเส้นทางเลี่ยงสำเร็จ" });
+  await openEditor();
+  await expect(forwardField).toHaveValue(legacy);
+  await expect(reverseField).toHaveValue(reverse);
+  await expect(forwardField).toHaveAccessibleDescription(/ไม่รองรับลิงก์ย่อ/);
+  await forwardField.fill("https://maps.app.goo.gl/fixture-changed");
+  await save.click();
+  await expect(page.getByText(/ขาไป .*ต้องเป็นลิงก์เส้นทางแบบเต็ม/)).toBeVisible();
+  expect(writes).toHaveLength(0);
+
+  await forwardField.fill(legacy);
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect(writes[0]).toMatchObject({ google_maps_url: legacy, google_maps_url_reverse: reverse });
+
+  await openEditor();
+  await forwardField.fill(forward);
+  await reverseField.fill("");
+  await save.click();
+  await expect(saved).toBeVisible();
+  expect(writes[1]).toMatchObject({ google_maps_url: forward, google_maps_url_forward: forward });
+  expect(writes[1]).not.toHaveProperty("google_maps_url_reverse");
+});

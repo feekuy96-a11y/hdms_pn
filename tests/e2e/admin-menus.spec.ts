@@ -260,10 +260,15 @@ test("legacy straight-heading parameters remain available for callers with an in
 
 test("detour routing keeps standard intersection waypoints and closure checks without a force-straight checkbox", async ({ page, isMobile }) => {
   const routingRequests: URL[] = [];
+  const savedPayloads: unknown[] = [];
   const points = [[101.186, 6.834], [101.189, 6.8365], [101.192, 6.839]];
   const [start, intersection, end] = points;
   await page.route("**/functions/v1/hdms-api*", (route) => {
-    const action = route.request().postDataJSON()?.action;
+    const { action, args } = route.request().postDataJSON() ?? {};
+    if (action === "upsertRouteAction") {
+      savedPayloads.push(args[0]);
+      return route.fulfill({ json: { success: true, savedId: "D-SHARED-QA" } });
+    }
     if (action === "proxyOsrmRouteAction" || action === "computeGoogleDetourRouteAction") {
       return route.fulfill({ json: { available: false } });
     }
@@ -324,6 +329,18 @@ test("detour routing keeps standard intersection waypoints and closure checks wi
     expect(searchParams.has("continue_straight")).toBe(false);
     expect(searchParams.has("bearings")).toBe(false);
   }
+  await page.getByPlaceholder("เช่น ทางเลี่ยง ทล.4092 สายหนองจิก - โคกโพธิ์").fill("ทางเลี่ยงร่วมทดสอบ");
+  const manual = "https://www.google.com/maps/dir/?api=1&origin=6.834,101.186&destination=6.839,101.192";
+  await page.getByLabel(/ลิงก์ขาไป/).fill(manual);
+  await page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ }).click();
+  await expect.poll(() => savedPayloads.length).toBe(1);
+  expect(savedPayloads[0]).toMatchObject({
+    directionMode: "TWO_WAY",
+    reverseCoordinates: [],
+    detourMeta: { carriageway_type: "SINGLE_CENTERLINE", google_maps_url_forward: manual },
+  });
+  expect(savedPayloads[0]).not.toHaveProperty("detourMeta.google_maps_url_reverse");
+
 });
 
 test("office markers unlock only while their record is being edited", async ({ page }) => {
