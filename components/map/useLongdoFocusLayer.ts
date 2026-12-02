@@ -25,6 +25,7 @@ import {
   toLeafletLatLng,
 } from "./longdo-map-popups";
 import { resolveMapDetourDash } from "./useLongdoRouteLayers";
+import type { MapVisibleIncidentSummary } from "./LongdoGisMap";
 
 interface FocusLayerOptions {
   mapReady: boolean;
@@ -32,6 +33,7 @@ interface FocusLayerOptions {
   systemData: SystemDataPayload;
   mapStyles: NonNullable<SystemDataPayload["mapStyles"]>;
   publicMode: boolean;
+  onPublicMapSummaryChange?: (summary: MapVisibleIncidentSummary) => void;
   leafletRef: RefObject<typeof import("leaflet") | null>;
   leafletMapRef: RefObject<LeafletMap | null>;
   focusGroupRef: RefObject<LayerGroup | null>;
@@ -44,7 +46,7 @@ interface FocusLayerOptions {
 }
 
 export function useLongdoFocusLayer({
-  mapReady, gisFocus, systemData, mapStyles, publicMode, leafletRef, leafletMapRef, focusGroupRef, rendererRef,
+  mapReady, gisFocus, systemData, mapStyles, publicMode, onPublicMapSummaryChange, leafletRef, leafletMapRef, focusGroupRef, rendererRef,
   mapContainerRef, isProgrammaticMoveRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef,
 }: FocusLayerOptions) {
   useEffect(() => {
@@ -62,6 +64,8 @@ export function useLongdoFocusLayer({
     const renderer = rendererRef.current ?? undefined;
     const allPolylines: [number, number][][] = [];
     const allPoints: ([number, number] | null)[] = [];
+    const focusedFloodIds: string[] = [];
+    const focusedDetourIds = new Set<string>();
     const requestedEndpoint: { marker?: ReturnType<typeof L.marker> } = {};
     const shouldOpenDirectionEndpoint = publicMode && gisFocus.openDirectionEndpoint &&
       gisFocus.fitRequestId !== lastFittedRequestIdRef.current;
@@ -96,6 +100,7 @@ export function useLongdoFocusLayer({
         }).addTo(group);
         raisePathLayers(line);
         allPolylines.push(geom.coords);
+        focusedDetourIds.add(detour.id);
 
         const viewport = map.getBounds().pad(0.6);
         placeArrowsOnLine(
@@ -187,6 +192,7 @@ export function useLongdoFocusLayer({
               iconSize: [0, 0],
             }),
           }).addTo(group);
+          focusedFloodIds.push(linkedFlood.id);
         }
       }
     } else if (gisFocus.targetType === "FLOOD") {
@@ -218,8 +224,10 @@ export function useLongdoFocusLayer({
             raisePathLayers(line);
             drawFloodStatusAccent(L, group, latLngs, renderer, seg, weight, style?.opacity ?? 0.95);
             allPolylines.push(segCoords);
+            focusedFloodIds.push(seg.id);
           } else if (Number.isFinite(seg.lon_start) && Number.isFinite(seg.lat_start)) {
             allPoints.push([seg.lon_start, seg.lat_start]);
+            focusedFloodIds.push(seg.id);
             L.circleMarker([seg.lat_start, seg.lon_start], {
               renderer,
               radius: 10,
@@ -245,6 +253,11 @@ export function useLongdoFocusLayer({
         }
       }
     }
+
+    if (publicMode) onPublicMapSummaryChange?.({
+      floodPointIds: focusedFloodIds.length ? [focusedFloodIds] : [],
+      detourCount: focusedDetourIds.size,
+    });
 
     // Fit bounds only on explicit fit requests (not on live data refresh after user pan/zoom)
     const shouldFit =
@@ -321,5 +334,5 @@ export function useLongdoFocusLayer({
     return () => {
       group.clearLayers();
     };
-  }, [mapReady, gisFocus, systemData, mapStyles, publicMode, rendererRef, leafletRef, leafletMapRef, focusGroupRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef, mapContainerRef, isProgrammaticMoveRef]);
+  }, [mapReady, gisFocus, systemData, mapStyles, publicMode, onPublicMapSummaryChange, rendererRef, leafletRef, leafletMapRef, focusGroupRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef, mapContainerRef, isProgrammaticMoveRef]);
 }

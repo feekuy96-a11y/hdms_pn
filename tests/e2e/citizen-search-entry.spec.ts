@@ -6,10 +6,10 @@ const flood = {
   id: "F-43", route_no: "43", section_name: "บ้านหนึ่ง", km_start: "31+200", km_end: "31+500",
   lat_start: 6.88, lon_start: 101.19, lat_end: 6.89, lon_end: 101.20,
   coordinates_json: [[101.19, 6.88], [101.20, 6.89]], water_level_cm: 20,
-  traffic_status: "CLOSED", is_active: true, updated_at: now,
+  traffic_status: "CLOSED", is_active: true, updated_at: now, direction_meta: { eventId: "E43" },
 };
 const floodRoutes = [flood, { ...flood, id: "F-43-R", section_name: "บ้านหนึ่ง ฝั่งขวา" },
-  { ...flood, id: "F-42", route_no: "42", section_name: "บ้านสอง" }];
+  { ...flood, id: "F-42", route_no: "42", section_name: "บ้านสอง", direction_meta: { eventId: "E42" } }];
 
 test("mobile map opens the existing road search and returns focus after closing", async ({ page, isMobile }) => {
   test.skip(!isMobile, "mobile-only map entry");
@@ -39,11 +39,11 @@ test("list counts reports rather than map points; clearing the query preserves t
   await expect(map).toContainText("นับจุดบนแผนที่ รายงานจุดเดียวกันอาจมีหลายรายการ");
   await points.click();
   const cta = map.getByRole("button", { name: "ค้นหาถนน" });
-  if (isMobile) await cta.click();
-  else await expect(cta).toBeHidden();
+  await cta.click();
   const filters = page.getByRole("group", { name: "ตัวกรองรายการหน้าประชาชน" });
   const summary = filters.getByRole("status");
   const search = filters.getByLabel("ค้นหาหมายเลขทางหลวงหรือพื้นที่");
+  await expect(search).toBeFocused();
   await expect(summary).toHaveText("พบ 3 รายงานน้ำท่วม");
   if (isMobile) {
     await filters.getByRole("combobox", { name: "สายทาง" }).click();

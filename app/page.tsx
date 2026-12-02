@@ -13,6 +13,7 @@ import { AdviceText } from "@/components/AdviceText";
 import { INITIAL_SYSTEM_DATA, SystemDataPayload, FloodRoute, DetourRoute } from "@/db/default-data";
 import { createClient } from "@/lib/supabase/client";
 import { SharedOperationalMap, type GisMapViewportApi } from "@/components/map/SharedOperationalMap";
+import type { MapVisibleIncidentSummary } from "@/components/map/LongdoGisMap";
 import { useSharedGisFocus } from "@/components/map/useSharedGisFocus";
 import { PUBLIC_READ_MESSAGES } from "@/components/public/public-read-state";
 import { CitizenPhotoViewer, publicPhotoSource, type CitizenPhoto } from "@/components/public/CitizenPhotoViewer";
@@ -166,6 +167,14 @@ export default function HomePage() {
   };
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [mapSummary, setMapSummary] = useState<MapVisibleIncidentSummary | null>(null);
+  const updateMapSummary = useCallback((summary: MapVisibleIncidentSummary) => {
+    setMapSummary(current => current
+      && current.detourCount === summary.detourCount
+      && current.floodPointIds.length === summary.floodPointIds.length
+      && current.floodPointIds.every((ids, index) => ids.length === summary.floodPointIds[index].length
+        && ids.every((id, i) => id === summary.floodPointIds[index][i])) ? current : summary);
+  }, []);
   const desktopSearchRef = useRef<HTMLInputElement>(null);
   const mapSearchTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileSearchRequested = useRef(false);
@@ -859,16 +868,24 @@ export default function HomePage() {
                   }
                 : null}
             publicMode
+            onPublicMapSummaryChange={updateMapSummary}
             publicStatusSummary={!showDossier && !viewingDetourModal && !isContactOpen ? (
               <div className={isMobileDrawerOpen ? "hidden lg:block" : undefined}>
-                <CitizenMapStatus systemData={systemData} selected={mapPassability}
-                  onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState}>
-                  <button type="button" ref={mapSearchTriggerRef}
-                    className="hdms-map-status-chip citizen-map-search-trigger"
-                    onClick={() => { mobileSearchRequested.current = true; showMapList("FLOOD"); }}>
-                    <Search aria-hidden="true" className="hdms-map-status-icon" />
-                    <span>ค้นหาถนน</span>
-                  </button>
+                <CitizenMapStatus systemData={systemData} summary={mapSummary} selected={mapPassability}
+                  onFilter={filterMapPassability} onDetours={() => showMapList("DETOUR")} readState={readState}
+                  searchAction={
+                    <button type="button" ref={mapSearchTriggerRef}
+                      className="hdms-map-status-chip citizen-map-search-trigger"
+                      onClick={() => {
+                        const desktop = window.matchMedia("(min-width: 1024px)").matches;
+                        mobileSearchRequested.current = !desktop;
+                        showMapList("FLOOD");
+                        if (desktop) window.requestAnimationFrame(() => desktopSearchRef.current?.focus());
+                      }}>
+                      <Search aria-hidden="true" className="hdms-map-status-icon" />
+                      <span>ค้นหาถนน</span>
+                    </button>
+                  }>
                   <PublicClosureNotices data={systemData} />
                 </CitizenMapStatus>
               </div>

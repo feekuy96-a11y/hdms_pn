@@ -71,7 +71,17 @@ test("operational map portals align shared chrome and draw the same saved and st
       expect(counters.x + counters.width).toBeLessThan(rails.x);
       expect(counters.height).toBeGreaterThanOrEqual(43.999);
       measurements.push([rails.x-canvasBounds.x-canvasBounds.width, rails.y-canvasBounds.y, rails.width,
-        counters.x-canvasBounds.x, counters.y-canvasBounds.y, counters.width, counters.height].map(snap));
+        counters.x-canvasBounds.x, counters.y-canvasBounds.y, counters.height].map(snap));
+      // Width intentionally differs: only the citizen row has a search shortcut.
+      const search = status.getByRole("button", { name: "ค้นหาถนน", exact: true });
+      if (admin) await expect(search).toHaveCount(0);
+      else {
+        await expect(search).toBeVisible();
+        const s = await asBox(search), d = await asBox(detour);
+        expect(s.x).toBeGreaterThan(d.x + d.width);
+        expect(Math.abs(s.y - d.y)).toBeLessThan(1);
+        expect(s.x + s.width).toBeLessThan(rails.x);
+      }
       if (!admin) {
         await flood.click();
         await expect(map.locator("#citizen-map-status-filters")).toBeVisible();

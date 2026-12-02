@@ -289,3 +289,26 @@
   position: relative;
   z-index: 1;
 }
+
+/* Citizen counters and search share one row inside the available space before the map rail. */
+[data-hdms-map] .hdms-map-status-head[data-citizen-status-actions] {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+[data-hdms-map] .hdms-map-status-head[data-citizen-status-actions] .hdms-map-status-chip {
+  flex: 0 1 auto;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+@media (max-width: 500px) {
+  [data-hdms-map] .hdms-map-status-head[data-citizen-status-actions] { gap: 3px; }
+  [data-hdms-map] .hdms-map-status-head[data-citizen-status-actions] .hdms-map-status-chip {
+    gap: 2px;
+    padding-inline: 4px;
+    font-size: .67rem;
+  }
+  [data-hdms-map] .hdms-map-status-head[data-citizen-status-actions] .hdms-map-status-chip .hdms-map-status-icon {
+    inline-size: 11px;
+    block-size: 11px;
+  }
+}

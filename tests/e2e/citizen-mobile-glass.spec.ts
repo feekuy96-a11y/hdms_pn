@@ -144,7 +144,7 @@ test("mobile flood status cards lead the switch and adapt to one through five st
   }));
   const drawer = page.getByRole("dialog", { name: "รายการสายทางและจุดเฝ้าระวัง" });
   const region = drawer.getByRole("region", { name: "สถานะการผ่านทางจากรายงานน้ำท่วม" });
-  const summary = region.getByRole("list", { name: "สรุปสถานการณ์ทุกจุด" });
+  const summary = region.getByRole("list", { name: "สรุปสถานการณ์ตามตัวกรอง" });
   const tabs = drawer.getByRole("group", { name: "ประเภทข้อมูล" });
   const measurement = () => summary.locator("[data-traffic-card]").evaluateAll((cards) => cards.map((card) => {
     const r = card.getBoundingClientRect();
@@ -220,6 +220,10 @@ test("mobile flood status cards lead the switch and adapt to one through five st
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "เปิดธีมมืด" }).click();
   await nav.getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true }).click();
+  await expect(summary.locator("[data-traffic-card]")).toHaveCount(1);
+  await expect(mostSevere).toHaveAttribute("aria-pressed", "true");
+  expect(await readableCards()).toBe(true);
+  await drawer.getByRole("button", { name: "แสดงทุกสถานะ", exact: true }).click();
   await expect(summary.locator("[data-traffic-card]")).toHaveCount(5);
   expect(await readableCards()).toBe(true);
   await page.screenshot({ animations: "disabled", path: testInfo.outputPath("status-five-dark-390.png") });
@@ -431,7 +435,7 @@ test("citizen status card rows match across desktop and mobile", async ({ page, 
   const surface = isMobile
     ? page.getByRole("dialog", { name: "รายการสายทางและจุดเฝ้าระวัง" })
     : page.locator(".citizen-sidebar");
-  const list = surface.getByRole("list", { name: "สรุปสถานการณ์ทุกจุด" });
+  const list = surface.getByRole("list", { name: "สรุปสถานการณ์ตามตัวกรอง" });
   await page.getByRole("button", { name: "เปิดธีมมืด" }).click();
   if (isMobile) await nav.getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true }).click();
   for (const [i, rows] of [[2, 2], [1], [2], [3], [1, 2, 2]].entries()) {

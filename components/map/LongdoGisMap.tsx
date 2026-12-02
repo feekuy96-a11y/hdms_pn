@@ -64,6 +64,12 @@ export { isFloodLineVisibleOnCurrentMap } from "./longdo-map-popups";
 
 const EMPTY_IDS: string[] = [];
 
+export interface MapVisibleIncidentSummary {
+  /** One row per rendered flood pin, with only report IDs matching the map mask. */
+  floodPointIds: string[][];
+  detourCount: number;
+}
+
 interface LongdoGisMapProps {
   systemData: SystemDataPayload;
   selectedFloodId: string;
@@ -101,6 +107,7 @@ interface LongdoGisMapProps {
   className?: string;
   publicMode?: boolean;
   publicStatusSummary?: React.ReactNode;
+  onPublicMapSummaryChange?: (summary: MapVisibleIncidentSummary) => void;
   suspendRouteFiltering?: boolean;
   registryRoutes?: Pick<SystemDataPayload, "floodRoutes" | "detourRoutes">;
   isSidebarCollapsed?: boolean;
@@ -165,6 +172,7 @@ export function LongdoGisMap({
   className = "h-full w-full",
   publicMode = false,
   publicStatusSummary,
+  onPublicMapSummaryChange,
   suspendRouteFiltering,
   registryRoutes,
   isSidebarCollapsed = false,
@@ -1121,6 +1129,22 @@ export function LongdoGisMap({
     });
     applyGroupOpacity(floodGroupRef.current, floodMatches);
     applyGroupOpacity(detourGroupRef.current, detourMatches);
+    if (publicMode && mapReady && onPublicMapSummaryChange && !isFocusMode) {
+      const floodPointIds: string[][] = [];
+      if (effectiveShowFloodLayer) {
+        floodGroupRef.current?.eachLayer((layer: any) => {
+          // Only the real point markers, never their path/casing/arrow overlays.
+          if (typeof layer.setIcon !== "function" || !layer.getElement?.()) return;
+          const ids: string[] = layer.__dohFilterIds ?? (layer.__dohFilterId ? [layer.__dohFilterId] : []);
+          const matchingIds = active ? ids.filter(id => floodMatches.has(id)) : ids;
+          if (matchingIds.length) floodPointIds.push(matchingIds);
+        });
+      }
+      const detourCount = effectiveShowDetourLayer
+        ? new Set(detourLinesRef.current.filter(entry => entry.filterOpacity > 0).map(entry => entry.id)).size
+        : 0;
+      onPublicMapSummaryChange({ floodPointIds, detourCount });
+    }
     const normalize = (value: string) => value.replace(/^ทล\.?\s*/i, "").trim();
     const highways = new Set((focus?.highwayRouteNos ?? highlightHighwayRouteNos).map(normalize));
     if (hasFocus && !activePopupEntity) {
@@ -1177,7 +1201,7 @@ export function LongdoGisMap({
         },
       });
     }
-  }, [publicMode, suspendRouteFiltering, routeFilteringEnabled, highlightFloodIds, highlightDetourIds, isFilterActive, searchQuery, highlightHighwayRouteNos, activeCardFocus, activePopupEntity, mapReady, systemData.floodRoutes, drawnFloodRoutes, drawnDetourRoutes, detourDisplayMode, floodDisplayMode, effectiveShowDetourLayer, effectiveShowFloodLayer, systemData.highwayLayers, mapStyles, showMainHwy, showSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, showFloodLayer, showDetourLayer]);
+  }, [publicMode, onPublicMapSummaryChange, isFocusMode, suspendRouteFiltering, routeFilteringEnabled, highlightFloodIds, highlightDetourIds, isFilterActive, searchQuery, highlightHighwayRouteNos, activeCardFocus, activePopupEntity, mapReady, systemData.floodRoutes, drawnFloodRoutes, drawnDetourRoutes, detourDisplayMode, floodDisplayMode, effectiveShowDetourLayer, effectiveShowFloodLayer, systemData.highwayLayers, mapStyles, showMainHwy, showSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, showFloodLayer, showDetourLayer]);
 
   // Saved reference has no listeners, editing handles, route arrows, or effect animation.
   useEffect(() => {
@@ -1396,6 +1420,7 @@ export function LongdoGisMap({
   useLongdoFocusLayer({
     mapReady, gisFocus, systemData, mapStyles, publicMode, leafletRef, leafletMapRef, focusGroupRef, rendererRef,
     mapContainerRef, isProgrammaticMoveRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef,
+    onPublicMapSummaryChange,
   });
 
   // Area lookup captures map clicks while armed. Draft tools must win in both

@@ -210,15 +210,12 @@ export function usePublicDashboardData({
 
   const situationCounts = useMemo(() => {
     const counts: Record<StatusColor, number> = { red: 0, orange: 0, amber: 0, sky: 0, emerald: 0, slate: 0 };
-    (systemData.floodRoutes || []).forEach((route) => {
-      if (route.is_active) {
-        counts[
-          getTrafficPresentation(route.traffic_status as TrafficStatus, route.water_level_cm, route.direction_meta?.trafficStatusDetail).color
-        ] += 1;
-      }
-    });
+    for (const route of filteredFloods) {
+      counts[getTrafficPresentation(route.traffic_status as TrafficStatus, route.water_level_cm,
+        route.direction_meta?.trafficStatusDetail).color] += 1;
+    }
     return counts;
-  }, [systemData.floodRoutes]);
+  }, [filteredFloods]);
 
   const activeFloodCount =
     situationCounts.red +

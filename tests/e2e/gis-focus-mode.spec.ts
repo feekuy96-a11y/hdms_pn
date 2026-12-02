@@ -724,6 +724,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
     await expect(focusBar).toBeVisible();
+    await expect(page.getByRole("button", { name: "น้ำท่วม 1 จุด", exact: true })).toBeVisible();
     await page.waitForTimeout(350);
 
     const layoutCheck = await page.evaluate(() => {
@@ -837,6 +838,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     await expect(focusBar).toBeVisible();
     await page.waitForTimeout(450);
     await page.getByTestId("gis-focus-open-linked-detour").click();
+    await expect(page.getByRole("button", { name: "ทางเลี่ยง 1 เส้นทาง", exact: true })).toBeVisible();
     await page.waitForTimeout(550);
 
     const desktopLayout = await page.evaluate(() => {

@@ -71,6 +71,3 @@
 }
 
 [data-hdms-map] button.citizen-map-search-trigger { color: var(--cit-ink); }
-@media (min-width: 1024px) {
-  [data-hdms-map] button.citizen-map-search-trigger { display: none; }
-}
