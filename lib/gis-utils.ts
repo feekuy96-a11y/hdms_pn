@@ -596,14 +596,14 @@ export function isAdviceOnDrawnRoute(drawn: AdviceCoord[], routed: AdviceCoord[]
 }
 
 function pushNumberedDetourSteps(
-  lines: string[], steps: Array<{ instruction: string; meters: number; coordinate?: [number, number] }>, totalMeters: number, turnPoints?: DetourTurnPoint[]
+  lines: string[], steps: Array<{ instruction: string; meters: number; coordinate?: [number, number] }>, totalMeters: number, turnPoints?: DetourTurnPoint[], direction?: DetourTurnPoint["direction"]
 ): number {
   const travel = steps.length === 0 && Number.isFinite(totalMeters) && totalMeters > 0
     ? [{ instruction: "ขับไปตามทางเลี่ยง", meters: totalMeters }]
     : steps;
   let number = 2; // The separately verified departure marker is always step 1.
   for (const { instruction, meters, coordinate } of travel) {
-    if (coordinate && turnPoints) turnPoints.push({ number: turnPoints.length + 1, coordinate });
+    if (coordinate && turnPoints && direction) turnPoints.push({ direction, number: turnPoints.length + 1, coordinate });
     const distance = formatDetourAdviceStepDistance(meters);
     lines.push(`${number++}. ${instruction}${distance ? ` (ระยะทาง ${distance})` : ""}`);
   }
@@ -822,10 +822,11 @@ async function buildSingleDirectionAdvice(
       const instruction = formatGeneratedDetourStep(`${step.action} ${step.road}`);
       return instruction ? [{ instruction, meters: step.distanceM, coordinate: step.coordinate }] : [];
     });
+    const direction = originPin === "A" ? "FORWARD" : "REVERSE";
     const points: DetourTurnPoint[] = [];
-    lines.push(endLine(pushNumberedDetourSteps(lines, steps, totalMeters, points)));
+    lines.push(endLine(pushNumberedDetourSteps(lines, steps, totalMeters, points, direction)));
     if (points.length) onTurnPreview?.({
-      direction: originPin === "A" ? "FORWARD" : "REVERSE",
+      direction,
       line: drawn,
       points,
     });

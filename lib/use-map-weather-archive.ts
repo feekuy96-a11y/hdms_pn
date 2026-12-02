@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   coarseWeatherCoordinates, hasHistoryValue, pattaniHistoryDays, pattaniHistoryUrl,
-  readWeatherHistory, WEATHER_HISTORY_PLACE, type WeatherHistoryCoordinates, type WeatherHistoryDay,
+  readWeatherHistory, WEATHER_HISTORY_PLACE, type WeatherHistoryCoordinates, type WeatherHistoryDay, type WeatherHistorySource,
 } from "@/lib/map-weather-history";
 
 const GEO_TIMEOUT = 8_000;
@@ -12,11 +12,15 @@ const RETRY_MS = 30_000;
 const BUDGET_WINDOW = 60_000;
 const REQUEST_BUDGET = 6;
 const CACHE_LIMIT = 4;
-type State = { type: "idle" | "loading" | "error" } | { type: "ready"; days: WeatherHistoryDay[] };
+type State =
+  | { type: "idle" }
+  | { type: "loading"; source: WeatherHistorySource }
+  | { type: "error"; source: WeatherHistorySource; backupAvailable: boolean }
+  | { type: "ready"; source: WeatherHistorySource; days: WeatherHistoryDay[] };
 type Location = "pattani" | "locating" | "nearby" | "fallback";
 type Request = { key: string; controller: AbortController };
 const pageCache = new Map<string, WeatherHistoryDay[]>();
-const nextRequestAt = new Map<string, number>();
+const nextRequestAt = new Map<string, { until: number; backupAvailable: boolean }>();
 let starts: number[] = [];
 
 export function useMapWeatherArchive() {
@@ -38,11 +42,11 @@ export function useMapWeatherArchive() {
     request?.controller.abort();
   }, []);
 
-  async function load(position: WeatherHistoryCoordinates = selected.current) {
+  async function load(position: WeatherHistoryCoordinates = selected.current, source: WeatherHistorySource = "archive") {
     if (!open.current) return;
     const now = Date.now();
     const dates = pattaniHistoryDays(new Date(now));
-    const url = pattaniHistoryUrl(dates, position);
+    const url = pattaniHistoryUrl(dates, position, source);
     if (active.current?.key === url) return;
 
     const previous = active.current;
@@ -52,14 +56,15 @@ export function useMapWeatherArchive() {
     if (cached) {
       pageCache.delete(url);
       pageCache.set(url, cached);
-      setState({ type: "ready", days: cached });
+      setState({ type: "ready", days: cached, source });
       return;
     }
 
     starts = starts.filter(start => now - start < BUDGET_WINDOW);
-    for (const [key, until] of nextRequestAt) if (now >= until) nextRequestAt.delete(key);
-    if (nextRequestAt.has(url) || starts.length >= REQUEST_BUDGET) {
-      setState({ type: "error" });
+    for (const [key, entry] of nextRequestAt) if (now >= entry.until) nextRequestAt.delete(key);
+    const backoff = nextRequestAt.get(url);
+    if (backoff || starts.length >= REQUEST_BUDGET) {
+      setState({ type: "error", source, backupAvailable: Boolean(backoff?.backupAvailable) && starts.length < REQUEST_BUDGET });
       return;
     }
 
@@ -68,11 +73,15 @@ export function useMapWeatherArchive() {
     active.current = request;
     starts.push(now);
     const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-    setState({ type: "loading" });
+    setState({ type: "loading", source });
+    let backupAvailable = source === "archive";
     try {
       const response = await fetch(url, {
         signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
       });
+      // Only provider 5xx or a transport failure can offer the opt-in alternative.
+      // In particular, a 429 must not send users to another endpoint on the same service.
+      backupAvailable = source === "archive" && response.status >= 500 && response.status <= 599;
       if (!response.ok) throw new Error("weather archive unavailable");
       const days = readWeatherHistory(await response.json(), dates);
       if (active.current !== request) return;
@@ -83,12 +92,12 @@ export function useMapWeatherArchive() {
           if (pageCache.size <= CACHE_LIMIT) break;
           pageCache.delete(key);
         }
-      } else nextRequestAt.set(url, Date.now() + RETRY_MS);
-      setState({ type: "ready", days });
+      } else nextRequestAt.set(url, { until: Date.now() + RETRY_MS, backupAvailable: false });
+      setState({ type: "ready", days, source });
     } catch {
       if (active.current === request) {
-        nextRequestAt.set(url, Date.now() + RETRY_MS);
-        setState({ type: "error" });
+        nextRequestAt.set(url, { until: Date.now() + RETRY_MS, backupAvailable });
+        setState({ type: "error", source, backupAvailable });
       }
     } finally {
       window.clearTimeout(timer);
@@ -149,5 +158,13 @@ export function useMapWeatherArchive() {
     setState({ type: "idle" });
   }
 
-  return { state, location, openArchive, closeArchive, useCurrentLocation, showPattani, retry: () => void load() };
+  function useBackup() {
+    if (geoTimer.current !== null || state.type !== "error" || !state.backupAvailable) return;
+    void load(selected.current, "archived-forecast");
+  }
+
+  return {
+    state, location, openArchive, closeArchive, useCurrentLocation, showPattani, useBackup,
+    retry: () => void load(selected.current, (state.type === "error" || state.type === "ready") ? state.source : "archive"),
+  };
 }

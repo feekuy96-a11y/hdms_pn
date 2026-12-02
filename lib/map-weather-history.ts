@@ -1,4 +1,6 @@
 export const WEATHER_HISTORY_SOURCE = "https://archive-api.open-meteo.com/v1/archive";
+const WEATHER_HISTORY_BACKUP = "https://api.open-meteo.com/v1/forecast";
+export type WeatherHistorySource = "archive" | "archived-forecast";
 export const WEATHER_HISTORY_ZONE = "Asia/Bangkok";
 export const WEATHER_HISTORY_PLACE = { latitude: 6.87, longitude: 101.25 } as const;
 const DAY_MS = 86_400_000;
@@ -22,6 +24,7 @@ export function coarseWeatherCoordinates(position: WeatherHistoryCoordinates): W
 
 export function pattaniHistoryUrl(
   days: readonly string[], position: WeatherHistoryCoordinates = WEATHER_HISTORY_PLACE,
+  source: WeatherHistorySource = "archive",
 ) {
   const approximate = coarseWeatherCoordinates(position);
   if (!approximate) throw new Error("Invalid weather archive coordinates");
@@ -32,9 +35,9 @@ export function pattaniHistoryUrl(
     end_date: days[days.length - 1],
     daily: "precipitation_sum,temperature_2m_min,temperature_2m_max",
     timezone: WEATHER_HISTORY_ZONE,
-    models: "ecmwf_ifs",
   });
-  return `${WEATHER_HISTORY_SOURCE}?${params}`;
+  if (source === "archive") params.set("models", "ecmwf_ifs");
+  return `${source === "archive" ? WEATHER_HISTORY_SOURCE : WEATHER_HISTORY_BACKUP}?${params}`;
 }
 
 export type WeatherHistoryDay = {

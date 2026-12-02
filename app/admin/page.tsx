@@ -157,6 +157,7 @@ export default function AdminPage() {
     setVertexEvent({ ...event, seq: vertexSeqRef.current });
   }, []);
   const [pickedCoordinate, setPickedCoordinate] = useState<{ lat: number; lon: number; mode: string; ts: number } | null>(null);
+  const [inspectedTurnMarkers, setInspectedTurnMarkers] = useState<import("@/lib/detour-turn-preview").DetourTurnPoint[] | null>(null);
   const [detourTurnMarkers, setDetourTurnMarkers] = useState<import("@/lib/detour-turn-preview").DetourTurnPoint[]>([]);
   const [draftPickMarkers, setDraftPickMarkers] = useState<Array<{ lat: number; lon: number; label: string; mode: string }>>([]);
   const [focusCoordinates, setFocusCoordinates] = useState<[number, number] | null>(null);
@@ -300,6 +301,10 @@ export default function AdminPage() {
     };
   }, [bootstrapQuery, operationalQuery, staticGisQuery, systemData]);
   useSystemFavicon(systemData.systemSettings?.logoUrl, systemData.systemSettings?.name, systemData.systemSettings?.org);
+
+  useEffect(() => {
+    if (isFocused || localDetourOverlay || adminPickMode || vertexEditable) setInspectedTurnMarkers(null);
+  }, [isFocused, localDetourOverlay, adminPickMode, vertexEditable]);
 
   const adminFocusLabel = useMemo(() => {
     if (!isFocused || !gisFocus.targetId) return null;
@@ -610,7 +615,8 @@ export default function AdminPage() {
               pickedCoordinate={pickedCoordinate}
               onDetourTurnMarkersChange={setDetourTurnMarkers}
               onInspectDetourTurn={(coordinate) => {
-                if (localDetourOverlay) return;
+                if (localDetourOverlay || isFocused || !detourTurnMarkers.length) return;
+                setInspectedTurnMarkers(detourTurnMarkers);
                 const showTurn = () => {
                   const map = mapViewportApiRef.current;
                   if (!map) return;
@@ -748,7 +754,11 @@ export default function AdminPage() {
               }
               draftConflictPoints={draftConflictPoints.map((p) => p.coord)}
               draftPickMarkers={localDetourOverlay?.markers ?? draftPickMarkers}
-              detourTurnMarkers={localDetourOverlay ? undefined : detourTurnMarkers}
+              detourTurnMarkers={!localDetourOverlay && !isFocused && inspectedTurnMarkers === detourTurnMarkers
+                ? detourTurnMarkers : undefined}
+              detourTurnDirection={!localDetourOverlay && !isFocused ? detourTurnMarkers[0]?.direction : undefined}
+              onInspectDraftDetour={() => setInspectedTurnMarkers(detourTurnMarkers)}
+              onDismissDraftDetour={() => setInspectedTurnMarkers(null)}
               onWaypointDragged={handleWaypointDragged}
               onReverseWaypointDragged={handleReverseWaypointDragged}
               vertexEditable={localDetourOverlay ? localDetourOverlay.line.length >= 2 : vertexEditable}
