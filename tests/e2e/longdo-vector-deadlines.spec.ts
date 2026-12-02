@@ -1,0 +1,52 @@
+import { expect, test } from "@playwright/test";
+import { mock } from "node:test";
+import { stageLongdoVector } from "../../components/map/stage-longdo-v3";
+
+test("renderer startup and vector paint each have their own fallback timeout", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const session = new EventTarget();
+  const renderer = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site";
+  const send = mock.fn();
+  const frame = { style: {}, dataset: {}, setAttribute() {}, remove: mock.fn(), contentWindow: { postMessage: send } };
+  const raster = { style: {visibility: ""} };
+  const map = { getContainer: () => ({ prepend() {} }), getPane: () => raster,
+    getCenter: () => ({lat: 6, lng: 101}), getZoom: () => 11, on() {}, off() {} } as unknown as Parameters<typeof stageLongdoVector>[0];
+  const ready = mock.fn();
+  const fallback = mock.fn();
+  const globals = {window: Object.getOwnPropertyDescriptor(globalThis,"window"), document: Object.getOwnPropertyDescriptor(globalThis,"document"), cancelAnimationFrame: Object.getOwnPropertyDescriptor(globalThis,"cancelAnimationFrame")};
+  Object.defineProperty(globalThis,"window",{configurable:true,value:session});
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement: () => frame}});
+  Object.defineProperty(globalThis,"cancelAnimationFrame",{configurable:true,value:() => {}});
+  let stop: (()=>void) | undefined;
+  function emit(type: string) {
+    const e = new Event("message");
+    Object.assign(e,{origin:renderer,source:frame.contentWindow,data:{channel:"hdms-longdo-osm-v3",type}});
+    session.dispatchEvent(e);
+  }
+  try {
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
+    mock.timers.tick(21_000);
+    expect(fallback.mock.callCount()).toBe(0);
+    emit("listen");
+    expect(send.mock.callCount()).toBe(1);
+    mock.timers.tick(21_000);
+    expect(fallback.mock.callCount()).toBe(0);
+    emit("painted");
+    expect(ready.mock.callCount()).toBe(1);
+    expect(raster.style.visibility).toBe("hidden");
+    mock.timers.tick(24_001);
+    expect(fallback.mock.callCount()).toBe(0);
+    stop();
+    expect(raster.style.visibility).toBe("");
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
+    mock.timers.tick(24_001);
+    expect(fallback.mock.callCount()).toBe(1);
+  } finally {
+    stop?.();
+    mock.reset();
+    for(const [key, descriptor] of Object.entries(globals)){
+      if(descriptor)Object.defineProperty(globalThis,key,descriptor);
+      else Reflect.deleteProperty(globalThis,key);
+    }
+  }
+});

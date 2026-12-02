@@ -33,6 +33,8 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   let ready = false;
   let connected = false;
   let raf = 0;
+  // Keep the two network stages independent: renderer startup must not consume the SDK budget.
+  let timeout = setTimeout(onFailure, 24_000);
 
   function sync(type: "init" | "view") {
     if (closed || !iframe.contentWindow) return;
@@ -49,7 +51,12 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   }
   function receive(event: MessageEvent) {
     if (closed || event.origin !== RENDERER_ORIGIN || event.source !== iframe.contentWindow || event.data?.channel !== CHANNEL) return;
-    if (event.data.type === "listen" && !connected) { connected = true; sync("init"); }
+    if (event.data.type === "listen" && !connected) {
+      connected = true;
+      clearTimeout(timeout);
+      timeout = setTimeout(onFailure, 24_000);
+      sync("init");
+    }
     if (event.data.type === "failed" && connected) onFailure();
     if (event.data.type !== "painted" || !connected || ready) return;
     ready = true;
@@ -61,7 +68,6 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     onReady();
   }
 
-  const timeout = setTimeout(onFailure, 20_000);
   window.addEventListener("message", receive);
   map.on("move zoom moveend zoomend resize", schedule);
   container.prepend(iframe);
