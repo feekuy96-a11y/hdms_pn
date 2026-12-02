@@ -26,3 +26,21 @@ test("normalized field identity is stable, changed direction/side/photo changes 
   assert.notEqual(original,await draftFingerprint(parseDraftInput({...ab,details:{...ab.details,roadSide:"right"}})));
   assert.throws(()=>parseDraftInput({...withPhoto,details:{...withPhoto.details,start:{...ab.details.start,url:"https://synthetic.invalid/a"}}}));
 });
+
+test("optional per-side fields normalize, validate ordered Google Maps anchors, and preserve operation identity",async()=>{
+  const a=[101.1,6.8], b=[101.2,6.9];
+  const details={start:{coord:b},end:{coord:a},line:[b,a],roadSide:"right"};
+  const command={action:"saveDraftDirection",detourId:id,direction:"ba",expectedRevision:1,operationId:op,details};
+  const url="https://www.google.com/maps/dir/?api=1&origin=6.9%2C101.2&destination=6.8%2C101.1";
+  const enriched={...details,start:{coord:b,photoCoord:[101.21,6.91],area:{subdistrict:" บานา ",district:"เมืองปัตตานี",province:"ปัตตานี"}},durationMinutes:25,surfaceCondition:"ลาดยาง",googleMapsUrl:url};
+  const parsed=parseDraftInput({...command,details:enriched});
+  assert.deepEqual(parsed.details.start.photoCoord,[101.21,6.91]);
+  assert.equal(parsed.details.start.area.subdistrict,"บานา");
+  assert.equal(parsed.details.durationMinutes,25);
+  assert.equal(parsed.details.googleMapsUrl,url);
+  assert.notEqual(await draftFingerprint(parsed),await draftFingerprint(parseDraftInput(command)));
+  assert.equal(parseDraftInput({...command,details:{...details,start:{coord:b,area:null},googleMapsUrl:null}}).details.start.area,null);
+  for(const patch of [{googleMapsUrl:url.replace("origin=6.9","origin=6.8")},{googleMapsUrl:"https://maps.app.goo.gl/test"},{googleMapsUrl:url+"&origin_place_id=other"},{durationMinutes:0},{durationMinutes:1.5},{start:{coord:b,area:{extra:"wrong"}}},{start:{coord:b,photoCoord:[101,95]}}]) {
+    assert.throws(()=>parseDraftInput({...command,details:{...enriched,...patch}}));
+  }
+});
