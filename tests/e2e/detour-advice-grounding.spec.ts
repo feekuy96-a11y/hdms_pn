@@ -104,18 +104,41 @@ for (const scenario of ["match", "mismatch", "no turns", "off-route point"] as c
     await directions.getByRole("button", { name: "ขาไป A → B", exact: true }).click();
     if (scenario === "match") {
       await expect(control).toBeVisible();
+      await expect(page.locator(".hdms-draft-detour-turn")).toHaveCount(0);
       await control.click();
       const marker = page.locator(".hdms-draft-detour-turn[title='จุดเลี้ยวที่ 1']");
       await expect(marker).toBeVisible();
       if (isMobile) {
         await expect(page.getByRole("button", { name: "แผนที่ GIS", exact: true })).toHaveAttribute("aria-pressed", "true");
       }
+      const numberDot = marker.locator(".hdms-draft-detour-turn-dot");
+      const [targetBox, dotBox] = await Promise.all([marker.boundingBox(), numberDot.boundingBox()]);
+      expect(targetBox?.width).toBe(44);
+      expect(targetBox?.height).toBe(44);
+      expect(dotBox?.width).toBe(18);
+      expect(dotBox?.height).toBe(18);
+      expect(Math.abs(dotBox!.x + dotBox!.width / 2 - targetBox!.x - targetBox!.width / 2)).toBeLessThan(1);
+      expect(Math.abs(dotBox!.y + dotBox!.height / 2 - targetBox!.y - targetBox!.height / 2)).toBeLessThan(1);
+      await expect(marker).toHaveAccessibleName("จุดเลี้ยวที่ 1");
       await marker.click();
       await expect(page.locator(".leaflet-popup-content").getByText("จุดเลี้ยวที่ 1", { exact: true })).toBeVisible();
+      // A neutral map click dismisses; clicking the verified draft line at the
+      // actual maneuver coordinate (formerly the numbered icon center) reveals it.
+      await page.locator(".leaflet-popup-close-button").click();
+      const mapBounds = await page.locator(".leaflet-container").first().boundingBox();
+      const point = await marker.boundingBox();
+      const center = { x: point!.x + point!.width / 2, y: point!.y + point!.height / 2 };
+      const dismiss = { x: mapBounds!.x + mapBounds!.width * 0.25, y: mapBounds!.y + mapBounds!.height * 0.68 };
+      if (isMobile) await page.touchscreen.tap(dismiss.x, dismiss.y);
+      else await page.mouse.click(dismiss.x, dismiss.y);
+      await expect(marker).toHaveCount(0);
+      if (isMobile) await page.touchscreen.tap(center.x, center.y);
+      else await page.mouse.click(center.x, center.y);
+      await expect(marker).toBeVisible();
       if (isMobile) await page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true }).click();
       await directions.getByRole("button", { name: "ขากลับ B → A", exact: true }).click();
       await expect(control).toBeVisible();
-      await expect(page.locator(".hdms-draft-detour-turn")).toHaveCount(1);
+      await expect(page.locator(".hdms-draft-detour-turn")).toHaveCount(0);
       await advice.fill("เจ้าหน้าที่กำลังแก้ข้อความ");
       await expect(control).toHaveCount(0);
       await expect(page.locator(".hdms-draft-detour-turn")).toHaveCount(0);
