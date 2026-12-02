@@ -39,6 +39,7 @@ test("divided preview map/touch edits only active local side and dismiss restore
   const a = local.getByRole("region", { name: "แผงแก้ร่างทิศ A → B", exact: true });
   const startA = a.getByRole("textbox", { name: /^ต้นทาง A/ });
   const endB = a.getByRole("textbox", { name: /^ปลายทาง B/ });
+  await a.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม", { exact: true }).click();
   const path = a.getByRole("textbox", { name: /^แนวเส้นร่าง/ });
   async function pick(label: string, ratio: number) {
     await local.getByRole("button", { name: label, exact: true }).click();
@@ -63,7 +64,49 @@ test("divided preview map/touch edits only active local side and dismiss restore
   if (isMobile) await mid.tap();
   else await mid.click();
   if (isMobile) await formTab.tap();
-  await expect.poll(async () => (await path.inputValue()).split("\n").length).toBe(3);
+  const points = async () => (await path.inputValue()).split("\n");
+  await expect.poll(async () => (await points()).length).toBe(3);
+  const originalThree = await path.inputValue();
+  const undo = a.getByRole("button", { name: "ย้อนกลับ", exact: true });
+  const redo = a.getByRole("button", { name: "ทำซ้ำ", exact: true });
+  await a.getByRole("button", { name: "เพิ่มจุดกึ่งกลางอัตโนมัติ", exact: true }).click();
+  await expect.poll(async () => (await points()).length).toBe(4);
+  await undo.click();
+  await expect(path).toHaveValue(originalThree);
+  await redo.click();
+  await expect.poll(async () => (await points()).length).toBe(4);
+  await undo.click();
+  await expect(path).toHaveValue(originalThree);
+
+  await a.getByRole("button", { name: "ลบจุดดัด", exact: true }).click();
+  if (isMobile) await mapTab.tap();
+  const between = map.locator(".doh-vertex-handle").nth(1);
+  await expect(between).toBeVisible();
+  if (isMobile) await between.tap();
+  else await between.click();
+  if (isMobile) await formTab.tap();
+  await expect.poll(async () => (await points()).length).toBe(2);
+  await undo.click();
+  await expect(path).toHaveValue(originalThree);
+
+  const [originalLat, originalLon] = end.split(", ").map(Number);
+  const movedEnd = `${(originalLat + 0.0001).toFixed(6)}, ${originalLon}`;
+  await endB.fill(movedEnd);
+  await endB.blur();
+  await expect.poll(async () => (await points()).at(-1)?.split(", ").map(Number)).toEqual(movedEnd.split(", ").map(Number));
+  await undo.click();
+  await expect(endB).toHaveValue(end);
+  await expect(path).toHaveValue(originalThree);
+
+  // Restore only geometry (and only this direction), not the already entered advice.
+  const advice = a.getByRole("textbox", { name: /คำแนะนำการเดินทางทิศนี้/ });
+  await advice.fill("คำแนะนำแยกขาไป");
+  await a.getByRole("button", { name: "คืนค่าแนวเดิม", exact: true }).click();
+  await expect(startA).toHaveValue("");
+  await expect(endB).toHaveValue("");
+  await expect(advice).toHaveValue("คำแนะนำแยกขาไป");
+  await undo.click();
+  await expect(path).toHaveValue(originalThree);
   await a.getByRole("button", { name: "เก็บร่างทิศนี้ในหน้านี้" }).click();
 
   await local.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
@@ -75,11 +118,24 @@ test("divided preview map/touch edits only active local side and dismiss restore
   await b.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
   await local.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
   await expect(startB).toHaveValue("");
-  await b.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
+  const endA = b.getByRole("textbox", { name: /^ปลายทาง A/ });
+  await pick("เลือก ต้นทาง B บนแผนที่", 0.73);
+  await pick("เลือก ปลายทาง A บนแผนที่", 0.60);
+  const reverseStart = await startB.inputValue();
+  expect(reverseStart).not.toBe(end);
+  await expect(endA).not.toHaveValue(start);
+  await b.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม", { exact: true }).click();
+  const reversePath = b.getByRole("textbox", { name: /^แนวเส้นร่าง/ });
+  await b.getByRole("button", { name: "เพิ่มจุดกึ่งกลางอัตโนมัติ", exact: true }).click();
+  await expect.poll(async () => (await reversePath.inputValue()).split("\n").length).toBe(3);
+  await expect(b.getByRole("button", { name: "ย้อนกลับ", exact: true })).toBeEnabled();
+  await b.getByRole("button", { name: "เก็บร่างทิศนี้ในหน้านี้" }).click();
   await local.getByRole("button", { name: "ซ้ายทาง · A → B", exact: true }).click();
   await expect(startA).toHaveValue(start);
   await expect(endB).toHaveValue(end);
-  await expect.poll(async () => (await path.inputValue()).split("\n").length).toBe(3);
+  await a.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม", { exact: true }).click();
+  await expect(path).toHaveValue(originalThree);
+  await expect(advice).toHaveValue("คำแนะนำแยกขาไป");
   await a.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
   await expect(page.getByLabel("พิกัดจุด A", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("พิกัดจุด B", { exact: true })).toHaveCount(0);
