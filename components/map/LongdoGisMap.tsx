@@ -5,7 +5,7 @@ import "leaflet/dist/leaflet.css";
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
-import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
+import { OPEN_TOPO_MAP_ENABLED, MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
@@ -391,6 +391,12 @@ export function LongdoGisMap({
         const longdoKey = process.env.NEXT_PUBLIC_LONGDO_MAP_KEY || process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY;
 
         const baseLayers = {
+          ...(OPEN_TOPO_MAP_ENABLED ? { terrain: L.tileLayer("https://a.tile.opentopomap.org/{z}/{x}/{y}.png", {
+            maxNativeZoom: 17,
+            maxZoom: 19,
+            updateWhenIdle: true,
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, SRTM, <a href="https://sonny.4lima.de/">Sonny</a> | © <a href="https://opentopomap.org/about">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</a>)',
+          }) } : {}),
           road: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
             maxZoom: 19,
             attribution: "© OpenStreetMap • ขท.ปัตตานี",
