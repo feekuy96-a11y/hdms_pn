@@ -12,13 +12,14 @@ const metric = new Intl.NumberFormat("th-TH", { maximumFractionDigits: 1 });
 const locationHelp = "หากอนุญาต เว็บจะปัดพิกัดเป็นทศนิยม 2 ตำแหน่งก่อนส่งไปยัง Open-Meteo เพื่อดูข้อมูลย้อนหลัง โดยไม่บันทึกตำแหน่งลงอุปกรณ์หรือระบบ HDMS";
 
 export function MapWeatherHistory() {
-  const { state, location, openArchive, closeArchive, useCurrentLocation, showPattani, retry } = useMapWeatherArchive();
+  const { state, location, openArchive, closeArchive, useCurrentLocation, showPattani, useBackup, retry } = useMapWeatherArchive();
   const titleId = useId();
   const descriptionId = useId();
   const locationHelpId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const usingBackup = "source" in state && state.source === "archived-forecast";
   const placeLabel = location === "nearby" ? "ใกล้ตำแหน่งของคุณ" : "อ.เมืองปัตตานี";
 
   function closePanel() {
@@ -67,7 +68,10 @@ export function MapWeatherHistory() {
                   location === "nearby" ? "เปลี่ยนเป็นข้อมูลใกล้ตำแหน่งของคุณ" : ""}
             </p>
           </div>
-          <p id={descriptionId} className={styles.disclaimer}>ข้อมูลประมาณจากแบบจำลอง ECMWF IFS ไม่ใช่ค่าจากสถานีหรือประกาศเตือนภัย</p>
+          <p id={descriptionId} className={styles.disclaimer}>
+            {usingBackup ? "ข้อมูลสำรองจากค่าพยากรณ์ที่เก็บย้อนหลัง ไม่ใช่ค่าจากสถานีหรือประกาศเตือนภัย" :
+              "ข้อมูลประมาณจากแบบจำลอง ECMWF IFS ไม่ใช่ค่าจากสถานีหรือประกาศเตือนภัย"}
+          </p>
           {state.type === "loading" && <p className={styles.notice} role="status">กำลังโหลดข้อมูลย้อนหลัง…</p>}
           {state.type === "error" && <p className={styles.notice} role="status">โหลดข้อมูลย้อนหลังไม่ได้ โปรดรอสักครู่แล้วลองใหม่</p>}
           {state.type === "ready" && (state.days.some(hasHistoryValue) ? (
@@ -93,8 +97,12 @@ export function MapWeatherHistory() {
             <button type="button" className={`${styles.action} hdms-map-control`} onClick={retry}>
               <RotateCcw aria-hidden="true" size={16} />ลองใหม่
             </button>}
+          {state.type === "error" && state.backupAvailable && location !== "locating" &&
+            <button type="button" className={`${styles.action} hdms-map-control`} onClick={useBackup}>
+              <History aria-hidden="true" size={16} />ดูข้อมูลย้อนหลังสำรอง
+            </button>}
           <p className={styles.source}>แหล่งข้อมูล:{" "}
-            <a href="https://open-meteo.com/en/docs/historical-weather-api" target="_blank" rel="noreferrer">Open-Meteo</a>{" "}
+            <a href={usingBackup ? "https://open-meteo.com/en/docs" : "https://open-meteo.com/en/docs/historical-weather-api"} target="_blank" rel="noreferrer">Open-Meteo</a>{" "}
             (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>; HDMS จัดรูปแบบและแสดงเวลาไทย)</p>
         </div>
       </dialog>
