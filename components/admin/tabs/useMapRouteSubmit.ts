@@ -12,6 +12,7 @@ import {
 import { isAdminFormOffline } from "./AdminOfflineFormNotice";
 import type { FloodSaveTarget, FloodSaveValidation } from "./flood-save-validation";
 import { HdmsHttpError } from "@/lib/hdms-api";
+import { validateChangedDetourManualNavigationLinks } from "@/lib/detour-navigation";
 import { calculatePolylineRoadDistanceKm } from "@/lib/detour-presentation";
 import {
   deleteExternalMediaAction,
@@ -416,6 +417,19 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
       onToast("กรุณาคำนวณทางเลี่ยงตามถนนให้สำเร็จก่อนบันทึก");
       return;
     }
+    if (routeMode === "DETOUR") {
+      const existing = systemData.detourRoutes?.find((detour) => detour.id === routeEditId);
+      const navigationError = validateChangedDetourManualNavigationLinks({
+        lat_start: numSLat, lon_start: numSLon, lat_end: numELat, lon_end: numELon,
+        direction_mode: detourDirectionMode,
+        reverse_coordinates_json: twoWayDividedDetour ? draftReverseCoordinates : undefined,
+        detour_meta: { carriageway_type: twoWayDividedDetour ? "ASYMMETRIC_DETOUR" : "SINGLE_CENTERLINE" },
+      }, existing?.detour_meta, detourGoogleMapsUrlFwd, detourGoogleMapsUrlRev);
+      if (navigationError) {
+        onToast(navigationError);
+        return;
+      }
+    }
     if (routeMode === "DETOUR" && !saveAsDraft) {
       // Re-verify against confirmed CLOSED flood routes before allowing public publish
       const forwardConflicts = detectClosedRoadConflicts(draftCoordinates, systemData.floodRoutes || []);
@@ -794,7 +808,10 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
               detourDurationMinRev,
               detourDistanceMeters,
               closedRoadConflictsCount: closedRoadConflicts.length,
-              isSymmetricSingleLine: Boolean(separation?.isSymmetricSingleLine),
+              // The operator selected a shared centerline; an empty reverse
+              // geometry is deliberate and does not make the route asymmetric.
+              isSymmetricSingleLine: (detourDirectionMode === "TWO_WAY" && !twoWayDividedDetour) ||
+                Boolean(separation?.isSymmetricSingleLine),
               detourGoogleMapsUrlFwd,
               detourGoogleMapsUrlRev,
               detourRoadCondition,

@@ -816,8 +816,9 @@ export function DetourEditModal({
                 <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Google Maps URL ที่เจ้าหน้าที่ตรวจสอบและอนุมัติแล้ว (Optional)</span>
               </span>
-              <span className="text-[10px] text-slate-400">ถ้ามี จะใช้นำทางแทนการคำนวณอัตโนมัติ</span>
+              <span className="text-[10px] text-slate-400">เว้นว่างเพื่อใช้ลิงก์อัตโนมัติแยกตามทิศ</span>
             </div>
+            <p id="edit-detour-gmaps-help" className="text-xs text-slate-300">ใช้ลิงก์ Google Maps แบบเต็มที่มี api=1 และพิกัดต้นทาง–ปลายทางตรงกับทิศที่เลือก ไม่รองรับลิงก์ย่อ</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label htmlFor="edit-detour-gmaps-url-fwd" className="text-[11px] text-slate-300 block mb-1">
@@ -828,7 +829,8 @@ export function DetourEditModal({
                   type="url"
                   value={editDetourGoogleMapsUrlFwd}
                   onChange={(e) => setEditDetourGoogleMapsUrlFwd(e.target.value)}
-                  placeholder="https://maps.app.goo.gl/... หรือ Google Maps URL"
+                  aria-describedby="edit-detour-gmaps-help"
+                  placeholder="https://www.google.com/maps/dir/?api=1&origin=…&destination=…"
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 font-mono"
                 />
               </div>
@@ -841,7 +843,8 @@ export function DetourEditModal({
                   type="url"
                   value={editDetourGoogleMapsUrlRev}
                   onChange={(e) => setEditDetourGoogleMapsUrlRev(e.target.value)}
-                  placeholder="https://maps.app.goo.gl/... หรือ Google Maps URL"
+                  aria-describedby="edit-detour-gmaps-help"
+                  placeholder="https://www.google.com/maps/dir/?api=1&origin=…&destination=…"
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 font-mono"
                 />
               </div>

@@ -1447,6 +1447,10 @@ test("public overview A and B use the same anchored inspector, retaining the cho
 
 test("public recommendation preserves its choice while endpoints open the matching direction directly", async ({ page, isMobile }) => {
   const data = createMockPayload();
+  const forwardHref = "https://www.google.com/maps/dir/?api=1&origin=6.78%2C101.13&destination=6.81%2C101.17&waypoints=6.796%2C101.14";
+  const reverseHref = "https://www.google.com/maps/dir/?api=1&origin=6.81%2C101.17&destination=6.78%2C101.13&waypoints=6.802%2C101.16";
+  Object.assign(data.detourRoutes[0].detour_meta, { google_maps_url_forward: forwardHref, google_maps_url_reverse: reverseHref });
+  await page.context().route("https://www.google.com/maps/dir/**", route => route.fulfill({ body: "Test navigation" }));
   await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: data }));
   await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   for (const reverse of [false, true]) {
@@ -1462,7 +1466,7 @@ test("public recommendation preserves its choice while endpoints open the matchi
     await expect(maps(detail)).toHaveCount(0);
     await detail.locator(`[data-public-detour-direction="${reverse ? "REVERSE" : "FORWARD"}"]`).click();
     const url = await maps(detail).getAttribute("href");
-    expect(url).toBeTruthy();
+    expect(url).toBe(reverse ? reverseHref : forwardHref);
     const parsed = new URL(url!);
     expect(parsed.searchParams.get("origin")).toBe(reverse ? "6.81,101.17" : "6.78,101.13");
     expect(parsed.searchParams.get("destination")).toBe(reverse ? "6.78,101.13" : "6.81,101.17");
@@ -1472,11 +1476,14 @@ test("public recommendation preserves its choice while endpoints open the matchi
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-start").press("Enter");
     const popup = page.locator("[data-detour-endpoint]");
     const hrefA = await maps(popup).getAttribute("href");
-    expect(new URL(hrefA!).searchParams.get("origin")).toBe("6.78,101.13");
+    expect(hrefA).toBe(forwardHref);
     await page.keyboard.press("Escape");
     await page.locator(".hdms-focus-endpoint.doh-detour-photo-end").press("Enter");
     const hrefB = await maps(popup).getAttribute("href");
-    expect(new URL(hrefB!).searchParams.get("origin")).toBe("6.81,101.17");
+    expect(hrefB).toBe(reverseHref);
+    const [opened] = await Promise.all([page.waitForEvent("popup"), maps(popup).click()]);
+    await opened.waitForURL(reverseHref);
+    await opened.close();
     await expect(focusBar).toContainText(reverse ? "ขากลับ (B → A)" : "ขาไป (A → B)");
   }
 });

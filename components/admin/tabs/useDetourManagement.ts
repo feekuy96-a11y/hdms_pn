@@ -33,6 +33,7 @@ import {
   detourDurationSeconds as readDetourDurationSeconds,
   sortDetoursByOrder,
 } from "@/lib/detour-presentation";
+import { readDetourManualNavigationLink, validateChangedDetourManualNavigationLinks, writeDetourManualNavigationLinks } from "@/lib/detour-navigation";
 import { parseFloodDirectionMeta } from "@/lib/flood-event-schema";
 import { getLinkedEventsForDetour, type LinkedFloodEventEntry } from "@/lib/event-detour-links";
 import { exportLineFeatures, GisExportFormat, parseLineCoordinates } from "@/lib/gis-export";
@@ -356,8 +357,8 @@ export function useDetourManagement({
     setEditDetourDesc(d.description || "");
     setEditIsActive(d.is_active !== false);
     setEditDetourAdviceView("COMBINED");
-    setEditDetourGoogleMapsUrlFwd(d.detour_meta?.google_maps_url_forward || d.detour_meta?.google_maps_url || "");
-    setEditDetourGoogleMapsUrlRev(d.detour_meta?.google_maps_url_reverse || "");
+    setEditDetourGoogleMapsUrlFwd(readDetourManualNavigationLink(d.detour_meta, "FORWARD"));
+    setEditDetourGoogleMapsUrlRev(readDetourManualNavigationLink(d.detour_meta, "REVERSE"));
     const fwdSec = readDetourDurationSeconds(d.detour_meta, "FORWARD");
     const revSec = readDetourDurationSeconds(d.detour_meta, "REVERSE");
     setEditDetourDurationMinFwd(fwdSec ? String(Math.max(1, Math.round(fwdSec / 60))) : "");
@@ -480,6 +481,14 @@ export function useDetourManagement({
       return;
     }
 
+    const navigationError = validateChangedDetourManualNavigationLinks(
+      editingDetour, editingDetour.detour_meta, editDetourGoogleMapsUrlFwd, editDetourGoogleMapsUrlRev,
+    );
+    if (navigationError) {
+      onToast(navigationError);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const linkedFlood = floodList.find((f) => f.id === editDetourRefId);
@@ -512,18 +521,7 @@ export function useDetourManagement({
           : {}),
         eventId: linkedEventId,
       };
-      if (editDetourGoogleMapsUrlFwd.trim()) {
-        updatedDetourMeta.google_maps_url_forward = editDetourGoogleMapsUrlFwd.trim();
-        updatedDetourMeta.google_maps_url = editDetourGoogleMapsUrlFwd.trim();
-      } else {
-        delete updatedDetourMeta.google_maps_url_forward;
-        delete updatedDetourMeta.google_maps_url;
-      }
-      if (editDetourGoogleMapsUrlRev.trim()) {
-        updatedDetourMeta.google_maps_url_reverse = editDetourGoogleMapsUrlRev.trim();
-      } else {
-        delete updatedDetourMeta.google_maps_url_reverse;
-      }
+      writeDetourManualNavigationLinks(updatedDetourMeta, editDetourGoogleMapsUrlFwd, editDetourGoogleMapsUrlRev);
       if (editDetourRoadCondition.trim()) {
         updatedDetourMeta.road_condition = editDetourRoadCondition.trim();
       } else {

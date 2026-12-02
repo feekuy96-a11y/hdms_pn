@@ -1,3 +1,4 @@
+import { writeDetourManualNavigationLinks } from "@/lib/detour-navigation";
 import {
   type DetourPointLocationSource,
   type DetourPointPhoto,
@@ -366,10 +367,9 @@ export function buildDetourMetaPayload(params: BuildDetourMetaPayloadParams): Re
     verified_no_closed_overlap: closedRoadConflictsCount === 0,
     carriageway_type: isSymmetricSingleLine ? "SINGLE_CENTERLINE" : "ASYMMETRIC_DETOUR",
     eventId: linkedEventId,
-    ...(detourGoogleMapsUrlFwd.trim() ? { google_maps_url_forward: detourGoogleMapsUrlFwd.trim(), google_maps_url: detourGoogleMapsUrlFwd.trim() } : {}),
-    ...(detourGoogleMapsUrlRev.trim() ? { google_maps_url_reverse: detourGoogleMapsUrlRev.trim() } : {}),
     ...(detourRoadCondition.trim() ? { road_condition: detourRoadCondition.trim() } : {}),
   };
+  writeDetourManualNavigationLinks(nextMeta, detourGoogleMapsUrlFwd, detourGoogleMapsUrlRev);
   if (hasFwdMin) {
     nextMeta.forward_duration_min = Math.round(parsedFwdMin);
     nextMeta.forward_duration_s = Math.round(parsedFwdMin * 60);
