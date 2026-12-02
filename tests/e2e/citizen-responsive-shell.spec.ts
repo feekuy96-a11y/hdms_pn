@@ -707,6 +707,10 @@ test("flood breakdown uses shared status signs and full gradients in both themes
 });
 
 test("summary holds one unabridged horizontal row with three-digit counts at 320px", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route(/^https:\/\/(?:ms\.longdo\.com|(?:[a-z]+\.)?tile\.openstreetmap\.org)\//, route =>
+    route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>' }));
+
   // Map totals now count drawn geometry, not records without usable coordinates.
   const shape = (i: number) => {
     const lon = 101.08 + (i % 32) * .009;
