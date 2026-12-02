@@ -1946,6 +1946,12 @@ for (const admin of [false, true]) {
         direction_meta: { eventId: "EV-LINKED", sideCode: "LT", trafficStatusDetail: "NO_SMALL_VEHICLES" },
       },
       {
+        ...floodBase, id: "F-NEAR", route_no: "43", traffic_status: "CLOSED", water_level_cm: 60,
+        lon_start: 101.132, lat_start: 6.78803,
+        coordinates_json: [[101.132, 6.78803], [101.134, 6.78803]],
+        direction_meta: { eventId: "EV-LINKED", sideCode: "RT" },
+      },
+      {
         ...floodBase, id: "F-UNKNOWN", route_no: "43", traffic_status: "ONE_LANE", water_level_cm: 0,
         lon_start: 101.15, lat_start: 6.805,
         coordinates_json: [[101.15, 6.805], [101.164, 6.805]],
@@ -1986,6 +1992,26 @@ for (const admin of [false, true]) {
     await expect(page.locator(".doh-map-capsule-pin")).toHaveCount(0);
     await expect(primary).toBeInViewport();
     await expect(page.locator('[data-focus-linked-flood-id="F-UNKNOWN"]')).toHaveClass(/doh-capsule-amber/);
+    const nearby = page.locator('[data-focus-linked-flood-id="F-NEAR"]');
+    await expect(nearby).toHaveText(/ทล\.43.*ผ่านไม่ได้/);
+    await expect(nearby).toHaveClass(/doh-capsule-red/);
+    await expect(nearby).toBeInViewport();
+    await expect.poll(() => page.evaluate(() => {
+      const parts = ["F-LINKED", "F-NEAR", "F-UNKNOWN"].map(id => {
+        const node = document.querySelector(`[data-focus-linked-flood-id="${id}"]`);
+        const anchor = node?.closest(".hdms-focus-linked-flood")?.getBoundingClientRect();
+        const badge = node?.getBoundingClientRect();
+        return anchor && badge ? { anchor, badge } : null;
+      });
+      const [a, b, distinct] = parts;
+      if (!a || !b || !distinct) return false;
+      const contains = (rect: DOMRect, x: number, y: number) =>
+        rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom;
+      return Math.hypot(a.anchor.left - b.anchor.left, a.anchor.top - b.anchor.top) < 5 &&
+        (a.badge.bottom <= b.badge.top || b.badge.bottom <= a.badge.top) &&
+        ![a.badge, b.badge].some(rect => [a, b].some(({ anchor }) => contains(rect, anchor.left, anchor.top))) &&
+        distinct.anchor.top - distinct.badge.bottom >= 7;
+    })).toBe(true);
     await expect(page.locator('[data-focus-linked-flood-id="F-NO-LINE"]')).toHaveAttribute("data-focus-flood-anchor", "recorded-point");
     await expect(page.locator('[data-focus-linked-flood-id="F-CLEARED"], [data-focus-linked-flood-id="F-STALE"]')).toHaveCount(0);
 
