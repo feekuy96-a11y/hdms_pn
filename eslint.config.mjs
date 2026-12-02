@@ -19,5 +19,5 @@ export default defineConfig([
       "react-hooks/refs": "off",
     },
   },
-  globalIgnores(["work/**", "outputs/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "data/**"]),
+  globalIgnores(["work/**", "outputs/**", ".next/**", "out/**", "build/**", "next-env.d.ts", "data/**", "public/_generated/maplibre-basemap/**"]),
 ]);

@@ -1,0 +1,6 @@
+.host { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.host > :global(.maplibregl-canvas-container) > canvas { position: absolute; inset: 0; }
+.shown { opacity: 1; }
+/* Hide only the main raster tiles. Never hide nested popup preview maps. */
+.active > :global(.hdms-map-canvas) { background-color: transparent !important; }
+.active > :global(.hdms-map-canvas) > :global(.leaflet-map-pane) > :global(.leaflet-tile-pane) { opacity: 0 !important; }

@@ -46,3 +46,5 @@ next-env.d.ts
 /.cache/geothai/
 /public/boundaries/th/
 /public/boundaries/th-*.tmp/
+
+/public/_generated/maplibre-basemap/
