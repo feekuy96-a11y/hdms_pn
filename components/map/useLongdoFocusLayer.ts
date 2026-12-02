@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type RefObject } from "react";
-import type { LayerGroup, Map as LeafletMap, Renderer } from "leaflet";
+import type { LayerGroup, Map as LeafletMap, Marker, Renderer } from "leaflet";
 import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
 import { isDetourDirectionAllowed } from "@/lib/detour-presentation";
@@ -28,6 +28,40 @@ import {
 } from "./longdo-map-popups";
 import { resolveMapDetourDash } from "./useLongdoRouteLayers";
 import type { MapVisibleIncidentSummary } from "./LongdoGisMap";
+
+/** Lay out rendered labels, not geography. Leaflet markers remain on the exact saved anchors. */
+function layoutLinkedFloodBadges(markers: Marker[], map: LeafletMap): void {
+  const gap = 10;
+  const minGap = 4;
+  const mapBounds = map.getContainer().getBoundingClientRect();
+  const placed: { left: number; right: number; top: number; bottom: number }[] = [];
+  for (const marker of markers) {
+    const icon = marker.getElement();
+    const box = icon?.querySelector<HTMLElement>("[data-focus-flood-badge-box]");
+    const leader = icon?.querySelector<HTMLElement>("[data-focus-flood-leader]");
+    if (!icon || !box || !leader || !box.offsetHeight) continue;
+    const anchor = icon.getBoundingClientRect();
+    const height = box.offsetHeight;
+    const left = anchor.left - box.offsetWidth / 2;
+    const right = left + box.offsetWidth;
+    const above = anchor.top - gap - height;
+    const horizontalMatches = placed.filter(rect => left < rect.right + minGap && right > rect.left - minGap);
+    const clear = (top: number) => horizontalMatches.every(rect => top + height + minGap <= rect.top || top >= rect.bottom + minGap);
+    const candidates = [above, anchor.top + gap];
+    // Prefer the nearest unobstructed side, then extend only the colliding stack.
+    candidates.push(...horizontalMatches.flatMap(rect => [rect.top - height - minGap, rect.bottom + minGap])
+      .sort((a, b) => Math.abs(a - above) - Math.abs(b - above)));
+    const top = candidates.find(y => (y + height <= anchor.top - gap || y >= anchor.top + gap) &&
+        y >= mapBounds.top && y + height <= mapBounds.bottom && clear(y)) ??
+      candidates.find(y => (y + height <= anchor.top - gap || y >= anchor.top + gap) && clear(y)) ?? above;
+    const offset = top - anchor.top;
+    box.style.top = `${offset}px`;
+    placed.push({ left, right, top, bottom: top + height });
+    const labelEdge = offset < 0 ? offset + height : offset;
+    leader.style.top = `${Math.min(0, labelEdge)}px`;
+    leader.style.height = `${Math.abs(labelEdge)}px`;
+  }
+}
 
 interface FocusLayerOptions {
   mapReady: boolean;
@@ -68,6 +102,7 @@ export function useLongdoFocusLayer({
     const allPoints: ([number, number] | null)[] = [];
     const focusedFloodIds: string[] = [];
     const linkedFloodGroups: string[][] = [];
+    let cleanupLinkedBadgeLayout: (() => void) | undefined;
     const focusedDetourIds = new Set<string>();
     const requestedEndpoint: { marker?: ReturnType<typeof L.marker> } = {};
     const shouldOpenDirectionEndpoint = publicMode && gisFocus.openDirectionEndpoint &&
@@ -126,16 +161,32 @@ export function useLongdoFocusLayer({
         if (segmentIds.length) linkedFloodGroups.push(segmentIds);
       }
 
-      for (const { position, badges } of badgesByAnchor.values()) {
+      const badgeMarkers = Array.from(badgesByAnchor.values(), ({ position, badges }) =>
         L.marker(position, {
           interactive: false, keyboard: false, zIndexOffset: 850,
           icon: L.divIcon({
             className: "hdms-focus-linked-flood pointer-events-none",
             iconSize: [0, 0],
-            html: `<div style="transform:translate(-50%,-50%);width:max-content" class="grid justify-items-center gap-1">${badges.join("")}</div>`,
+            html: `<span aria-hidden="true" data-focus-flood-leader class="absolute left-0 w-px bg-slate-500" style="top:-10px;height:10px"></span>
+              <div data-focus-flood-badge-box style="position:absolute;left:0;top:calc(-10px - 1.5rem);transform:translateX(-50%);width:max-content" class="grid justify-items-center gap-1">${badges.join("")}</div>`,
           }),
-        }).addTo(group);
-      }
+        }).addTo(group)
+      );
+      if (!badgeMarkers.length) return;
+      let frame: number | undefined;
+      const scheduleLayout = () => {
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          frame = undefined;
+          layoutLinkedFloodBadges(badgeMarkers, map);
+        });
+      };
+      scheduleLayout();
+      map.on("moveend zoomend resize", scheduleLayout);
+      cleanupLinkedBadgeLayout = () => {
+        map.off("moveend zoomend resize", scheduleLayout);
+        if (frame !== undefined) cancelAnimationFrame(frame);
+      };
     };
 
     const drawDetourFocusOverlay = (
@@ -364,6 +415,7 @@ export function useLongdoFocusLayer({
     }
 
     return () => {
+      cleanupLinkedBadgeLayout?.();
       group.clearLayers();
     };
   }, [mapReady, gisFocus, systemData, mapStyles, publicMode, onPublicMapSummaryChange, rendererRef, leafletRef, leafletMapRef, focusGroupRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef, mapContainerRef, isProgrammaticMoveRef]);
