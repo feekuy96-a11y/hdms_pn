@@ -28,8 +28,10 @@ test("renderer startup and vector paint each have their own fallback timeout", (
     stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
     expect(container.style.isolation).toBe("isolate");
     expect(frame.style).toHaveProperty("cssText", expect.stringContaining("z-index:-1;pointer-events:none"));
-    mock.timers.tick(21_000);
+    // A cold document can miss the former 24-second handshake deadline.
+    mock.timers.tick(30_000);
     expect(fallback.mock.callCount()).toBe(0);
+    expect(raster.style.visibility).toBe("");
     emit("listen");
     expect(send.mock.callCount()).toBe(1);
     mock.timers.tick(21_000);
@@ -43,8 +45,18 @@ test("renderer startup and vector paint each have their own fallback timeout", (
     expect(raster.style.visibility).toBe("");
     expect(container.style.isolation).toBe("auto");
     stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
-    mock.timers.tick(24_001);
+    mock.timers.tick(35_999);
+    expect(fallback.mock.callCount()).toBe(0);
+    mock.timers.tick(1);
     expect(fallback.mock.callCount()).toBe(1);
+    stop();
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
+    emit("listen");
+    mock.timers.tick(23_999);
+    expect(fallback.mock.callCount()).toBe(1);
+    expect(raster.style.visibility).toBe("");
+    mock.timers.tick(1);
+    expect(fallback.mock.callCount()).toBe(2);
   } finally {
     stop?.();
     mock.reset();

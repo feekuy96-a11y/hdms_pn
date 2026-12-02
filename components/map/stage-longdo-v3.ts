@@ -2,6 +2,8 @@ import type { Map as LeafletMap } from "leaflet";
 
 const CHANNEL = "hdms-longdo-osm-v3";
 const RENDERER_ORIGIN = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site";
+const RENDERER_STARTUP_TIMEOUT_MS = 36_000;
+const VECTOR_PAINT_TIMEOUT_MS = 24_000;
 const CREDIT = '© <a href="https://map.longdo.com/" target="_blank" rel="noopener noreferrer">Longdo Map</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
 
 export function longdoVectorKey() {
@@ -35,7 +37,9 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   let connected = false;
   let raf = 0;
   // Keep the two network stages independent: renderer startup must not consume the SDK budget.
-  let timeout = setTimeout(onFailure, 24_000);
+  // A cold renderer document can arrive just after 24s. Give its handshake a
+  // bounded grace period without extending the higher-cost SDK/paint stage.
+  let timeout = setTimeout(onFailure, RENDERER_STARTUP_TIMEOUT_MS);
 
   function sync(type: "init" | "view") {
     if (closed || !iframe.contentWindow) return;
@@ -55,7 +59,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     if (event.data.type === "listen" && !connected) {
       connected = true;
       clearTimeout(timeout);
-      timeout = setTimeout(onFailure, 24_000);
+      timeout = setTimeout(onFailure, VECTOR_PAINT_TIMEOUT_MS);
       sync("init");
     }
     if (event.data.type === "failed" && connected) onFailure();
