@@ -4,7 +4,6 @@ import { LAYER_CONFIG } from "@/lib/constants";
 import {
   dashArrayFor,
   escapeHtml,
-  raisePathLayers,
   toLeafletLatLng,
 } from "./longdo-map-popups";
 
@@ -263,5 +262,4 @@ export function renderDraftAndConflictLayer({
     });
   });
 
-  raisePathLayers(group);
 }

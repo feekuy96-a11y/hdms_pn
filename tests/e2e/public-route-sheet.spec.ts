@@ -76,7 +76,14 @@ test(`${admin ? "admin" : "public"} highway popup restores the search filter aft
   }
   if (admin) {
     await page.getByRole("button", { name: "เลือกจุด A", exact: true }).click();
-    await expect.poll(async () => (await readPublicLayerOpacities(page)).highwayFeatures["MAIN_HIGHWAY:2"].opacity).toBeGreaterThan(0);
+    await expect(page.getByRole("group", { name: "เปรียบเทียบแนวเส้น" })).toBeVisible();
+    await expect.poll(async () => Object.keys((await readPublicLayerOpacities(page)).highwayFeatures)).toEqual([]);
+    await page.getByRole("button", { name: "เสร็จสิ้น / ปิดโหมด", exact: true }).click();
+    await expect(page.getByRole("group", { name: "เปรียบเทียบแนวเส้น" })).toHaveCount(0);
+    await expect.poll(async () => {
+      const { highwayFeatures } = await readPublicLayerOpacities(page);
+      return [0, 1, 2].map((i) => (highwayFeatures[`MAIN_HIGHWAY:${i}`]?.opacity ?? 0) > 0);
+    }).toEqual([true, true, false]);
   }
 });
 }

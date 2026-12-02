@@ -9,7 +9,8 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   const send = mock.fn();
   const frame = { style: {}, dataset: {}, setAttribute() {}, remove: mock.fn(), contentWindow: { postMessage: send } };
   const raster = { style: {visibility: ""} };
-  const map = { getContainer: () => ({ prepend() {} }), getPane: () => raster,
+  const container = { style: { isolation: "auto" }, prepend() {} };
+  const map = { getContainer: () => container, getPane: () => raster,
     getCenter: () => ({lat: 6, lng: 101}), getZoom: () => 11, on() {}, off() {} } as unknown as Parameters<typeof stageLongdoVector>[0];
   const ready = mock.fn();
   const fallback = mock.fn();
@@ -25,6 +26,8 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   }
   try {
     stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
+    expect(container.style.isolation).toBe("isolate");
+    expect(frame.style).toHaveProperty("cssText", expect.stringContaining("z-index:-1;pointer-events:none"));
     mock.timers.tick(21_000);
     expect(fallback.mock.callCount()).toBe(0);
     emit("listen");
@@ -38,6 +41,7 @@ test("renderer startup and vector paint each have their own fallback timeout", (
     expect(fallback.mock.callCount()).toBe(0);
     stop();
     expect(raster.style.visibility).toBe("");
+    expect(container.style.isolation).toBe("auto");
     stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
     mock.timers.tick(24_001);
     expect(fallback.mock.callCount()).toBe(1);

@@ -165,16 +165,6 @@ export function dashArrayFor(style: { pattern?: string; dashArray?: string } | u
         : undefined;
 }
 
-// Bring path layers of the given groups to the top of the shared canvas, in the order given.
-// Highway lines are never touched, so they stay at the bottom without re-sorting thousands of paths.
-export function raisePathLayers(...groups: any[]) {
-  groups.forEach((group) => {
-    group?.eachLayer?.((layer: any) => {
-      if (typeof layer.bringToFront === "function") layer.bringToFront();
-    });
-  });
-}
-
 // ---- Popup HTML builders (called lazily, only when a popup is actually opened) ----
 
 function getResponsivePopupOptions(

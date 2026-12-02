@@ -1225,8 +1225,15 @@ for (const type of ["flood", "detour"] as const) {
       }],
     };
     const writes: string[] = [];
+    const vectorRenderer = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site/";
+    if (type === "detour") await page.route(vectorRenderer, (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<style>body{background:#85bf85}</style><script>const c="hdms-longdo-osm-v3";parent.postMessage({channel:c,type:"listen"},"*");addEventListener("message",e=>{if(e.data.channel===c&&e.data.type==="init")parent.postMessage({channel:c,type:"painted"},"*")});</script>',
+    }));
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
+      if (url.href === vectorRenderer) return route.fallback();
+      if (url.hostname.endsWith("arcgisonline.com")) return route.fulfill({ status: 503 });
       if (url.hostname === "ms.longdo.com" || url.hostname.endsWith("tile.openstreetmap.org")) {
         return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#ebeff0"/></svg>' });
       }
@@ -1247,7 +1254,7 @@ for (const type of ["flood", "detour"] as const) {
       }
       return url.origin === new URL(baseURL!).origin ? route.continue() : route.abort();
     });
-    await page.goto(base + "/admin/");
+    await page.goto(base + "/admin/" + (type === "detour" ? "?preview=longdo-osm" : ""));
     const reference = page.locator(".doh-saved-edit-line");
     const mapSurface = page.locator("[data-hdms-map]").first();
     const hasOverview = () => mapSurface.evaluate(node => {
@@ -1327,6 +1334,51 @@ for (const type of ["flood", "detour"] as const) {
       const countAB = await handles.count();
       if (isMobile) await midpoint.tap(); else await midpoint.click();
       await expect(handles).toHaveCount(countAB + 1);
+
+      // A rejected raster must not remount the active drawing or lose its history.
+      const toolbar = mapSurface.getByRole("group", { name: "เครื่องมือแผนที่" });
+      const layerButton = toolbar.getByRole("button", { name: "เลเยอร์", exact: true });
+      const panel = mapSurface.getByRole("region", { name: "เลเยอร์และสัญลักษณ์แผนที่" });
+      const layerSelector = panel.getByRole("combobox", { name: "เลือกแผนที่ฐาน" });
+      const canvasBefore = await draftCanvases.first().elementHandle();
+      const readZoom = () => mapSurface.evaluate((node) => JSON.parse(
+        node.querySelector<HTMLElement>("[data-public-layer-opacities]")?.dataset.publicLayerOpacities ?? "{}"
+      ).zoom as number);
+      const zoomBefore = await readZoom();
+      expect(zoomBefore).toEqual(expect.any(Number));
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      await layerSelector.selectOption("sat");
+      await expect(panel.getByRole("status")).toHaveText("โหลด ดาวเทียม ไม่สำเร็จ ยังแสดง Longdo");
+      await expect(mapSurface).toHaveAttribute("data-active-base-map", "longdo");
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      expect(await readZoom()).toBe(zoomBefore);
+      expect(await draftCanvases.first().evaluate((current, previous) => current === previous, canvasBefore)).toBe(true);
+      expect(await savedPathLengths()).toEqual(originalLengths);
+      await expect(handles).toHaveCount(countAB + 1);
+      await expect.poll(hasOverview).toEqual([false, false, false]);
+
+      // Optional fixture-key build also checks the actual vector iframe versus
+      // the working canvas and an edit gesture while the frame is active.
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      const acceptsVector = await layerSelector.getByRole("option").filter({ hasText: "Longdo OSM Vector" }).count() > 0;
+      if (acceptsVector) {
+        await layerSelector.selectOption("longdo-osm");
+        const frame = mapSurface.locator('iframe[data-hdms-longdo-vector="active"]');
+        await expect(frame).toBeVisible();
+        await expect(frame).toHaveCSS("pointer-events", "none");
+        await expect(frame).toHaveCSS("z-index", "-1");
+      }
+      if (isMobile) await layerButton.tap(); else await layerButton.click();
+      if (acceptsVector) {
+        if (isMobile) await midpoint.tap(); else await midpoint.click();
+        await expect(handles).toHaveCount(countAB + 2);
+        await showForm();
+        await page.getByRole("button", { name: "ย้อนกลับ", exact: true }).click();
+        await showMap();
+        await expect(handles).toHaveCount(countAB + 1);
+        expect(await savedPathLengths()).toEqual(originalLengths);
+      }
+
       await showForm();
       await selectDir("ขากลับ B → A");
       await showMap();

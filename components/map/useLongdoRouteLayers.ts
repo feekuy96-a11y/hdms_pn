@@ -26,7 +26,6 @@ import {
   isFloodLineVisibleOnCurrentMap,
   labelPublicDetourEndpointMarker,
   parseRouteCoordinates,
-  raisePathLayers,
   toLeafletLatLng,
   type AnimatedLineEntry,
   type FloodLineEntry,
@@ -236,7 +235,6 @@ export interface UseLongdoRouteLayersParams {
   rendererRef: React.MutableRefObject<any>;
   detourGroupRef: React.MutableRefObject<any>;
   floodGroupRef: React.MutableRefObject<any>;
-  draftGroupRef: React.MutableRefObject<any>;
   detourLinesRef: React.MutableRefObject<Array<AnimatedLineEntry & { id: string; filterOpacity: number }>>;
   floodLinesRef: React.MutableRefObject<Record<string, FloodLineEntry & { baseOpacity: number; filterOpacity: number }>>;
   selectedFloodIdRef: React.MutableRefObject<string | null | undefined>;
@@ -271,7 +269,6 @@ export function useLongdoRouteLayers({
   rendererRef,
   detourGroupRef,
   floodGroupRef,
-  draftGroupRef,
   detourLinesRef,
   floodLinesRef,
   selectedFloodIdRef,
@@ -590,8 +587,6 @@ export function useLongdoRouteLayers({
       }
     };
     if (publicMode) map.on(DETOUR_DIRECTION_CHANGED, refreshDirectionLabels);
-    // Keep stacking order: highways (bottom) < detours < floods < drafts.
-    raisePathLayers(group, floodGroupRef.current, draftGroupRef.current);
     return () => {
       if (publicMode) map.off(DETOUR_DIRECTION_CHANGED, refreshDirectionLabels);
       incidentDetourSymbols.current = [];
@@ -770,7 +765,6 @@ export function useLongdoRouteLayers({
       });
     }
 
-    raisePathLayers(group, draftGroupRef.current);
     return () => {
       group.clearLayers();
       floodLinesRef.current = {};

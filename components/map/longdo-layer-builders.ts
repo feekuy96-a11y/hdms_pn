@@ -11,7 +11,6 @@ import {
   parseRouteCoordinates,
   routeCodeOf,
   routeNameOf,
-  resolveDetourPointPinCoord,
   toLeafletLatLng,
   type ShieldCandidate,
 } from "./longdo-map-popups";
@@ -208,21 +207,7 @@ export function resolveDetourDefaultDirection(
     : "FORWARD";
 }
 
-/** ดึงพิกัดจุดเริ่มต้น A และจุดสิ้นสุด B สำหรับหมุดภาพทางเข้า (คงลำดับพิกัด [lon, lat] จาก fwdCoords) */
-export function resolveDetourPhotoPointCoords(
-  detour: DetourRoute,
-  fwdCoords: [number, number][]
-) {
-  const resolveEndpoint = (lat: number, lon: number, photo: NonNullable<DetourRoute["detour_meta"]>["start_point_photo"], fallback?: [number, number]) =>
-    Number.isFinite(lat) && Number.isFinite(lon) && lat !== 0 && lon !== 0 &&
-      Math.abs(lat) <= 90 && Math.abs(lon) <= 180
-      ? { lat, lon }
-      : resolveDetourPointPinCoord(photo, fallback?.[1] ?? NaN, fallback?.[0] ?? NaN);
-  return {
-    start: resolveEndpoint(detour.lat_start, detour.lon_start, detour.detour_meta?.start_point_photo, fwdCoords[0]),
-    end: resolveEndpoint(detour.lat_end, detour.lon_end, detour.detour_meta?.end_point_photo, fwdCoords[fwdCoords.length - 1]),
-  };
-}
+export { resolveDetourPhotoPointCoords } from "@/lib/detour-saved-pins";
 
 function markerHex(color: string, fallback: string) {
   return /^#[0-9a-f]{6}$/i.test(color) ? color : fallback;
