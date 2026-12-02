@@ -46,6 +46,8 @@ export interface RenderDraftAndConflictLayerParams {
   draftReverseWaypoints: [number, number][];
   draftConflictPoints: [number, number][];
   draftPickMarkers: DraftPickMarkerPoint[];
+  detourTurnDirection?: "FORWARD" | "REVERSE";
+  inspectDraftTurnRef: React.MutableRefObject<(() => void) | undefined>;
   detourTurnMarkers?: import("@/lib/detour-turn-preview").DetourTurnPoint[];
   draftMode: "FLOOD" | "DETOUR";
   mapStyles: NonNullable<SystemDataPayload["mapStyles"]>;
@@ -73,6 +75,7 @@ export function renderDraftAndConflictLayer({
   draftReverseWaypoints,
   draftConflictPoints,
   draftPickMarkers,
+  detourTurnDirection, inspectDraftTurnRef,
   detourTurnMarkers,
   draftMode,
   mapStyles,
@@ -116,6 +119,13 @@ export function renderDraftAndConflictLayer({
     draftLineRef.current = draftLine;
     draftLine.on("click", (event: any) => {
       const mode = adminPickModeRef.current;
+
+      if (!mode && !vertexEditable && (detourTurnDirection === "FORWARD"
+        || (detourTurnDirection === "REVERSE" && draftReverseCoordinates.length < 2))) {
+        L.DomEvent.stopPropagation(event);
+        inspectDraftTurnRef.current?.();
+        return;
+      }
       if (mode !== "ADD_WAYPOINT" && mode !== "ADD_REVERSE_WAYPOINT") return;
       L.DomEvent.stopPropagation(event);
       const point = event.latlng;
@@ -134,6 +144,11 @@ export function renderDraftAndConflictLayer({
     }).addTo(group);
     revDraftLineRef.current = revDraftLine;
     revDraftLine.on("click", (event: any) => {
+      if (!adminPickModeRef.current && !vertexEditable && detourTurnDirection === "REVERSE") {
+        L.DomEvent.stopPropagation(event);
+        inspectDraftTurnRef.current?.();
+        return;
+      }
       if (adminPickModeRef.current !== "ADD_REVERSE_WAYPOINT") return;
       L.DomEvent.stopPropagation(event);
       const point = event.latlng;
@@ -201,14 +216,15 @@ export function renderDraftAndConflictLayer({
   if (!vertexEditable) detourTurnMarkers?.forEach(({ number, coordinate: [lon, lat] }) => {
     const label = `จุดเลี้ยวที่ ${number}`;
     const icon = L.divIcon({
-      html: `<span class="flex h-8 w-8 items-center justify-center rounded-md border-2 border-current bg-amber-100 font-bold tabular-nums text-slate-950">${number}</span>`,
+      html: `<span aria-hidden="true" class="grid h-full w-full place-items-center"><span class="hdms-draft-detour-turn-dot flex h-[18px] w-[18px] items-center justify-center rounded-full border border-slate-500 bg-slate-50 text-[11px] font-semibold tabular-nums text-slate-700">${number}</span></span>`,
       className: "hdms-draft-detour-turn",
-      iconSize: [32, 32],
-      iconAnchor: [16, 16],
+      iconSize: [44, 44],
+      iconAnchor: [22, 22],
     });
-    L.marker([lat, lon], { icon, title: label, alt: label, zIndexOffset: 300 })
+    const marker = L.marker([lat, lon], { icon, title: label, alt: label, zIndexOffset: 300, bubblingMouseEvents: false })
       .bindPopup(label)
       .addTo(group);
+    marker.getElement()?.setAttribute("aria-label", label);
   });
 
   // Numbered draggable waypoints for forward path (A->B)

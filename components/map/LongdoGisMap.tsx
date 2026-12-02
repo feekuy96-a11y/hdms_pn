@@ -77,6 +77,9 @@ interface LongdoGisMapProps {
   draftReverseCoordinates?: [number, number][];
   draftWaypoints?: [number, number][];
   draftReverseWaypoints?: [number, number][];
+  detourTurnDirection?: "FORWARD" | "REVERSE";
+  onInspectDraftDetour?: () => void;
+  onDismissDraftDetour?: () => void;
   detourTurnMarkers?: import("@/lib/detour-turn-preview").DetourTurnPoint[];
   draftPickMarkers?: { lat: number; lon: number; label: string; mode: string; draggable?: boolean }[];
   draftDirectionMeta?: "TWO_WAY" | "FORWARD" | "REVERSE" | "UNKNOWN";
@@ -132,6 +135,7 @@ export function LongdoGisMap({
   draftReverseCoordinates = EMPTY_COORDS,
   draftWaypoints = EMPTY_COORDS,
   draftReverseWaypoints = EMPTY_COORDS,
+  detourTurnDirection, onInspectDraftDetour, onDismissDraftDetour,
   detourTurnMarkers,
   draftPickMarkers = EMPTY_PICK_MARKERS,
   draftDirectionMeta = "TWO_WAY",
@@ -265,6 +269,10 @@ export function LongdoGisMap({
   }, []);
 
   // Sync refs to avoid stale closures in Leaflet events
+  const dismissDraftTurnRef = useRef(onDismissDraftDetour);
+  dismissDraftTurnRef.current = onDismissDraftDetour;
+  const inspectDraftTurnRef = useRef(onInspectDraftDetour);
+  inspectDraftTurnRef.current = onInspectDraftDetour;
   const adminPickModeRef = useRef(adminPickMode);
   adminPickModeRef.current = adminPickMode;
   const onCoordinatePickedRef = useRef(onCoordinatePicked);
@@ -468,7 +476,10 @@ export function LongdoGisMap({
 
         // Handle map clicks for coordinate picking
         map.on("click", (e: any) => {
-          if (!adminPickModeRef.current) return;
+          if (!adminPickModeRef.current) {
+            dismissDraftTurnRef.current?.();
+            return;
+          }
           const lat = Number(e.latlng.lat.toFixed(6));
           const lon = Number(e.latlng.lng.toFixed(6));
           onCoordinatePickedRef.current?.(lat, lon, adminPickModeRef.current);
@@ -1193,6 +1204,8 @@ export function LongdoGisMap({
       draftReverseWaypoints,
       draftConflictPoints,
       draftPickMarkers,
+      detourTurnDirection: draftMode === "DETOUR" && !adminPickMode ? detourTurnDirection : undefined,
+      inspectDraftTurnRef,
       detourTurnMarkers: draftMode === "DETOUR" && !adminPickMode ? detourTurnMarkers : undefined,
       draftMode,
       mapStyles,
@@ -1209,7 +1222,7 @@ export function LongdoGisMap({
       revDraftLineRef.current = null;
       group.clearLayers();
     };
-  }, [mapReady, incomingGisLines, draftCoordinates, draftReverseCoordinates, draftWaypoints, draftReverseWaypoints, draftConflictPoints, draftPickMarkers, detourTurnMarkers, adminPickMode, draftMode, mapStyles, vertexEditable]);
+  }, [mapReady, incomingGisLines, draftCoordinates, draftReverseCoordinates, draftWaypoints, draftReverseWaypoints, draftConflictPoints, draftPickMarkers, detourTurnMarkers, detourTurnDirection, adminPickMode, draftMode, mapStyles, vertexEditable]);
 
   // 4f-arrows. Directional Arrow System (Items 2 & 4): Viewport-culled, zoom-gated directional arrows for highways, detours, and active draft previews.
   useEffect(() => {

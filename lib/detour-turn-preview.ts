@@ -1,4 +1,4 @@
-export type DetourTurnPoint = { number: number; coordinate: [number, number] };
+export type DetourTurnPoint = { direction: "FORWARD" | "REVERSE"; number: number; coordinate: [number, number] };
 export type DetourTurnPreview = {
   direction: "FORWARD" | "REVERSE";
   line: [number, number][];
