@@ -1,5 +1,8 @@
 import { draftFingerprint, parseDraftInput, type Save, type Shared } from "./contract.ts";
-import { BODY_LIMIT, type SavedDirection } from "./route-fields.ts";
+import { BODY_LIMIT, matchesDirectionUrl, type SavedDirection } from "./route-fields.ts";
+
+const retain = <T>(change: T | null | undefined, previous: T | undefined): T | undefined =>
+  change === undefined ? previous : change === null ? undefined : change;
 
 export const BUCKET = "hdms-split-detour-drafts-private";
 export type Backend = {
@@ -85,15 +88,16 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
         const directions = await Promise.all(Object.entries(row.details).map(async ([dir,detail]) => {
           if (dir !== "ab" && dir !== "ba") throw new Error("unexpected_direction");
           const endpoints = await Promise.all((["start","end"] as const).map(async slot => {
-            const {photoPath,coord,caption} = detail[slot];
-            if (!photoPath) return [slot,{coord,caption}];
+            const {photoPath,coord,caption,photoCoord,area} = detail[slot];
+            if (!photoPath) return [slot,{coord,caption,photoCoord,area}];
             if (!trustedPath(photoPath,row.detourId,dir,slot)) throw new Error("unexpected_media_path");
             const url = await backend.photos.sign(photoPath,300);
             const parsed = new URL(url);
             if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error("unexpected_signed_url");
-            return [slot,{coord,caption,url}];
+            return [slot,{coord,caption,photoCoord,area,url}];
           }));
-          return [dir,{line:detail.line,roadSide:detail.roadSide,routeNote:detail.routeNote,guidance:detail.guidance,...Object.fromEntries(endpoints)}];
+          return [dir,{line:detail.line,roadSide:detail.roadSide,routeNote:detail.routeNote,guidance:detail.guidance,
+            durationMinutes:detail.durationMinutes,surfaceCondition:detail.surfaceCondition,googleMapsUrl:detail.googleMapsUrl,...Object.fromEntries(endpoints)}];
         }));
         return reply({detourId:row.detourId,revision:row.revision,shared:row.shared,details:Object.fromEntries(directions)});
       }
@@ -135,15 +139,19 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
       const {detourId,direction} = input;
       const mode = current.shared?.mode;
       if (direction === "ab" && mode === "REVERSE_ONLY" || direction === "ba" && mode === "FORWARD_ONLY") return failed("direction_not_allowed");
-      const {start,end,...fields} = input.details;
+      const {start,end,durationMinutes,surfaceCondition,googleMapsUrl,...fields} = input.details;
       const previous = current.details?.[direction];
+      // Omitted metadata is preserved for older clients; an explicit null clears it.
+      const navigation = retain(googleMapsUrl,previous?.googleMapsUrl);
+      if (navigation && !matchesDirectionUrl(navigation,start.coord,end.coord)) return failed("invalid");
       if (current.details?.[direction === "ab" ? "ba" : "ab"]?.roadSide === fields.roadSide) return failed("duplicate_road_side");
       if (start.keepPhoto && !previous?.start.photoPath || end.keepPhoto && !previous?.end.photoPath) return failed("invalid");
 
       const staged: string[] = [];
       const attempt = crypto.randomUUID();
       async function materialize(slot:"start"|"end", endpoint:Save["details"]["start"]) {
-        const {photo,keepPhoto,...rest} = endpoint;
+        const {photo,keepPhoto,photoCoord,area,...base} = endpoint;
+        const rest = {...base,photoCoord:retain(photoCoord,previous?.[slot].photoCoord),area:retain(area,previous?.[slot].area)};
         if (keepPhoto) {
           const path = previous?.[slot].photoPath;
           if (!path || !trustedPath(path,detourId,direction,slot)) throw new Error("unexpected_media_path");
@@ -156,7 +164,8 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
         return {...rest,photoPath};
       }
       let next: SavedDirection;
-      try { next = {...fields,start:await materialize("start",start),end:await materialize("end",end)}; }
+      try { next = {...fields,durationMinutes:retain(durationMinutes,previous?.durationMinutes),
+        surfaceCondition:retain(surfaceCondition,previous?.surfaceCondition),googleMapsUrl:navigation,start:await materialize("start",start),end:await materialize("end",end)}; }
       catch { await remove(staged); return failed("photo_upload_failed"); }
       let result: Rpc;
       try { result = await load({...writeArgs,p_action:input.action,p_direction:direction,p_payload:next}); }

@@ -1,13 +1,19 @@
+import { matchApprovedNavigationAnchors } from "../_shared/google-maps-ordered-anchors.ts";
+
 export const PHOTO_LIMIT = 2 * 1024 * 1024;
 export const BODY_LIMIT = 6 * 1024 * 1024;
 export type Direction = "ab" | "ba";
 export type RoadSide = "left" | "right";
 type Coord = [number, number];
 type Media = { mimeType: string; bytes: Uint8Array };
-type Endpoint = { coord: Coord; caption?: string; keepPhoto?: true; photo?: Media };
-export type SavedEndpoint = { coord: Coord; caption?: string; photoPath?: string };
-export type SavedDirection = { start: SavedEndpoint; end: SavedEndpoint; roadSide?: RoadSide; line: Coord[]; routeNote?: string; guidance?: string };
-export type SaveDirection = Omit<SavedDirection, "start" | "end" | "roadSide"> & { start: Endpoint; end: Endpoint; roadSide: RoadSide };
+type Area = { subdistrict?: string; district?: string; province?: string };
+type EndpointExtras = { photoCoord: Coord; area: Area };
+type DirectionExtras = { durationMinutes: number; surfaceCondition: string; googleMapsUrl: string };
+type Updates<T> = { [K in keyof T]?: T[K] | null };
+type Endpoint = { coord: Coord; caption?: string; keepPhoto?: true; photo?: Media } & Updates<EndpointExtras>;
+export type SavedEndpoint = { coord: Coord; caption?: string; photoPath?: string } & Partial<EndpointExtras>;
+export type SavedDirection = { start: SavedEndpoint; end: SavedEndpoint; roadSide?: RoadSide; line: Coord[]; routeNote?: string; guidance?: string } & Partial<DirectionExtras>;
+export type SaveDirection = Omit<SavedDirection, "start" | "end" | "roadSide" | keyof DirectionExtras> & Updates<DirectionExtras> & { start: Endpoint; end: Endpoint; roadSide: RoadSide };
 function invalid(): never { throw new Error("invalid"); }
 function record(value: unknown, allowed: string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
@@ -26,6 +32,27 @@ function optionalText(value: unknown, max: number) {
   if (typeof value !== "string" || value.length > max || value.includes("\u0000")) invalid();
   return value.trim() || undefined;
 }
+function area(value: unknown): Area {
+  const a = record(value, ["subdistrict","district","province"]);
+  const normalized = { subdistrict: optionalText(a.subdistrict, 120), district: optionalText(a.district, 120), province: optionalText(a.province, 120) };
+  if (!Object.values(normalized).some(Boolean)) invalid();
+  return normalized;
+}
+
+function duration(value: unknown) {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 1440) invalid();
+  return value;
+}
+
+function optionalUpdateText(value: unknown, max: number) {
+  return value === null ? null : optionalText(value, max);
+}
+
+export function matchesDirectionUrl(value: string, start: Coord, end: Coord) {
+  return matchApprovedNavigationAnchors(value, [start[1],start[0]], [end[1],end[0]]) !== null;
+}
+
 const equal = (a: Coord, b: Coord) => a[0] === b[0] && a[1] === b[1];
 
 function photo(value: unknown): Media {
@@ -45,19 +72,24 @@ function photo(value: unknown): Media {
   return { mimeType, bytes };
 }
 function endpoint(value: unknown): Endpoint {
-  const input = record(value, ["coord","caption","keepPhoto","newPhoto"]);
+  const input = record(value, ["coord","caption","keepPhoto","newPhoto","photoCoord","area"]);
   if (input.keepPhoto !== undefined && input.keepPhoto !== true) invalid();
   if (input.keepPhoto === true && input.newPhoto !== undefined) invalid();
   return { coord: coord(input.coord), caption: optionalText(input.caption, 500), keepPhoto: input.keepPhoto,
-    photo: input.newPhoto === undefined ? undefined : photo(input.newPhoto) };
+    photo: input.newPhoto === undefined ? undefined : photo(input.newPhoto),
+    photoCoord: input.photoCoord == null ? input.photoCoord : coord(input.photoCoord),
+    area: input.area == null ? input.area : area(input.area) };
 }
 export function parseDirectionDetails(value: unknown): SaveDirection {
-  const d = record(value, ["start","end","roadSide","line","routeNote","guidance"]);
+  const d = record(value, ["start","end","roadSide","line","routeNote","guidance","durationMinutes","surfaceCondition","googleMapsUrl"]);
   if (d.roadSide !== "left" && d.roadSide !== "right") invalid();
   const start = endpoint(d.start), end = endpoint(d.end);
   if (!Array.isArray(d.line) || d.line.length < 2 || d.line.length > 4000) invalid();
   const line = d.line.map(coord);
   if (equal(start.coord, end.coord) || !equal(start.coord, line[0]) || !equal(end.coord, line[line.length - 1])) invalid();
+  const googleMapsUrl = optionalUpdateText(d.googleMapsUrl, 4096);
+  if (googleMapsUrl && !matchesDirectionUrl(googleMapsUrl,start.coord,end.coord)) invalid();
   return { start, end, line, roadSide: d.roadSide,
-    routeNote: optionalText(d.routeNote, 2000), guidance: optionalText(d.guidance, 12000) };
+    routeNote: optionalText(d.routeNote, 2000), guidance: optionalText(d.guidance, 12000),
+    durationMinutes: duration(d.durationMinutes), surfaceCondition: optionalUpdateText(d.surfaceCondition, 500), googleMapsUrl };
 }
