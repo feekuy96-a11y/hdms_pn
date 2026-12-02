@@ -3,6 +3,7 @@
 import React, { useEffect } from "react";
 import type { DetourPointLocationSource } from "@/db/default-data";
 import type { DetourPhotoLocationState } from "@/components/admin/tabs/useMapRouteFormState";
+import type { BeginEndpointAreaLookup } from "./useMapRouteFormState";
 import { reverseGeocodeTambonAmphoe } from "@/lib/gis-utils";
 import { insertVertex, nearestInsertIndex } from "@/lib/line-edit";
 
@@ -24,8 +25,7 @@ export interface UseMapCoordinatePickerParams {
   setRevStartLon: (v: string | number) => void;
   setRevEndLat: (v: string | number) => void;
   setRevEndLon: (v: string | number) => void;
-  setStartArea: (v: { subdistrict: string; district: string } | null) => void;
-  setEndArea: (v: { subdistrict: string; district: string } | null) => void;
+  beginEndpointAreaLookup: BeginEndpointAreaLookup;
   resolveDetourPhotoArea?: (
     target: "START" | "END",
     latVal: number | string,
@@ -41,7 +41,6 @@ export interface UseMapCoordinatePickerParams {
     patch: Partial<DetourPhotoLocationState>,
     manual?: boolean
   ) => void;
-  setIsGeocoding: (v: boolean) => void;
   setAdminPickMode: (mode: string | null) => void;
   freeEditEnabled: boolean;
   setFreeEditEnabled: (v: boolean) => void;
@@ -80,7 +79,7 @@ export function useMapCoordinatePicker(params: UseMapCoordinatePickerParams) {
     revStartLat, revStartLon, revEndLat, revEndLon,
     setStartLat, setStartLon, setEndLat, setEndLon,
     setRevStartLat, setRevStartLon, setRevEndLat, setRevEndLon,
-    setStartArea, setEndArea, resolveDetourPhotoArea, setIsGeocoding,
+    beginEndpointAreaLookup, resolveDetourPhotoArea,
     setAdminPickMode,
     freeEditEnabled, setFreeEditEnabled,
     activeEditTarget,
@@ -99,20 +98,17 @@ export function useMapCoordinatePicker(params: UseMapCoordinatePickerParams) {
     lat: number,
     endpoint: "START" | "END"
   ) => {
-    setIsGeocoding(true);
+    const request = beginEndpointAreaLookup(endpoint, lon, lat);
+    if (!request) return;
     try {
       const location = await reverseGeocodeTambonAmphoe(lon, lat);
       if (location) {
         const area = { subdistrict: location.subdistrict, district: location.district };
-        if (endpoint === "START") setStartArea(area);
-        else if (endpoint === "END") setEndArea(area);
-
+        if (!request.apply(area)) return;
         onToast(`ระบุพื้นที่อัตโนมัติ: ต.${location.subdistrict} อ.${location.district}`);
       }
     } catch {
-      onToast("ไม่สามารถดึงข้อมูลตำบล/อำเภออัตโนมัติได้");
-    } finally {
-      setIsGeocoding(false);
+      if (request.isCurrent()) onToast("ไม่สามารถดึงข้อมูลตำบล/อำเภออัตโนมัติได้");
     }
   };
 
@@ -215,5 +211,4 @@ export function useMapCoordinatePicker(params: UseMapCoordinatePickerParams) {
     }
   }, [pickedCoordinate]);
 
-  return { handleAutoGeocode };
 }

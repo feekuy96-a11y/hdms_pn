@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   DetourPointLocationSource,
   SystemDataPayload,
@@ -13,6 +13,11 @@ import {
   FloodPhotoItem,
   groupFloodRoutesIntoEvents,
 } from "@/lib/flood-event-schema";
+
+export type EndpointArea = { subdistrict: string; district: string };
+export type DraftEndpoint = "START" | "END";
+export type BeginEndpointAreaLookup = (endpoint: DraftEndpoint, lon: number, lat: number) =>
+  { isCurrent: () => boolean; apply: (area: EndpointArea) => boolean } | null;
 
 export type AreaResolutionStatus = "idle" | "resolving" | "resolved" | "not_found";
 
@@ -94,8 +99,38 @@ export function useMapRouteFormState({
   const [kmStart, setKmStart] = useState("");
   const [kmEnd, setKmEnd] = useState("");
   const [sectionName, setSectionName] = useState("");
-  const [startArea, setStartArea] = useState<{ subdistrict: string; district: string } | null>(null);
-  const [endArea, setEndArea] = useState<{ subdistrict: string; district: string } | null>(null);
+  const [startArea, applyStartArea] = useState<EndpointArea | null>(null);
+  const [endArea, applyEndArea] = useState<EndpointArea | null>(null);
+  const endpoints = useRef({
+    START: { lat: "" as number | string, lon: "" as number | string, revision: 0 },
+    END: { lat: "" as number | string, lon: "" as number | string, revision: 0 },
+  });
+  const setStartArea = useCallback((area: EndpointArea | null) => {
+    endpoints.current.START.revision += 1;
+    applyStartArea(area);
+  }, []);
+  const setEndArea = useCallback((area: EndpointArea | null) => {
+    endpoints.current.END.revision += 1;
+    applyEndArea(area);
+  }, []);
+
+  // A response belongs to the endpoint revision that requested it, not just its
+  // coordinates: moving away and back, clearing, or manually choosing an area
+  // supersedes earlier automatic/hydration responses for that endpoint only.
+  const beginEndpointAreaLookup = useCallback((endpoint: DraftEndpoint, lon: number, lat: number) => {
+    const point = endpoints.current[endpoint];
+    if (!parseValidCoordNumber(lat, lon) || Number(point.lat) !== lat || Number(point.lon) !== lon) return null;
+    const revision = ++point.revision;
+    return {
+      isCurrent: () => point.revision === revision,
+      apply: (area: EndpointArea) => {
+        if (point.revision !== revision) return false;
+        (endpoint === "START" ? applyStartArea : applyEndArea)(area);
+        return true;
+      },
+    };
+  }, []);
+
   const sectionNameManuallyEdited = useRef(false);
   const [reporterName, setReporterName] = useState<string>("");
 
@@ -159,10 +194,20 @@ export function useMapRouteFormState({
   const [passabilityWarnings, setPassabilityWarnings] = useState<string[]>([]);
 
   // Coordinates - Start empty without hardcoded mock defaults
-  const [startLat, setStartLat] = useState<number | string>("");
-  const [startLon, setStartLon] = useState<number | string>("");
-  const [endLat, setEndLat] = useState<number | string>("");
-  const [endLon, setEndLon] = useState<number | string>("");
+  const [startLat, applyStartLat] = useState<number | string>("");
+  const [startLon, applyStartLon] = useState<number | string>("");
+  const [endLat, applyEndLat] = useState<number | string>("");
+  const [endLon, applyEndLon] = useState<number | string>("");
+  const invalidateMovedEndpoint = useCallback((endpoint: DraftEndpoint, axis: "lat" | "lon", value: number | string) => {
+    const point = endpoints.current[endpoint];
+    if (point[axis] === value || (point[axis] !== "" && value !== "" && Number(point[axis]) === Number(value))) return;
+    point[axis] = value;
+    (endpoint === "START" ? setStartArea : setEndArea)(null);
+  }, [setStartArea, setEndArea]);
+  const setStartLat = useCallback((value: number | string) => { invalidateMovedEndpoint("START", "lat", value); applyStartLat(value); }, [invalidateMovedEndpoint]);
+  const setStartLon = useCallback((value: number | string) => { invalidateMovedEndpoint("START", "lon", value); applyStartLon(value); }, [invalidateMovedEndpoint]);
+  const setEndLat = useCallback((value: number | string) => { invalidateMovedEndpoint("END", "lat", value); applyEndLat(value); }, [invalidateMovedEndpoint]);
+  const setEndLon = useCallback((value: number | string) => { invalidateMovedEndpoint("END", "lon", value); applyEndLon(value); }, [invalidateMovedEndpoint]);
   const [startCoordinateText, setStartCoordinateText] = useState("");
   const [endCoordinateText, setEndCoordinateText] = useState("");
   const [revStartLat, setRevStartLat] = useState<number | string>("");
@@ -187,7 +232,6 @@ export function useMapRouteFormState({
 
   // Snapping & Geocoding State
   const [snappingStatusText, setSnappingStatusText] = useState("");
-  const [isGeocoding, setIsGeocoding] = useState(false);
 
   // Images & Submitting
   const [fieldImages, setFieldImages] = useState<string[]>([]);
@@ -429,7 +473,7 @@ export function useMapRouteFormState({
     kmEnd, setKmEnd,
     sectionName, setSectionName,
     startArea, setStartArea,
-    endArea, setEndArea,
+    endArea, setEndArea, beginEndpointAreaLookup,
     sectionNameManuallyEdited,
     reporterName, setReporterName,
     selectedHighwayName, setSelectedHighwayName,
@@ -477,7 +521,6 @@ export function useMapRouteFormState({
     revStartCoordinateText, setRevStartCoordinateText,
     revEndCoordinateText, setRevEndCoordinateText,
     snappingStatusText, setSnappingStatusText,
-    isGeocoding, setIsGeocoding,
     fieldImages, setFieldImages,
     isSubmitting, setIsSubmitting,
     saveAsDraft, setSaveAsDraft,
@@ -522,6 +565,7 @@ interface UseMapMetaAndMarkerSyncParams {
   endArea: { subdistrict: string; district: string } | null;
   selectedHighwaySectionName?: string;
   routeNo: string;
+  sectionName: string;
   setSectionName: (name: string) => void;
 }
 
@@ -547,6 +591,7 @@ export function useMapMetaAndMarkerSync({
   endArea,
   selectedHighwaySectionName,
   routeNo,
+  sectionName,
   setSectionName,
 }: UseMapMetaAndMarkerSyncParams) {
   useEffect(() => {
@@ -586,10 +631,18 @@ export function useMapMetaAndMarkerSync({
     onDraftPickMarkersChange?.(markers);
   }, [startLat, startLon, endLat, endLon, revStartLat, revStartLon, revEndLat, revEndLon, supportsTwoWayLineEdit, onDraftPickMarkersChange]);
 
+  const lastGeneratedSectionName = useRef("");
   useEffect(() => {
-    if (sectionNameManuallyEdited.current || !startArea || !endArea) return;
-    if (selectedHighwaySectionName) return; // อย่าเขียนทับชื่อตอนควบคุมทางการของแขวงทางหลวง
+    // Never replace the officer's name or the official highway-control name.
+    if (sectionNameManuallyEdited.current || selectedHighwaySectionName) return;
+    if (!startArea || !endArea) {
+      if (lastGeneratedSectionName.current && sectionName === lastGeneratedSectionName.current) setSectionName("");
+      lastGeneratedSectionName.current = "";
+      return;
+    }
     const highway = routeNo ? `ทล.${routeNo} ` : "";
-    setSectionName(`${highway}(ต.${startArea.subdistrict} อ.${startArea.district} → ต.${endArea.subdistrict} อ.${endArea.district})`);
-  }, [routeNo, startArea, endArea, selectedHighwaySectionName, sectionNameManuallyEdited, setSectionName]);
+    const generated = `${highway}(ต.${startArea.subdistrict} อ.${startArea.district} → ต.${endArea.subdistrict} อ.${endArea.district})`;
+    if (sectionName !== generated) setSectionName(generated);
+    lastGeneratedSectionName.current = generated;
+  }, [routeNo, startArea, endArea, selectedHighwaySectionName, sectionName, sectionNameManuallyEdited, setSectionName]);
 }

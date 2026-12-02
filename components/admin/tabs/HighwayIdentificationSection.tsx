@@ -268,7 +268,7 @@ export function HighwayIdentificationSection({
           )}
 
           <div>
-            <FloodStartAreaLookup longitude={startLon} latitude={startLat} onArea={setStartArea} />
+            <FloodStartAreaLookup key={routeEditId || "new-flood"} longitude={startLon} latitude={startLat} onArea={setStartArea} />
             <input
               id="flood-village-landmark-input"
               type="text"
