@@ -1,0 +1,45 @@
+name: Private split drafts disposable Storage QA
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - '.github/workflows/private-split-storage-qa.yml'
+      - 'scripts/*private-split-storage*'
+      - 'tests/e2e/private-split-real-storage.spec.ts'
+permissions:
+  contents: read
+jobs:
+  disposable-storage:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/private-split-storage-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.8.0
+      - name: Attach exact UI draft in the disposable checkout
+        run: |
+          set -Eeuo pipefail
+          git fetch origin refs/pull/209/head
+          test "$(git rev-parse FETCH_HEAD)" = '4d00060dba67d63be8785cff27f38393318f6ff1'
+          git cherry-pick --no-commit FETCH_HEAD
+      - name: Install locked app and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run local PostgreSQL, Storage, Edge and browser flow
+        run: bash scripts/run-private-split-storage-qa.sh
