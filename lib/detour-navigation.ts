@@ -1,4 +1,5 @@
 import { DetourRoute, FloodRoute } from "@/db/default-data";
+import { resolveDetourPhotoPointCoords } from "./detour-saved-pins";
 import { detectClosedRoadConflicts, selectRouteCornerWaypoints } from "./gis-utils";
 
 export interface DetourNavResult {
@@ -122,13 +123,15 @@ function requiresDedicatedReverse(meta: DetourRoute["detour_meta"]): boolean {
 }
 
 export function validateChangedDetourManualNavigationLinks(
-  route: Pick<DetourRoute, "lat_start" | "lon_start" | "lat_end" | "lon_end" | "reverse_coordinates_json" | "direction_mode" | "detour_meta">,
+  route: Pick<DetourRoute, "lat_start" | "lon_start" | "lat_end" | "lon_end" | "reverse_coordinates_json" | "direction_mode" | "detour_meta"> &
+    Partial<Pick<DetourRoute, "coordinates_json">>,
   previous: DetourRoute["detour_meta"],
   forward: string,
   reverse: string,
 ): string | null {
-  const A: [number, number] = [route.lat_start, route.lon_start];
-  const B: [number, number] = [route.lat_end, route.lon_end];
+  const { start, end } = resolveDetourPhotoPointCoords(route, parseCoords(route.coordinates_json));
+  const A: [number, number] = [start.lat, start.lon];
+  const B: [number, number] = [end.lat, end.lon];
   const alternate = parseCoords(route.reverse_coordinates_json);
   const reverseStart: [number, number] = alternate.length >= 2 ? [alternate[0][1], alternate[0][0]] : B;
   const reverseEnd: [number, number] = alternate.length >= 2
@@ -230,7 +233,10 @@ export function resolveDetourGoogleMapsNavigation(
     }
   }
 
-  // สกัดพิกัดต้นทาง ปลายทาง และจุดผ่านทางของทิศที่เลือก
+  // Use the same physical A/B anchors as the map; a recorded dedicated reverse line still owns its endpoints.
+  const { start, end } = resolveDetourPhotoPointCoords(detour, forwardCoords);
+  const A: [number, number] = [start.lat, start.lon];
+  const B: [number, number] = [end.lat, end.lon];
   let origin: [number, number];
   let destination: [number, number];
   let waypoints: [number, number][] = [];
@@ -238,8 +244,8 @@ export function resolveDetourGoogleMapsNavigation(
   const manualWaypointsReverse = parseCoords(detour.reverse_waypoints_json);
 
   if (direction === "FORWARD") {
-    origin = [detour.lat_start, detour.lon_start];
-    destination = [detour.lat_end, detour.lon_end];
+    origin = A;
+    destination = B;
 
     if (manualWaypointsForward.length > 0) {
       waypoints = manualWaypointsForward.slice(0, 8);
@@ -260,8 +266,8 @@ export function resolveDetourGoogleMapsNavigation(
         waypoints = sampleWaypointsForGoogleMaps(reverseCoords, 8);
       }
     } else {
-      origin = [detour.lat_end, detour.lon_end];
-      destination = [detour.lat_start, detour.lon_start];
+      origin = B;
+      destination = A;
       if (manualWaypointsForward.length > 0) {
         waypoints = [...manualWaypointsForward].reverse().slice(0, 8);
       } else if (forwardCoords.length > 2) {

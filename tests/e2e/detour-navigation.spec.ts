@@ -88,6 +88,64 @@ test.describe("Phase 5.7: Google Maps Detour Navigation Architecture (5 Steps)",
     expect(validateChangedDetourManualNavigationLinks({ ...route, direction_mode: "FORWARD_ONLY" }, undefined, forward, reverse)).toContain("ไม่ได้เปิดใช้งาน");
   });
 
+  test("legacy map pins drive generated and attached links independently in both directions", () => {
+    const route: DetourRoute = {
+      id: "detour-legacy-map-pins",
+      direction_mode: "TWO_WAY",
+      flood_id_ref: null,
+      route_name: "ทางเลี่ยงเก่าทดสอบหมุดแผนที่",
+      lat_start: 0, lon_start: 101.98, lat_end: 6.99, lon_end: 0,
+      coordinates_json: [[101.23, 6.84], [101.252, 6.852], [101.28, 6.87]],
+      is_active: true, updated_at: "2026-12-02T00:00:00Z", description: "",
+      detour_meta: { start_point_photo: { lat: 6.842, lon: 101.232 } },
+    };
+    const forwardURL = "https://www.google.com/maps/dir/?destination=6.87%2C101.28&api=1&origin=6.842,101.232&waypoints=6.852%2C101.252&travelmode=driving";
+    const reverseURL = "https://www.google.com/maps/dir/?origin=6.87%2C101.28&destination=6.842,101.232&api=1&waypoints=6.852,101.252&travelmode=driving";
+    expect(validateChangedDetourManualNavigationLinks(route, undefined, forwardURL, reverseURL)).toBeNull();
+    expect(validateChangedDetourManualNavigationLinks(route, undefined, forwardURL, forwardURL)).toContain("ขากลับ (B → A)");
+    for (const [direction, origin, destination] of [
+      ["FORWARD", [6.842, 101.232], [6.87, 101.28]],
+      ["REVERSE", [6.87, 101.28], [6.842, 101.232]],
+    ] as const) {
+      const result = resolveDetourGoogleMapsNavigation(route, direction);
+      expect(result).toMatchObject({ source: "GENERATED_WAYPOINTS", origin, destination });
+      const query = new URL(result.url!).searchParams;
+      expect(query.get("origin")).toBe(origin.join(","));
+      expect(query.get("destination")).toBe(destination.join(","));
+      expect(query.get("waypoints")).toBe("6.852,101.252");
+    }
+    route.detour_meta!.google_maps_url_forward = forwardURL;
+    expect(resolveDetourGoogleMapsNavigation(route, "FORWARD")).toMatchObject({ source: "APPROVED_URL", url: forwardURL });
+    expect(resolveDetourGoogleMapsNavigation(route, "REVERSE")).toMatchObject({ source: "GENERATED_WAYPOINTS" });
+    route.detour_meta!.google_maps_url_reverse = reverseURL;
+    expect(resolveDetourGoogleMapsNavigation(route, "REVERSE")).toMatchObject({ source: "APPROVED_URL", url: reverseURL });
+    expect(resolveDetourGoogleMapsNavigation(route, "FORWARD", [dummyFlood])).toMatchObject({ isValid: false, url: null });
+    expect(resolveDetourGoogleMapsNavigation(route, "REVERSE", [dummyFlood])).toMatchObject({ isValid: false, url: null });
+  });
+
+  test("legacy fallback stays behind saved top-level pins and Thailand navigation bounds", () => {
+    const route: DetourRoute = {
+      id: "detour-pin-precedence", direction_mode: "TWO_WAY", flood_id_ref: null,
+      route_name: "แนวทดสอบลำดับพิกัด", description: "", is_active: true,
+      updated_at: "2026-12-02T00:00:00Z",
+      lat_start: 6.844, lon_start: 101.234, lat_end: 0, lon_end: 0,
+      coordinates_json: [[101.23, 6.84], [101.28, 6.87]],
+      detour_meta: {
+        start_point_photo: { lat: 6.842, lon: 101.232 },
+        end_point_photo: { lat: 47.5, lon: 10.5 },
+      },
+    };
+    expect(resolveDetourGoogleMapsNavigation(route, "FORWARD")).toMatchObject({ isValid: false, url: null });
+    route.detour_meta!.end_point_photo = { lat: 0, lon: 0 };
+    expect(resolveDetourGoogleMapsNavigation(route, "FORWARD")).toMatchObject({
+      source: "GENERATED_WAYPOINTS", origin: [6.844, 101.234], destination: [6.87, 101.28],
+    });
+    route.detour_meta!.carriageway_type = "DUAL_CARRIAGEWAY";
+    expect(resolveDetourGoogleMapsNavigation(route, "REVERSE")).toMatchObject({
+      isValid: false, url: null, warning: expect.stringContaining("ยังไม่มีแนวเส้นขากลับ"),
+    });
+  });
+
   test("rejects opaque or reversed stored links, maintains divided return coordinates, and blocks identical pins", () => {
     const route: DetourRoute = {
       id: "detour-verified-anchors",
