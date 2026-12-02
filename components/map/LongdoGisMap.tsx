@@ -77,6 +77,7 @@ interface LongdoGisMapProps {
   draftReverseCoordinates?: [number, number][];
   draftWaypoints?: [number, number][];
   draftReverseWaypoints?: [number, number][];
+  detourTurnMarkers?: import("@/lib/detour-turn-preview").DetourTurnPoint[];
   draftPickMarkers?: { lat: number; lon: number; label: string; mode: string; draggable?: boolean }[];
   draftDirectionMeta?: "TWO_WAY" | "FORWARD" | "REVERSE" | "UNKNOWN";
   draftConflictPoints?: [number, number][];
@@ -131,6 +132,7 @@ export function LongdoGisMap({
   draftReverseCoordinates = EMPTY_COORDS,
   draftWaypoints = EMPTY_COORDS,
   draftReverseWaypoints = EMPTY_COORDS,
+  detourTurnMarkers,
   draftPickMarkers = EMPTY_PICK_MARKERS,
   draftDirectionMeta = "TWO_WAY",
   draftConflictPoints = EMPTY_COORDS,
@@ -1191,6 +1193,7 @@ export function LongdoGisMap({
       draftReverseWaypoints,
       draftConflictPoints,
       draftPickMarkers,
+      detourTurnMarkers: draftMode === "DETOUR" && !adminPickMode ? detourTurnMarkers : undefined,
       draftMode,
       mapStyles,
       vertexEditable,
@@ -1206,7 +1209,7 @@ export function LongdoGisMap({
       revDraftLineRef.current = null;
       group.clearLayers();
     };
-  }, [mapReady, incomingGisLines, draftCoordinates, draftReverseCoordinates, draftWaypoints, draftReverseWaypoints, draftConflictPoints, draftPickMarkers, draftMode, mapStyles, vertexEditable]);
+  }, [mapReady, incomingGisLines, draftCoordinates, draftReverseCoordinates, draftWaypoints, draftReverseWaypoints, draftConflictPoints, draftPickMarkers, detourTurnMarkers, adminPickMode, draftMode, mapStyles, vertexEditable]);
 
   // 4f-arrows. Directional Arrow System (Items 2 & 4): Viewport-culled, zoom-gated directional arrows for highways, detours, and active draft previews.
   useEffect(() => {

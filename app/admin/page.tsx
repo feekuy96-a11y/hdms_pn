@@ -157,6 +157,7 @@ export default function AdminPage() {
     setVertexEvent({ ...event, seq: vertexSeqRef.current });
   }, []);
   const [pickedCoordinate, setPickedCoordinate] = useState<{ lat: number; lon: number; mode: string; ts: number } | null>(null);
+  const [detourTurnMarkers, setDetourTurnMarkers] = useState<import("@/lib/detour-turn-preview").DetourTurnPoint[]>([]);
   const [draftPickMarkers, setDraftPickMarkers] = useState<Array<{ lat: number; lon: number; label: string; mode: string }>>([]);
   const [focusCoordinates, setFocusCoordinates] = useState<[number, number] | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -607,6 +608,26 @@ export default function AdminPage() {
               onDraftModeChange={setDraftMode}
               onSavedEditReferenceChange={setSavedEditReference}
               pickedCoordinate={pickedCoordinate}
+              onDetourTurnMarkersChange={setDetourTurnMarkers}
+              onInspectDetourTurn={(coordinate) => {
+                if (localDetourOverlay) return;
+                const showTurn = () => {
+                  const map = mapViewportApiRef.current;
+                  if (!map) return;
+                  const zoom = Math.max(17, map.getViewport()?.zoom ?? 17);
+                  map.restoreViewport({ center: coordinate, zoom });
+                };
+                if (window.matchMedia("(max-width: 1023px)").matches && mobileActivePane === "form") {
+                  savedMobileScrollYRef.current = window.scrollY;
+                  setMobileActivePane("map");
+                  window.setTimeout(() => {
+                    window.dispatchEvent(new Event("resize"));
+                    showTurn();
+                  }, 120);
+                } else {
+                  showTurn();
+                }
+              }}
               onFocusCoordinates={(coords) => setFocusCoordinates(coords)}
               onToast={showToast}
               setIncomingGisLines={setIncomingGisLines}
@@ -727,6 +748,7 @@ export default function AdminPage() {
               }
               draftConflictPoints={draftConflictPoints.map((p) => p.coord)}
               draftPickMarkers={localDetourOverlay?.markers ?? draftPickMarkers}
+              detourTurnMarkers={localDetourOverlay ? undefined : detourTurnMarkers}
               onWaypointDragged={handleWaypointDragged}
               onReverseWaypointDragged={handleReverseWaypointDragged}
               vertexEditable={localDetourOverlay ? localDetourOverlay.line.length >= 2 : vertexEditable}

@@ -1,3 +1,4 @@
+import { getOsrmDetourTurn, type DetourTurnPoint, type DetourTurnPreview } from "./detour-turn-preview";
 import { computeGoogleDetourRouteAction, type GoogleRouteStep } from "@/app/actions/doh-actions";
 import { formatDetourAdviceStepDistance, formatGeneratedDetourStep } from "./detour-presentation";
 import { UTM_47N_PARAMS } from "./constants";
@@ -595,13 +596,14 @@ export function isAdviceOnDrawnRoute(drawn: AdviceCoord[], routed: AdviceCoord[]
 }
 
 function pushNumberedDetourSteps(
-  lines: string[], steps: Array<{ instruction: string; meters: number }>, totalMeters: number
+  lines: string[], steps: Array<{ instruction: string; meters: number; coordinate?: [number, number] }>, totalMeters: number, turnPoints?: DetourTurnPoint[]
 ): number {
   const travel = steps.length === 0 && Number.isFinite(totalMeters) && totalMeters > 0
     ? [{ instruction: "ขับไปตามทางเลี่ยง", meters: totalMeters }]
     : steps;
   let number = 2; // The separately verified departure marker is always step 1.
-  for (const { instruction, meters } of travel) {
+  for (const { instruction, meters, coordinate } of travel) {
+    if (coordinate && turnPoints) turnPoints.push({ number: turnPoints.length + 1, coordinate });
     const distance = formatDetourAdviceStepDistance(meters);
     lines.push(`${number++}. ${instruction}${distance ? ` (ระยะทาง ${distance})` : ""}`);
   }
@@ -620,7 +622,8 @@ async function buildSingleDirectionAdvice(
   endPin: AdviceCoord,
   label: string,
   relatedHighwayNo?: string,
-  highwayLayers: any[] = []
+  highwayLayers: any[] = [],
+  onTurnPreview?: (preview: DetourTurnPreview) => void
 ): Promise<string> {
   const startPt = queryPoints[0];
   const [start, end] = await Promise.all([resolveDetourPinArea(...startPin), resolveDetourPinArea(...endPin)]);
@@ -653,6 +656,7 @@ async function buildSingleDirectionAdvice(
 
   // Tier 2: Hardened OSRM Fallback
   let osrmSteps: any[] = [];
+  let osrmRouteCoordinates: AdviceCoord[] = [];
   let totalDistanceM = 0;
   let totalDurationS = 0;
 
@@ -664,6 +668,7 @@ async function buildSingleDirectionAdvice(
     const route = osrmResult.data.routes[0];
     totalDistanceM = route.distance || 0;
     totalDurationS = route.duration || 0;
+    osrmRouteCoordinates = route.geometry?.coordinates ?? [];
     osrmSteps = (route.legs || []).flatMap((l: any) => l.steps || []);
   }
 
@@ -673,6 +678,7 @@ async function buildSingleDirectionAdvice(
       road: string;
       distanceM: number;
       loc: [number, number];
+      coordinate?: [number, number];
     }[] = [];
 
     for (let idx = 0; idx < osrmSteps.length; idx++) {
@@ -771,11 +777,17 @@ async function buildSingleDirectionAdvice(
         }
       }
 
+      const reportedTurn = onTurnPreview && getOsrmDetourTurn(mType, mMod, s.maneuver?.location);
+      // An OSRM steps=true full overview includes the maneuver vertex. Do not
+      // move a malformed/off-route location onto the drawn line or its lookahead.
+      const coordinate = reportedTurn && osrmRouteCoordinates.some((vertex) =>
+        haversineDistanceKm(vertex, reportedTurn) <= 0.002) ? reportedTurn : undefined;
       rawTurnInstructions.push({
         action,
         road: fullRoad,
         distanceM: s.distance,
         loc: lookaheadLoc,
+        coordinate,
       });
     }
 
@@ -785,6 +797,7 @@ async function buildSingleDirectionAdvice(
       road: string;
       distanceM: number;
       loc: [number, number];
+      coordinate?: [number, number];
     }[] = [];
 
     rawTurnInstructions.forEach((step) => {
@@ -807,9 +820,15 @@ async function buildSingleDirectionAdvice(
     const steps = consolidated.flatMap(step => {
       if (step.distanceM < 35 && !/(เลี้ยว|เบี่ยง|กลับรถ|วงเวียน|สุดทาง|ทางออก|ทางเชื่อม)/.test(step.action)) return [];
       const instruction = formatGeneratedDetourStep(`${step.action} ${step.road}`);
-      return instruction ? [{ instruction, meters: step.distanceM }] : [];
+      return instruction ? [{ instruction, meters: step.distanceM, coordinate: step.coordinate }] : [];
     });
-    lines.push(endLine(pushNumberedDetourSteps(lines, steps, totalMeters)));
+    const points: DetourTurnPoint[] = [];
+    lines.push(endLine(pushNumberedDetourSteps(lines, steps, totalMeters, points)));
+    if (points.length) onTurnPreview?.({
+      direction: originPin === "A" ? "FORWARD" : "REVERSE",
+      line: drawn,
+      points,
+    });
     pushDetourAdviceMetrics(lines, totalMeters, totalDurationS);
 
     return lines.join("\n");
@@ -825,6 +844,7 @@ async function buildSingleDirectionAdvice(
 }
 
 export interface AutoDetourAdviceOptions {
+  onTurnPreview?: (preview: DetourTurnPreview) => void;
   forwardWaypoints?: [number, number][];
   reverseWaypoints?: [number, number][];
   startPin?: AdviceCoord;
@@ -879,19 +899,19 @@ export async function generateAutoDetourAdvice(
         : buildQueryPoints([...detourCoords].reverse(), undefined, endCoord, startCoord);
 
   if (directionMode === "FORWARD_ONLY") {
-    const forwardText = await buildSingleDirectionAdvice(forwardPoints, detourCoords, startPin, endPin, "ทิศทางขาไป: จุด A → จุด B", relatedHighwayNo, highwayLayers);
+    const forwardText = await buildSingleDirectionAdvice(forwardPoints, detourCoords, startPin, endPin, "ทิศทางขาไป: จุด A → จุด B", relatedHighwayNo, highwayLayers, options.onTurnPreview);
     return `${forwardText}\n\n=== ทิศทางขากลับ: จุด B → จุด A ===\n- เส้นทางเลี่ยงนี้เปิดใช้งานเฉพาะทิศทางขาไป (A → B) เท่านั้น กรุณาใช้เส้นทางอื่นสำหรับขากลับ`;
   }
 
   if (directionMode === "REVERSE_ONLY") {
-    const reverseText = await buildSingleDirectionAdvice(reversePoints, reverseDrawn, endPin, startPin, "ทิศทางขากลับ: จุด B → จุด A", relatedHighwayNo, highwayLayers);
+    const reverseText = await buildSingleDirectionAdvice(reversePoints, reverseDrawn, endPin, startPin, "ทิศทางขากลับ: จุด B → จุด A", relatedHighwayNo, highwayLayers, options.onTurnPreview);
     return `=== ทิศทางขาไป: จุด A → จุด B ===\n- เส้นทางเลี่ยงนี้เปิดใช้งานเฉพาะทิศทางขากลับ (B → A) เท่านั้น กรุณาใช้เส้นทางอื่นสำหรับขาไป\n\n${reverseText}`;
   }
 
   // สร้างคำแนะนำทั้ง ๒ ทิศทางพร้อมกัน
   const [forwardText, reverseText] = await Promise.all([
-    buildSingleDirectionAdvice(forwardPoints, detourCoords, startPin, endPin, "ทิศทางขาไป: จุด A → จุด B", relatedHighwayNo, highwayLayers),
-    buildSingleDirectionAdvice(reversePoints, reverseDrawn, endPin, startPin, "ทิศทางขากลับ: จุด B → จุด A", relatedHighwayNo, highwayLayers),
+    buildSingleDirectionAdvice(forwardPoints, detourCoords, startPin, endPin, "ทิศทางขาไป: จุด A → จุด B", relatedHighwayNo, highwayLayers, options.onTurnPreview),
+    buildSingleDirectionAdvice(reversePoints, reverseDrawn, endPin, startPin, "ทิศทางขากลับ: จุด B → จุด A", relatedHighwayNo, highwayLayers, options.onTurnPreview),
   ]);
 
   return `${forwardText}\n\n${reverseText}`;

@@ -46,6 +46,7 @@ export interface RenderDraftAndConflictLayerParams {
   draftReverseWaypoints: [number, number][];
   draftConflictPoints: [number, number][];
   draftPickMarkers: DraftPickMarkerPoint[];
+  detourTurnMarkers?: import("@/lib/detour-turn-preview").DetourTurnPoint[];
   draftMode: "FLOOD" | "DETOUR";
   mapStyles: NonNullable<SystemDataPayload["mapStyles"]>;
   vertexEditable: boolean;
@@ -72,6 +73,7 @@ export function renderDraftAndConflictLayer({
   draftReverseWaypoints,
   draftConflictPoints,
   draftPickMarkers,
+  detourTurnMarkers,
   draftMode,
   mapStyles,
   vertexEditable,
@@ -195,6 +197,19 @@ export function renderDraftAndConflictLayer({
       });
     });
   }
+
+  if (!vertexEditable) detourTurnMarkers?.forEach(({ number, coordinate: [lon, lat] }) => {
+    const label = `จุดเลี้ยวที่ ${number}`;
+    const icon = L.divIcon({
+      html: `<span class="flex h-8 w-8 items-center justify-center rounded-md border-2 border-current bg-amber-100 font-bold tabular-nums text-slate-950">${number}</span>`,
+      className: "hdms-draft-detour-turn",
+      iconSize: [32, 32],
+      iconAnchor: [16, 16],
+    });
+    L.marker([lat, lon], { icon, title: label, alt: label, zIndexOffset: 300 })
+      .bindPopup(label)
+      .addTo(group);
+  });
 
   // Numbered draggable waypoints for forward path (A->B)
   draftWaypoints.forEach((wp, idx) => {

@@ -89,6 +89,8 @@ interface AdminConsoleProps {
   onSavedEditReferenceChange?: (reference: SavedRouteEditReference | null) => void;
   onDraftModeChange?: (mode: "FLOOD" | "DETOUR") => void;
   pickedCoordinate?: { lat: number; lon: number; mode: string } | null;
+  onInspectDetourTurn?: (coordinate: [number, number]) => void;
+  onDetourTurnMarkersChange?: (points: import("@/lib/detour-turn-preview").DetourTurnPoint[]) => void;
   onFocusCoordinates?: (coords: [number, number]) => void;
   onToast: (msg: string) => void;
   setIncomingGisLines?: (lines: [number, number][][]) => void;
@@ -124,6 +126,8 @@ export function AdminConsole({
   onDraftModeChange,
   onSavedEditReferenceChange,
   pickedCoordinate,
+  onInspectDetourTurn,
+  onDetourTurnMarkersChange,
   onFocusCoordinates,
   onToast,
   setIncomingGisLines,
@@ -584,6 +588,8 @@ export function AdminConsole({
               setDraftConflictPoints={setDraftConflictPoints}
               onDraftModeChange={onDraftModeChange}
               onDraftPickMarkersChange={handleDraftPickMarkersChange}
+              onDetourTurnMarkersChange={onDetourTurnMarkersChange}
+              onInspectDetourTurn={onInspectDetourTurn}
               vertexEvent={vertexEvent}
               onVertexEditChange={onVertexEditChange}
               onVertexEditTargetChange={onVertexEditTargetChange}

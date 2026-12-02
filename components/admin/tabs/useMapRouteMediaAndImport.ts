@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import type { DetourTurnPreview } from "@/lib/detour-turn-preview";
 import { SystemDataPayload } from "@/db/default-data";
 import {
   compressImageToAdaptiveBase64,
@@ -105,6 +106,7 @@ export function useMapRouteMediaAndImport(params: UseMapRouteMediaAndImportParam
 
   // Generate Detour Advice
   const handleGenerateDetourAdviceClick = async () => {
+    const turnPreviews: DetourTurnPreview[] = [];
     const start = parseDetourAdvicePin(startLon, startLat);
     const end = parseDetourAdvicePin(endLon, endLat);
     if (!start || !end) {
@@ -121,6 +123,7 @@ export function useMapRouteMediaAndImport(params: UseMapRouteMediaAndImportParam
       draftReverseCoordinates,
       detourDirectionMode,
       {
+        onTurnPreview: (preview) => turnPreviews.push(preview),
         startPin: parseDetourAdvicePin(detourStartPin?.lon, detourStartPin?.lat) ?? undefined,
         endPin: parseDetourAdvicePin(detourEndPin?.lon, detourEndPin?.lat) ?? undefined,
         forwardWaypoints: draftWaypoints,
@@ -129,6 +132,7 @@ export function useMapRouteMediaAndImport(params: UseMapRouteMediaAndImportParam
     );
     setDetourDesc(advice);
     onToast("วิเคราะห์คำแนะนำการเดินทางไป-กลับสำเร็จ");
+    return { advice, turnPreviews };
   };
 
   // Import Route from GPX / KML / KMZ / GeoJSON

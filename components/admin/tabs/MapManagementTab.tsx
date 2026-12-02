@@ -60,6 +60,8 @@ interface MapManagementTabProps {
   draftConflictPoints?: Array<{ coord: [number, number]; label: string }>;
   setDraftConflictPoints?: (points: Array<{ coord: [number, number]; label: string }>) => void;
   onDraftModeChange?: (mode: "FLOOD" | "DETOUR") => void;
+  onDetourTurnMarkersChange?: (points: import("@/lib/detour-turn-preview").DetourTurnPoint[]) => void;
+  onInspectDetourTurn?: (coords: [number, number]) => void;
   onDraftPickMarkersChange?: (markers: { lat: number; lon: number; label: string; mode: string }[]) => void;
   vertexEvent?: VertexEditEvent | null;
   onVertexEditChange?: (active: boolean) => void;
@@ -99,6 +101,8 @@ export function MapManagementTab({
   setDraftConflictPoints,
   onDraftModeChange,
   onDraftPickMarkersChange,
+  onDetourTurnMarkersChange,
+  onInspectDetourTurn,
   vertexEvent,
   onVertexEditChange,
   onVertexEditTargetChange,
@@ -740,6 +744,12 @@ export function MapManagementTab({
           detourGoogleMapsUrlRev, setDetourGoogleMapsUrlRev,
           draftCoordinates, draftReverseCoordinates,
           onGenerateAdvice: handleGenerateDetourAdviceClick,
+          dividedTurnPreview: twoWayDividedDetour,
+          turnPreviewBoundaryKey: JSON.stringify([routeEditId, detourRefId, startLon, startLat, endLon, endLat,
+            detourStartPhotoLocation?.lon, detourStartPhotoLocation?.lat, detourEndPhotoLocation?.lon, detourEndPhotoLocation?.lat,
+            draftWaypoints, draftReverseWaypoints]),
+          canInspectTurnPoints: !adminPickMode && !freeEditEnabled && !needsCarriagewayChoice,
+          onDetourTurnMarkersChange, onInspectDetourTurn,
         }}
         floodProps={{
           isDividedBothFlood, directionCode, roadSide,
