@@ -43,6 +43,9 @@ jobs:
           git fetch origin refs/pull/218/head
           test "$(git rev-parse FETCH_HEAD)" = '1c7fa0fb7657d1bab1826fcf41a8f631d2f81a8b'
           git cherry-pick --no-commit FETCH_HEAD
+          git fetch origin refs/pull/219/head
+          test "$(git rev-parse FETCH_HEAD)" = 'b985d5bcdb74049fd5aa470657df040b39163b7b'
+          git cherry-pick --no-commit FETCH_HEAD
           node --test tests/backend/split-detour-loopback*.test.mjs
       - name: Install locked app and Chromium
         run: |
