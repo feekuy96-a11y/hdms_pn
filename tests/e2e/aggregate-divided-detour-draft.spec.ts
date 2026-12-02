@@ -1,0 +1,159 @@
+import { expect, test } from "@playwright/test";
+import { selectValue } from "./helpers/select-value";
+import type { DraftRecord, PendingDraftWrite } from "../../lib/aggregate-detour-draft-api";
+
+const feed = { updatedAt: "2026-11-26T07:00:00.000Z", floodRoutes: [], detourRoutes: [], highwayLayers: [],
+  offices: [], timelineUpdates: [], mitigationProjects: [], systemSettings: { name: "แผนที่ทดสอบ", org: "ทดสอบ", phone: "1586" } };
+const id = "D2-11111111-1111-4111-8111-111111111111";
+test("private split Add creates one header and independently saves and reopens both sides", async ({ page, baseURL, isMobile }) => {
+  test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_AGGREGATE !== "1");
+  const origin = new URL(baseURL!).origin;
+  let record: DraftRecord | undefined;
+  const writes: PendingDraftWrite[] = [];
+  let lostCreate = true;
+  const routed: string[] = [];
+  const metadata = process.env.NEXT_PUBLIC_HDMS_SPLIT_DETOUR_METADATA === "1";
+  const approvedUrl = (origin: string, destination: string) => 'https://www.google.com/maps/dir/?' +
+    new URLSearchParams({api: "1", origin, destination}).toString();
+  await page.route("**/*", r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
+  await page.route(/\/route\/v1\/driving\//, route => {
+    const path = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    routed.push(decodeURIComponent(path));
+    const coordinates = decodeURIComponent(path).split(";").map(pair => pair.split(",").map(Number));
+    return route.fulfill({ json: { code: "Ok", routes: [{
+      distance: 1500, duration: 120, geometry: { type: "LineString", coordinates }, legs: [],
+    }] } });
+  });
+  await page.route(/\/functions\/v1\/hdms-api\/?$/, r => r.fulfill({ json: feed }));
+  await page.route("**/api/local-split-detour-drafts/", async r => {
+    const data = r.request().postDataJSON();
+    if (typeof data.operationId === "string") writes.push(data);
+    if (data.action === "createDraft") {
+      record ??= { detourId: id, revision: 1, shared: { ...data.shared, status: "DRAFT" }, details: {} };
+      if (lostCreate) { lostCreate = false; return r.abort(); }
+    }
+    if (data.action === "listDrafts") {
+      const items = record ? [{ detourId: id, revision: record.revision, shared: record.shared }] : [];
+      return r.fulfill({ json: { items } });
+    }
+    if (data.action === "saveDraftDirection" && record) {
+      expect(data.expectedRevision).toBe(record.revision);
+      record = { ...record, revision: record.revision + 1, details: { ...record.details, [data.direction]: data.details } };
+    }
+    return r.fulfill({ json: record || {}, status: record ? 200 : 404 });
+  });
+  const enter = async () => {
+    await page.goto(`${process.env.BASE_PATH ?? ""}/admin/`);
+    await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  };
+  await enter();
+  await expect(page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ })).toBeVisible();
+  await page.locator("#detour-route-name-input").fill("ข้อมูลเส้นเดียวที่ยังไม่บันทึก");
+  await expect(page.getByRole("button", { name: "เปิดรายการร่างแยกฝั่ง" })).toBeDisabled();
+  expect(writes).toHaveLength(0);
+  await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("DIVIDED");
+  await page.locator("#detour-route-name-input").fill("ร่างสมมุติแยกฝั่ง");
+  const form = page.getByRole("region", { name: "ร่างทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่" });
+  await expect(page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ })).toHaveCount(0);
+  await form.getByRole("button", { name: "สร้างร่างทางเลี่ยงแยกฝั่ง" }).click();
+  await expect(form.getByRole("alert")).toBeVisible();
+  await form.getByRole("button", { name: "สร้างร่างทางเลี่ยงแยกฝั่ง" }).click();
+  await expect(form.getByText("เปิดร่าง: ร่างสมมุติแยกฝั่ง", { exact: true })).toBeVisible();
+  expect(writes[0]).toEqual(writes[1]);
+  const editor = form.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
+  await editor.getByLabel(/ฝั่งถนนจริงของทิศ/).selectOption("left");
+  async function save(side: "A → B" | "B → A", start: string, end: string) {
+    await editor.getByRole("button", { name: side === "A → B" ? "ซ้ายทาง · A → B" : "ขวาทาง · B → A", exact: true }).click();
+    const sideForm = editor.getByRole("region", { name: `แผงแก้ร่างทิศ ${side}`, exact: true });
+    await sideForm.getByRole("textbox", { name: /^ต้นทาง/ }).fill(start);
+    await sideForm.getByRole("textbox", { name: /^ปลายทาง/ }).fill(end);
+    if (side === "B → A") {
+      await sideForm.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
+      await expect(sideForm.getByRole("status")).toHaveText("คำนวณแนวร่างของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+    } else {
+      await sideForm.getByLabel("นำเข้าแนวเส้นเพื่อแก้รายละเอียดภายหลัง").setInputFiles({
+        name: "test.geojson", mimeType: "application/geo+json",
+        buffer: Buffer.from(JSON.stringify({ type: "Feature", properties: {}, geometry: {
+          type: "LineString", coordinates: [[101.32, 6.92], [101.33, 6.93]],
+        } })),
+      });
+      await expect(sideForm.getByRole("status")).toHaveText("นำเข้าเฉพาะแนวร่างทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+    }
+    await sideForm.getByRole("button", { name: "วิเคราะห์คำแนะนำ", exact: true }).click();
+    const advice = sideForm.getByRole("textbox", { name: "คำแนะนำการเดินทางทิศนี้ (ร่าง)" });
+    await expect(advice).toHaveValue(/ขับไปตามทางเลี่ยง/);
+    expect(await advice.inputValue()).not.toContain("เปิดใช้งานเฉพาะ");
+    await advice.fill((await advice.inputValue()) + "\nตรวจทิศ " + side);
+    if (metadata) {
+      const url = sideForm.getByRole("textbox", { name: "Google Maps URL ที่เจ้าหน้าที่อนุมัติ" });
+      await sideForm.getByLabel("เวลาเดินทาง (นาที)").fill(side === "B → A" ? "9" : "12");
+      await sideForm.getByLabel("สภาพผิวทาง").fill(side === "B → A" ? "คอนกรีต" : "ลาดยาง");
+      await url.fill(approvedUrl(end, start));
+      await expect(sideForm.getByRole("button", { name: `บันทึกทิศ ${side}`, exact: true })).toBeDisabled();
+      await url.fill(approvedUrl(start, end));
+      await sideForm.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
+      await sideForm.getByRole("button", {name: /ใช้พิกัดหมุดต้นทาง/}).click();
+      const startDetails = sideForm.getByRole("group", {name: /ข้อมูลต้นทาง/});
+      await startDetails.getByLabel("ตำบล").fill(side === "B → A" ? "ตำบลทดสอบกลับ" : "ตำบลทดสอบไป");
+      await startDetails.getByLabel("อำเภอ").fill("อำเภอทดสอบ");
+      await startDetails.getByLabel("จังหวัด").fill("ปัตตานี");
+    }
+    await sideForm.getByRole("button", { name: `บันทึกทิศ ${side}`, exact: true }).click();
+    await expect(sideForm).toHaveCount(0);
+  }
+  await save("B → A", "6.9000, 101.3000", "6.9100, 101.3100");
+  const reverse = structuredClone(record?.details.ba);
+  await enter();
+  await form.getByRole("button", { name: "เปิดรายการร่างแยกฝั่ง" }).click();
+  await form.getByRole("button", { name: "ร่างสมมุติแยกฝั่ง", exact: true }).click();
+  await expect(page.locator("#detour-route-name-input")).toHaveValue("ร่างสมมุติแยกฝั่ง");
+  await save("A → B", "6.9200, 101.3200", "6.9300, 101.3300");
+  expect(record?.details.ba).toEqual(reverse);
+  expect(routed).toEqual(expect.arrayContaining(["101.3,6.9;101.31,6.91", "101.32,6.92;101.33,6.93"]));
+  expect(record?.details.ba?.guidance).toContain("ตรวจทิศ B → A");
+  expect(record?.details.ab?.guidance).toContain("ตรวจทิศ A → B");
+  expect(record?.details.ab?.start.coord).toEqual([101.32, 6.92]);
+  expect(writes.map(x => x.action)).toEqual(["createDraft", "createDraft", "saveDraftDirection", "saveDraftDirection"]);
+  if (metadata) {
+    expect(reverse?.start.photoCoord).toEqual([101.3, 6.9]);
+    expect(reverse?.start.area).toEqual({ subdistrict: "ตำบลทดสอบกลับ", district: "อำเภอทดสอบ", province: "ปัตตานี" });
+    expect(record?.details.ab).toMatchObject({ durationMinutes: 12, surfaceCondition: "ลาดยาง", googleMapsUrl: approvedUrl("6.9200, 101.3200","6.9300, 101.3300") });
+    await editor.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
+    const reverseForm = editor.getByRole("region", { name: "แผงแก้ร่างทิศ B → A", exact: true });
+    await expect(reverseForm.getByLabel("เวลาเดินทาง (นาที)")).toHaveValue("9");
+    await expect(reverseForm.getByLabel("สภาพผิวทาง")).toHaveValue("คอนกรีต");
+    await expect(reverseForm.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ")).toHaveValue(approvedUrl("6.9000, 101.3000","6.9100, 101.3100"));
+    await reverseForm.getByLabel("เวลาเดินทาง (นาที)").fill("");
+    await reverseForm.getByLabel("สภาพผิวทาง").fill("");
+    await reverseForm.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ").fill("");
+    await reverseForm.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
+    const reverseStart = reverseForm.getByRole("group", {name: /ข้อมูลต้นทาง/});
+    const photoCoordinate = reverseStart.getByLabel(/พิกัดรูปต้นทาง/);
+    await expect(photoCoordinate).toHaveValue("6.9, 101.3");
+    await reverseStart.getByRole("button", { name: "ปักพิกัดรูปบนแผนที่", exact: true }).click();
+    const map = page.locator("[data-hdms-map] .leaflet-container, .leaflet-container[data-hdms-map]").first();
+    await expect(map).toBeVisible();
+    await expect(map).toHaveCSS("cursor", "crosshair");
+    const size = (await map.boundingBox())!;
+    const position = { x: Math.round(size.width * 0.55), y: Math.round(size.height * 0.52) };
+    if (isMobile) {
+      await map.tap({ position });
+      if (!await reverseStart.isVisible()) await page.getByRole("button", {name:"ฟอร์มข้อมูล",exact:true}).tap();
+    } else await map.click({ position });
+    await expect(photoCoordinate).not.toHaveValue("6.9, 101.3");
+    await expect(photoCoordinate).not.toHaveValue("");
+    await expect(reverseForm.getByRole("textbox", { name: /^ต้นทาง B/ })).toHaveValue("6.9, 101.3");
+    for (const label of ["ตำบล", "อำเภอ", "จังหวัด", "พิกัดรูปต้นทาง B (ละติจูด, ลองจิจูด)"]) await reverseStart.getByLabel(label, {exact:true}).fill("");
+    const before = structuredClone(record?.details.ab);
+    await reverseForm.getByRole("button", { name: "บันทึกทิศ B → A", exact: true }).click();
+    await expect(reverseForm).toHaveCount(0);
+    expect(writes.at(-1)).toMatchObject({direction: "ba", details: {
+      start: {photoCoord: null, area: null}, durationMinutes: null, surfaceCondition: null, googleMapsUrl: null,
+    }});
+    expect(record?.details.ab).toEqual(before);
+  } else {
+    const oldWrite = writes.at(-1)!;
+    expect(oldWrite).not.toHaveProperty("details.durationMinutes");
+    expect(oldWrite).not.toHaveProperty("details.start.photoCoord");
+  }
+});
