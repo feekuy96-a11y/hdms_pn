@@ -31,10 +31,11 @@ test("divided preview map/touch edits only active local side and dismiss restore
   const directions = page.getByRole("group", { name: "ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)" });
   await directions.getByRole("button", { name: /ไป-กลับ/ }).click();
   const local = page.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
+  await local.getByLabel(/ฝั่งถนนจริงของทิศ/).selectOption("left");
   const map = page.locator("[data-hdms-map] .leaflet-container, .leaflet-container[data-hdms-map]").first();
   const appSave = page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ });
   await expect(appSave).toHaveCount(0);
-  await local.getByRole("button", { name: "แก้ร่าง A → B", exact: true }).click();
+  await local.getByRole("button", { name: "ซ้ายทาง · A → B", exact: true }).click();
   const a = local.getByRole("region", { name: "แผงแก้ร่างทิศ A → B", exact: true });
   const startA = a.getByRole("textbox", { name: /^ต้นทาง A/ });
   const endB = a.getByRole("textbox", { name: /^ปลายทาง B/ });
@@ -65,21 +66,24 @@ test("divided preview map/touch edits only active local side and dismiss restore
   await expect.poll(async () => (await path.inputValue()).split("\n").length).toBe(3);
   await a.getByRole("button", { name: "เก็บร่างทิศนี้ในหน้านี้" }).click();
 
-  await local.getByRole("button", { name: "แก้ร่าง B → A", exact: true }).click();
+  await local.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
   const b = local.getByRole("region", { name: "แผงแก้ร่างทิศ B → A", exact: true });
   const startB = b.getByRole("textbox", { name: /^ต้นทาง B/ });
   await expect(startB).toHaveValue("");
   await pick("เลือก ต้นทาง B บนแผนที่", 0.74);
   await expect(startB).toHaveValue(/^-?\d+\.\d+, -?\d+\.\d+$/);
   await b.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
-  await local.getByRole("button", { name: "แก้ร่าง B → A", exact: true }).click();
+  await local.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
   await expect(startB).toHaveValue("");
   await b.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
-  await local.getByRole("button", { name: "แก้ร่าง A → B", exact: true }).click();
+  await local.getByRole("button", { name: "ซ้ายทาง · A → B", exact: true }).click();
   await expect(startA).toHaveValue(start);
   await expect(endB).toHaveValue(end);
   await expect.poll(async () => (await path.inputValue()).split("\n").length).toBe(3);
   await a.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
+  await expect(page.getByLabel("พิกัดจุด A", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("พิกัดจุด B", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "ออกจากพรีวิว", exact: true }).click();
   await expect(page.getByLabel("พิกัดจุด A", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("พิกัดจุด B", { exact: true })).toHaveValue("");
   expect(calls.some(s => /upsert|uploadExternal|snapRoute|proxyOsrm|computeGoogle/i.test(s))).toBe(false);
@@ -123,8 +127,9 @@ test("divided local photos and notes remain independent across four endpoint slo
   await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("DIVIDED");
   await page.getByRole("group", { name: "ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)" }).getByRole("button", { name: /ไป-กลับ/ }).click();
   const local = page.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
+  await local.getByLabel(/ฝั่งถนนจริงของทิศ/).selectOption("left");
   const open = async (direction: "A → B" | "B → A") => {
-    const button = local.getByRole("button", { name: `แก้ร่าง ${direction}`, exact: true });
+    const button = local.getByRole("button", { name: `${direction === "A → B" ? "ซ้ายทาง" : "ขวาทาง"} · ${direction}`, exact: true });
     if (isMobile) await button.tap();
     else await button.click();
     return local.getByRole("region", { name: `แผงแก้ร่างทิศ ${direction}`, exact: true });
@@ -196,7 +201,7 @@ test("divided local photos and notes remain independent across four endpoint slo
   expect(calls.some(s => /uploadExternal|upsert/i.test(s))).toBe(false);
 });
 
-test("the admin URL opts in only on demand and exit restores the normal detour form", async ({ page, isMobile, baseURL }) => {
+test("ordinary admin discovers compact preview on demand and exit preserves the normal draft", async ({ page, isMobile, baseURL }) => {
   test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT === "0");
   const origin = new URL(baseURL!).origin;
   await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -209,29 +214,75 @@ test("the admin URL opts in only on demand and exit restores the normal detour f
       if (await formTab.isVisible()) await formTab.tap();
       else await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
     } else await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
+    await expect(page.getByRole("button", { name: "ทดลองแบบฟอร์มแยกฝั่ง", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "บันทึกเหตุการณ์", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
   };
   const select = () => selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true });
   const banner = page.getByRole("complementary", { name: "พรีวิวร่างทางเลี่ยง", exact: true });
   const panel = page.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
   const save = page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ });
+  const enter = page.getByRole("button", { name: "ทดลองแบบฟอร์มแยกฝั่ง", exact: true });
+  const legacyA = page.getByLabel("พิกัดจุด A", { exact: true });
   await go("");
+  await select().selectOption("SHARED");
+  await expect(enter).toHaveCount(0);
+  await expect(save).toBeVisible();
   await select().selectOption("DIVIDED");
   await expect(panel).toHaveCount(0);
   await expect(banner).toHaveCount(0);
   await expect(save).toBeVisible();
-
-  await go("?preview=divided-detour");
-  await expect(banner).toBeVisible();
-  await select().selectOption("SHARED");
-  await expect(panel).toHaveCount(0);
-  await expect(save).toBeVisible();
-
-  await select().selectOption("DIVIDED");
+  await legacyA.fill("6.8, 101.4");
+  await legacyA.blur();
+  if (isMobile) await enter.tap(); else await enter.click();
+  await expect(page).toHaveURL(url => url.searchParams.get("preview") === "divided-detour");
   await expect(panel).toBeVisible();
+  await expect(banner).toBeVisible();
   await expect(save).toHaveCount(0);
+  await expect(legacyA).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "คำแนะนำเส้นทางเลี่ยง", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /ยังไม่ระบุฝั่ง/ }).first()).toBeDisabled();
+  await panel.getByLabel(/ฝั่งถนนจริงของทิศ/).selectOption("right");
+  await panel.getByRole("button", { name: "ขวาทาง · A → B", exact: true }).click();
+  const guidance = panel.getByRole("textbox", { name: "คำแนะนำการเดินทางทิศนี้ (ร่าง)", exact: true });
+  await guidance.fill("คำแนะนำร่างขาไปเท่านั้น");
+  await panel.getByRole("button", { name: "เก็บร่างทิศนี้ในหน้านี้" }).click();
+  await panel.getByRole("button", { name: "ซ้ายทาง · B → A", exact: true }).click();
+  await expect(guidance).toHaveValue("");
+  await panel.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
+  await panel.getByRole("button", { name: "ขวาทาง · A → B", exact: true }).click();
+  await expect(guidance).toHaveValue("คำแนะนำร่างขาไปเท่านั้น");
   await banner.getByRole("button", { name: "ออกจากพรีวิว" }).click();
   await expect(page).toHaveURL(url => !url.searchParams.has("preview"));
   await expect(panel).toHaveCount(0);
   await expect(save).toBeVisible();
+  await expect(legacyA).toHaveValue("6.8, 101.4");
+});
+
+test("opt-in URL keeps existing detour map editing in the deployed legacy form", async ({ page, isMobile, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await page.route(/\/functions\/v1\/hdms-api\/?$/, route => route.fulfill({ json: {
+    ...feed, detourRoutes: [{
+      id: "D-SYNTHETIC-EDIT", route_name: "ทางเลี่ยงจำลองสำหรับทดสอบการแก้เดิม", direction_mode: "TWO_WAY",
+      lat_start: 6.81, lon_start: 101.20, lat_end: 6.84, lon_end: 101.26,
+      coordinates_json: [[101.20, 6.81], [101.26, 6.84]],
+      reverse_coordinates_json: [[101.26, 6.841], [101.20, 6.811]], is_active: true,
+    }],
+  } }));
+  await page.goto(`${process.env.BASE_PATH ?? ""}/admin/?preview=divided-detour`);
+  if (isMobile) {
+    await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" })
+      .getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).tap();
+  } else {
+    await page.getByRole("complementary").getByRole("button", { name: /รายการทางเลี่ยง/ }).click();
+  }
+  await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();
+  await page.getByRole("button", { name: "เปิดเครื่องมือวาดแผนที่" }).click();
+  const formTab = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
+  if (isMobile && await formTab.isVisible()) await formTab.tap();
+  await expect(page.getByLabel("พิกัดจุด A", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "ทดลองแบบฟอร์มแยกฝั่ง", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "บันทึกการแก้ไขทางเลี่ยง", exact: true })).toBeVisible();
 });

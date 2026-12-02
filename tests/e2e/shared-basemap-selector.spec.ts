@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 const base = process.env.BASE_PATH || "";
-const terrainEnabled = process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "1";
 const coords = [[101.233, 6.839], [101.241, 6.846]];
 const byProvider = {
   terrain: /^https:\/\/a\.tile\.opentopomap\.org\//,
@@ -22,8 +21,8 @@ const payload = {
   systemSettings: { name: "แผนที่ทดสอบ", org: "หน่วยงานทดสอบ", phone: "1586" },
 };
 
-for (const portal of ["public", "admin"] as const) {
-test(`${portal} shared dropdown loads only requested raster and preserves same map and actions if it fails`, async ({ page, baseURL, isMobile }) => {
+for (const terrainEnabled of [false, true]) for (const portal of ["public", "admin"] as const) {
+test(`${portal} ${terrainEnabled ? "explicit terrain preview" : "standard"} shared dropdown loads only requested raster and preserves same map and actions if it fails`, async ({ page, baseURL, isMobile }) => {
   const origin = new URL(baseURL!).origin;
   const calls = { longdo: 0, road: 0, sat: 0, terrain: 0 };
   let completeStreet!: () => void;
@@ -45,7 +44,7 @@ test(`${portal} shared dropdown loads only requested raster and preserves same m
       return route.fulfill({ contentType: "image/svg+xml", body: mockTile });
     });
   }
-  await page.goto(base + (portal === "admin" ? "/admin/" : "/"));
+  await page.goto(base + (portal === "admin" ? "/admin/" : "/") + (terrainEnabled ? "?preview=opentopomap" : ""));
   if (isMobile && portal === "admin") {
     await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
   }

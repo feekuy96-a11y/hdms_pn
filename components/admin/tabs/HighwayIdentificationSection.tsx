@@ -68,6 +68,7 @@ export interface HighwayIdentificationSectionProps {
   floodRoutes: SystemDataPayload["floodRoutes"];
   detourName: string;
   setDetourName: (name: string) => void;
+  dividedPreviewEntry?: React.ReactNode;
   detourCarriageway: "" | "SHARED" | "DIVIDED";
   onDetourCarriagewayChange: (value: "" | "SHARED" | "DIVIDED") => void;
   detourDirectionMode: DetourDirectionModeType;
@@ -122,6 +123,7 @@ export function HighwayIdentificationSection({
   floodRoutes,
   detourName,
   setDetourName,
+  dividedPreviewEntry,
   detourCarriageway,
   onDetourCarriagewayChange,
   detourDirectionMode,
@@ -185,6 +187,7 @@ export function HighwayIdentificationSection({
               <option value="DIVIDED">แยกซ้ายทาง–ขวาทาง</option>
             </SearchableSelect>
           </div>
+          {dividedPreviewEntry}
           <div role="group" aria-label="ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)">
             <span className="text-xs text-slate-300 block mb-1">ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)</span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

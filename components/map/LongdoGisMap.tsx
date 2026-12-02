@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import "leaflet/dist/leaflet.css";
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
-import { OPEN_TOPO_MAP_ENABLED, MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
+import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
@@ -119,6 +119,15 @@ interface LongdoGisMapProps {
   onFocusDetourOnMap?: (detourId: string, direction: GisFocusDirection) => void;
 }
 
+// A deliberate per-document opt-in, never stored or selected by default.
+function readTerrainPreview(): boolean {
+  if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "0") return false;
+  const previews = new URLSearchParams(window.location.search).getAll("preview");
+  return previews.length === 1 && previews[0] === "opentopomap";
+}
+const noTerrainPreview = () => false;
+const subscribeTerrainPreview = () => () => {};
+
 export function LongdoGisMap({
   systemData,
   selectedFloodId,
@@ -194,6 +203,7 @@ export function LongdoGisMap({
   const currentBaseKeyRef = useRef<MapBaseKey>("longdo");
   const cancelBaseMapLoadRef = useRef<(() => void) | null>(null);
 
+  const terrainPreview = useSyncExternalStore(subscribeTerrainPreview, readTerrainPreview, noTerrainPreview);
   const [activeBaseMap, setActiveBaseMap] = useState<MapBaseKey>("longdo");
   const [pendingBaseMap, setPendingBaseMap] = useState<MapBaseKey | null>(null);
   const [baseMapStatus, setBaseMapStatus] = useState<string | null>(null);
@@ -391,12 +401,6 @@ export function LongdoGisMap({
         const longdoKey = process.env.NEXT_PUBLIC_LONGDO_MAP_KEY || process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY;
 
         const baseLayers = {
-          ...(OPEN_TOPO_MAP_ENABLED ? { terrain: L.tileLayer("https://a.tile.opentopomap.org/{z}/{x}/{y}.png", {
-            maxNativeZoom: 17,
-            maxZoom: 19,
-            updateWhenIdle: true,
-            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, SRTM, <a href="https://sonny.4lima.de/">Sonny</a> | © <a href="https://opentopomap.org/about">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</a>)',
-          }) } : {}),
           road: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
             maxZoom: 19,
             attribution: "© OpenStreetMap • ขท.ปัตตานี",
@@ -592,8 +596,18 @@ export function LongdoGisMap({
   const switchBaseMap = (key: MapBaseKey) => {
     const map = leafletMapRef.current;
     const layers = baseLayersRef.current;
+    if (!map) return;
+    if (key === "terrain") {
+      if (!readTerrainPreview() || !leafletRef.current) return;
+      layers.terrain ??= leafletRef.current.tileLayer("https://a.tile.opentopomap.org/{z}/{x}/{y}.png", {
+        maxNativeZoom: 17,
+        maxZoom: 19,
+        updateWhenIdle: true,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, SRTM, <a href="https://sonny.4lima.de/">Sonny</a> | © <a href="https://opentopomap.org/about">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA</a>)',
+      });
+    }
     const requested = layers[key];
-    if (!map || !requested) return;
+    if (!requested) return;
     cancelBaseMapLoadRef.current?.();
     if (key === currentBaseKeyRef.current) {
       setPendingBaseMap(null);
@@ -1430,6 +1444,7 @@ export function LongdoGisMap({
         setLegendRouteList={setLegendRouteList}
         legendRoutes={legendRoutes}
         activeBaseMap={activeBaseMap}
+        terrainPreview={terrainPreview}
         pendingBaseMap={pendingBaseMap}
         baseMapStatus={baseMapStatus}
         switchBaseMap={switchBaseMap}

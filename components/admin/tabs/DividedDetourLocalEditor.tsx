@@ -5,10 +5,11 @@ type Num = number | string;
 type XY = [number, number];
 type Mode = "TWO_WAY" | "FORWARD_ONLY" | "REVERSE_ONLY";
 type Side = "forward" | "reverse";
+type PhysicalSide = "left" | "right";
 type Point = "" | string;
 type Endpoint = "start" | "end";
 type EndpointInfo = { photo?: File; note?: string };
-type Draft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string };
+type Draft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
 type Active = { side: Side; value: Draft };
 type MapState = {
   detourDirectionMode: Mode;
@@ -136,6 +137,15 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
   const editorId = useId();
   const [active, setActive] = useState<Active | null>(null);
   const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>({});
+  const [chosenSide, setChosenSide] = useState<PhysicalSide | "">("");
+  const directions = availableSides(map.detourDirectionMode);
+  const sideLabel = (side: Side) => {
+    if (!chosenSide) return "ยังไม่ระบุฝั่ง";
+    const physical = directions.length === 2 && side === "reverse"
+      ? chosenSide === "left" ? "right" : "left"
+      : chosenSide;
+    return physical === "left" ? "ซ้ายทาง" : "ขวาทาง";
+  };
   const [deletingVertices, setDeletingVertices] = useState(false);
   const bridge = useContext(DividedDraftMapContext);
   const setOverlay = bridge?.setOverlay, setMode = bridge?.setMode;
@@ -181,7 +191,7 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     if (pending.current) { pending.current = null; setMode?.(null); }
   }, [setMode]);
   const open = (side: Side) => setActive({ side, value: saved[side] ?? getMapDraft(map, side) });
-  const write = (key: "start" | "end" | "path" | "routeNote", value: string) =>
+  const write = (key: "start" | "end" | "path" | "routeNote" | "guidance", value: string) =>
     setActive(current => current ? { ...current, value: { ...current.value, [key]: value } } : current);
   const updateInfo = (end: Endpoint, patch: EndpointInfo) => setActive(current => current ? {
     ...current, value: { ...current.value, endpoints: { ...current.value.endpoints,
@@ -192,14 +202,24 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
       <h3 className="text-sm font-bold text-slate-100">แก้ร่างทางเลี่ยงแยกฝั่ง</h3>
       <p className="text-xs text-slate-300">พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้</p>
+      <label className="block text-sm text-slate-200">ฝั่งถนนจริงของทิศ {captions[directions[0]][0]}
+        <select className={inputStyle} value={chosenSide} disabled={active !== null}
+          onChange={e => setChosenSide(e.currentTarget.value as PhysicalSide | "")}>
+          <option value="">ระบุฝั่งตามสภาพถนนจริง</option>
+          <option value="left">ซ้ายทาง</option><option value="right">ขวาทาง</option>
+        </select>
+      </label>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {availableSides(map.detourDirectionMode).map(side => (
+        {directions.map(side => (
           <div key={side} className="min-w-0 rounded-lg border border-surface p-2">
-            <button type="button" className={buttonStyle} disabled={active !== null}
+            <button type="button" className={buttonStyle} disabled={active !== null || !chosenSide}
               aria-controls={active?.side === side ? editorId : undefined} aria-expanded={active?.side === side}
               onClick={() => open(side)}>
-              แก้ร่าง {captions[side][0]}
+              {sideLabel(side)} · {captions[side][0]}
             </button>
+            <p className="mt-1 text-xs text-slate-300">
+              {[saved[side]?.start, saved[side]?.end].filter(Boolean).length}/2 หมุด · {Object.values(saved[side]?.endpoints ?? {}).filter(entry => entry.photo).length}/2 รูป
+            </p>
             {saved[side] && <p className="mt-1 text-xs text-slate-300">เก็บร่างในหน้านี้แล้ว</p>}
           </div>
         ))}
@@ -208,7 +228,7 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
         <section id={editorId} aria-label={`แผงแก้ร่างทิศ ${desc[0]}`} onKeyDown={e => {
           if (e.key === "Escape") { e.preventDefault(); close(); }
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
-          <h4 className="text-sm font-bold text-slate-100">แก้ร่าง {desc[0]}</h4>
+          <h4 className="text-sm font-bold text-slate-100">{sideLabel(active.side)} · {desc[0]}</h4>
           <label className="block text-sm text-slate-200">{desc[1]} (ละติจูด, ลองจิจูด)
             <input className={inputStyle} value={active.value.start} onChange={e => write("start", e.currentTarget.value)} />
           </label>
@@ -236,6 +256,10 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
           <label className="block text-sm text-slate-200">หมายเหตุสำหรับทิศนี้
             <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
               onChange={e => write("routeNote", e.currentTarget.value)} />
+          </label>
+          <label className="block text-sm text-slate-200">คำแนะนำการเดินทางทิศนี้ (ร่าง)
+            <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
+              onChange={e => write("guidance", e.currentTarget.value)} />
           </label>
           {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
           <div className="flex flex-wrap gap-2">
