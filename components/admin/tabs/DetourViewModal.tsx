@@ -3,6 +3,8 @@
 import React from "react";
 import { Clock, Navigation, Route, Signpost, X } from "lucide-react";
 import { DetourRouteMiniMap } from "@/components/map/DetourRouteMiniMap";
+import { resolveDetourPhotoPointCoords } from "@/components/map/longdo-layer-builders";
+import { getDetourEndpointTextDetails, parseRouteCoordinates } from "@/components/map/longdo-map-popups";
 import { AdviceText } from "@/components/AdviceText";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
 import type { DetourRoute, FloodRoute } from "@/db/default-data";
@@ -70,6 +72,15 @@ export function DetourViewModal({
         : parsed.reverseText;
 
   const nav = resolveDetourGoogleMapsNavigation(viewingDetour, viewingDetourDir, floodList);
+  const pointPins = resolveDetourPhotoPointCoords(viewingDetour, parseRouteCoordinates(viewingDetour.coordinates_json));
+  const endpoints = (["A", "B"] as const).map((point) => {
+    const start = point === "A";
+    const details = getDetourEndpointTextDetails(
+      start ? viewingDetour.detour_meta?.start_point_photo : viewingDetour.detour_meta?.end_point_photo,
+      start ? pointPins.start : pointPins.end,
+    );
+    return { point, ...details };
+  });
 
   return (
     <div
@@ -155,18 +166,13 @@ export function DetourViewModal({
                   ))}
             </dd>
           </div>
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 font-mono">
-            <dt className="text-slate-400 font-sans">พิกัดจุด A (เริ่มต้น)</dt>
-            <dd className="text-white mt-0.5">
-              {viewingDetour.lat_start}, {viewingDetour.lon_start}
-            </dd>
-          </div>
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 font-mono">
-            <dt className="text-slate-400 font-sans">พิกัดจุด B (สิ้นสุด)</dt>
-            <dd className="text-white mt-0.5">
-              {viewingDetour.lat_end}, {viewingDetour.lon_end}
-            </dd>
-          </div>
+          {endpoints.map(({ point, coordinate, caption }) => (
+            <div key={point} className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
+              <dt className="text-slate-400">พิกัดหมุดจุด {point}</dt>
+              <dd className="text-white mt-0.5 font-mono">{coordinate ?? "ยังไม่มีพิกัดจุดนี้"}</dd>
+              {caption && <dd className="text-slate-300 break-words">{caption}</dd>}
+            </div>
+          ))}
         </dl>
 
         {/* Directional Tabs for Turn-by-Turn Advice */}

@@ -30,7 +30,9 @@ import {
 } from "@/lib/gis-utils";
 import {
   calculatePolylineRoadDistanceKm,
+  defaultDetourDirection,
   detourDurationSeconds as readDetourDurationSeconds,
+  isDetourDirectionAllowed,
   sortDetoursByOrder,
 } from "@/lib/detour-presentation";
 import { readDetourManualNavigationLink, validateChangedDetourManualNavigationLinks, writeDetourManualNavigationLinks } from "@/lib/detour-navigation";
@@ -59,8 +61,17 @@ export function useDetourManagement({
   const [detourFilter, setDetourFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
   const [floodFilter, setFloodFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [viewingDetour, setViewingDetour] = useState<DetourRoute | null>(null);
-  const [viewingDetourDir, setViewingDetourDir] = useState<"FORWARD" | "REVERSE">("FORWARD");
+  const [viewingDetourId, setViewingDetourId] = useState<string | null>(null);
+  const [requestedViewingDirection, setViewingDetourDir] = useState<"FORWARD" | "REVERSE">("FORWARD");
+  const viewingDetour = viewingDetourId ? systemData.detourRoutes.find((detour) => detour.id === viewingDetourId) ?? null : null;
+  if (viewingDetourId && !viewingDetour) setViewingDetourId(null);
+  const viewingDetourDir = viewingDetour && !isDetourDirectionAllowed(viewingDetour.direction_mode, requestedViewingDirection)
+    ? defaultDetourDirection(viewingDetour.direction_mode) ?? "FORWARD"
+    : requestedViewingDirection;
+  const setViewingDetour = (detour: DetourRoute | null) => {
+    setViewingDetourId(detour?.id ?? null);
+    if (detour) setViewingDetourDir(defaultDetourDirection(detour.direction_mode) ?? "FORWARD");
+  };
 
   // Quick In-Modal Editor State
   const [editingDetour, setEditingDetour] = useState<DetourRoute | null>(null);

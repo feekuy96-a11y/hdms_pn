@@ -189,8 +189,7 @@ export default function HomePage() {
     ? undefined : (route: FloodRoute) => recordedPassability(route) === mapPassability, [mapPassability]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<"FLOOD" | "DETOUR">("FLOOD");
-  const [detourModal, setDetourModal] = useState<{ route: DetourRoute; endpointDirection?: GisFocusDirection } | null>(null);
-  const viewingDetourModal = detourModal?.route ?? null;
+  const [detourModal, setDetourModal] = useState<{ id: string; endpointDirection?: GisFocusDirection } | null>(null);
   const [modalDetourDirection, setModalDetourDirection] = useState<"FORWARD" | "REVERSE">("FORWARD");
   const [isContactOpen, setIsContactOpen] = useState(false);
   const contactOpener = useRef<HTMLButtonElement | null>(null);
@@ -237,7 +236,7 @@ export default function HomePage() {
     mapViewportApiRef,
     preFocusViewportRef: preModalViewportRef,
     filters: focusFilters,
-    isModalOpen: showDossier || Boolean(viewingDetourModal),
+    isModalOpen: showDossier || Boolean(detourModal),
     onBeforeEnterFocus: handleBeforeEnterFocus,
     onAfterExitFocus: handleAfterExitFocus,
   });
@@ -250,7 +249,7 @@ export default function HomePage() {
   const handleEnterDetourFocus = (...args: Parameters<typeof enterDetourFocus>) => {
     if (!args[0]) return;
     if (!detourFocusReturn.current) {
-      const candidate = viewingDetourModal ? detourPreviousFocus.current
+      const candidate = detourModal ? detourPreviousFocus.current
         : showDossier ? previousFocus.current : document.activeElement;
       detourFocusReturn.current = { opener: isFocusableAfterFocusExit(candidate) ? candidate : null, requested: false };
     }
@@ -326,6 +325,19 @@ export default function HomePage() {
     showToast,
   });
 
+  // Keep the selected ID, not a historical object from a card or map click.
+  const viewingDetourModal = detourModal
+    ? systemData.detourRoutes.find((route) => route.id === detourModal.id && route.is_active === true) ?? null
+    : null;
+  if (detourModal && !viewingDetourModal) {
+    // A withdrawal in an authoritative revision must not leave old directions on screen.
+    setDetourModal(null);
+    setReturnToDetourList(false);
+  }
+  const displayedDetourDirection = viewingDetourModal && !isDetourDirectionAllowed(viewingDetourModal.direction_mode, modalDetourDirection)
+    ? defaultDetourDirection(viewingDetourModal.direction_mode) || "FORWARD"
+    : modalDetourDirection;
+
   const timeFormatter = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" });
   const fetchedAtLabel = dataUpdatedAt > 0 ? timeFormatter.format(dataUpdatedAt) : null;
   const latestReportLabel = latestReportMs !== null ? timeFormatter.format(latestReportMs) : null;
@@ -362,7 +374,7 @@ export default function HomePage() {
         setIsMobileDrawerOpen(false);
         setModalDetourDirection(found.direction_mode === "REVERSE_ONLY" ? "REVERSE" : "FORWARD");
         setShowDossier(false);
-        setDetourModal({ route: found });
+        setDetourModal({ id: found.id });
       }
     };
     window.addEventListener("doh:open-detour-modal", handleOpenDetourModal);
@@ -510,7 +522,7 @@ export default function HomePage() {
   // A detour opens above the mobile route sheet, so retain keyboard focus in the
   // active dialog and return it to the originating control when it closes.
   useEffect(() => {
-    if (!viewingDetourModal) return;
+    if (!viewingDetourModal?.id) return;
 
     detourPreviousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = detourDialogRef.current;
@@ -562,7 +574,7 @@ export default function HomePage() {
       if (detourPreviousFocus.current?.isConnected) detourPreviousFocus.current.focus();
       detourPreviousFocus.current = null;
     };
-  }, [viewingDetourModal]);
+  }, [viewingDetourModal?.id]);
 
   const detourList = filteredDetours.length > 0 && (
     <section className="space-y-2" aria-label="รายการทางเลี่ยง">
@@ -578,7 +590,7 @@ export default function HomePage() {
             onClick={() => {
               setReturnToDetourList(isMobileDrawerOpen);
               setIsMobileDrawerOpen(false);
-              setDetourModal({ route });
+              setDetourModal({ id: route.id });
               const linkedMeta = primaryLinked ? parseFloodDirectionMeta(primaryLinked.direction_meta, primaryLinked) : null;
               const linkedDir = linkedEvents[0]?.links[0]?.detourDirection;
               setModalDetourDirection(
@@ -915,7 +927,7 @@ export default function HomePage() {
             }}
             onSelectDetour={(detour, endpointDirection) => {
               setShowDossier(false);
-              setDetourModal({ route: detour, endpointDirection });
+              setDetourModal({ id: detour.id, endpointDirection });
               setModalDetourDirection(endpointDirection && isDetourDirectionAllowed(detour.direction_mode, endpointDirection)
                 ? endpointDirection : defaultDetourDirection(detour.direction_mode) || "FORWARD");
               setIsMobileDrawerOpen(false);
@@ -1037,14 +1049,14 @@ export default function HomePage() {
               canComparePublishedDetour={readState === "ready" && !testPreview}
               savedDisplayLabel={savedDisplayLabel}
               systemData={systemData}
-              modalDetourDirection={modalDetourDirection}
+              modalDetourDirection={displayedDetourDirection}
               endpointDirection={detourModal?.endpointDirection}
               setModalDetourDirection={setModalDetourDirection}
               detourDialogRef={detourDialogRef}
               detourCloseRef={detourCloseRef}
               closeDetourDetails={closeDetourDetails}
               onFocusMapLocation={() => {
-                handleEnterDetourFocus(viewingDetourModal.id, modalDetourDirection);
+                handleEnterDetourFocus(viewingDetourModal.id, displayedDetourDirection);
               }}
             />
           )}

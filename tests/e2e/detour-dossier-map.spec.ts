@@ -6,24 +6,35 @@ const forward = [[101.237, 6.86], [101.258, 6.895], [101.279, 6.86]];
 const reverse = [[101.279, 6.86], [101.258, 6.825], [101.237, 6.86]];
 const updatedAt = "2026-11-28T12:00:00.000Z";
 
-async function mockRoutes(page: Page, { separateReverse = true, tiles = true, advice }: { separateReverse?: boolean; tiles?: boolean; advice?: string } = {}) {
+async function mockRoutes(page: Page, { separateReverse = true, tiles = true, advice, revision }: {
+  separateReverse?: boolean; tiles?: boolean; advice?: string; revision?: { value: number; calls: number };
+} = {}) {
   await page.route(/https:\/\/(?:ms\.longdo\.com|(?:[a-z]+\.)?tile\.openstreetmap\.org)\//, (route) => tiles
     ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/><path d="M 0 200 L 256 50" stroke="#c9ad83" stroke-width="6"/></svg>' })
     : route.abort());
-  await page.route("**/functions/v1/hdms-api", (route) => route.fulfill({
-    json: {
+  await page.route("**/functions/v1/hdms-api", (route) => {
+    if (revision) revision.calls += 1;
+    const updated = Boolean(revision && revision.value >= 2);
+    const withdrawn = revision?.value === 3;
+    return route.fulfill({ json: {
       updatedAt,
       floodRoutes: [], timelineUpdates: [], mitigationProjects: [], highwayLayers: [], offices: [],
       mapStyles: null, systemSettings: { name: "ระบบทดสอบ", org: "แขวงทางหลวงปัตตานี", phone: "1586" },
       detourRoutes: [{
-        id: "D-MAP", flood_id_ref: null, route_name: name, description: advice ?? "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42 (กม.103+200)\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061 ที่ กม.104+850\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
-        direction_mode: "TWO_WAY", is_active: true, updated_at: updatedAt,
-        lat_start: 6.86, lon_start: 101.237, lat_end: 6.86, lon_end: 101.279,
+        id: "D-MAP", flood_id_ref: null, route_name: revision?.value === 4 ? "ทางเลี่ยงชื่อฉบับถัดไป" : updated ? "ทางเลี่ยงชื่อฉบับล่าสุด" : name, description: advice ?? "=== ทิศทางขาไป: จุด A → จุด B ===\n1. จุดเริ่มต้น: บริเวณ บริเวณ ทล.42 (กม.103+200)\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.4061 ที่ กม.104+850\n=== ทิศทางขากลับ: จุด B → จุด A ===\n1. จุดเริ่มต้น: บริเวณ ทล.4061\n2. ตรงไป ทางหลวงชนบท ปน.2016 (ระยะทาง 1 ม.)\n3. จุดสิ้นสุด: บรรจบ ทล.42",
+        direction_mode: "TWO_WAY", is_active: !withdrawn, updated_at: updated ? "2026-11-28T12:05:00.000Z" : updatedAt,
+        detour_meta: revision ? {
+          start_point_photo: { lat: 6.861001, lon: 101.238001, caption: updated ? "รูปและคำอธิบาย A ฉบับใหม่" : "รูปและคำอธิบาย A เดิม" },
+          end_point_photo: { lat: 6.861002, lon: 101.280002, caption: updated ? "รูปและคำอธิบาย B ฉบับใหม่" : "รูปและคำอธิบาย B เดิม" },
+        } : undefined,
+        // Legacy records may only have saved photo pins and line geometry, not separate route endpoint columns.
+        lat_start: revision ? 0 : 6.86, lon_start: revision ? 0 : 101.237,
+        lat_end: revision ? 0 : 6.86, lon_end: revision ? 0 : 101.279,
         coordinates_json: JSON.stringify(forward),
         reverse_coordinates_json: separateReverse ? JSON.stringify(reverse) : undefined,
       }],
-    },
-  }));
+    }});
+  });
 }
 
 async function openDetails(page: Page, admin: boolean) {
@@ -72,6 +83,51 @@ for (const admin of [true, false]) {
     await expect(dialog.getByRole("region", { name: "ตำแหน่งบนแผนที่ A→B" }).locator('[data-detour-map-state="map"]')).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+  });
+}
+
+for (const admin of [true, false]) {
+  test(`${admin ? "admin" : "citizen"} open detour resolves the same ID after a read-only revision refresh`, async ({ page }) => {
+    const revision = { value: 1, calls: 0 };
+    await mockRoutes(page, { revision });
+    const dialog = await openDetails(page, admin);
+    await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: admin ? "ขากลับ B → A" : "จาก ทล.4061 ไป ทล.42", exact: true }).click();
+    const reverseMiniMap = dialog.getByRole("region", { name: "ตำแหน่งบนแผนที่ B→A" });
+    await expect(reverseMiniMap.getByRole("heading")).toBeVisible();
+    await expect(dialog.getByText("รูปและคำอธิบาย B เดิม", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/6\.861002, 101\.280002/)).toBeVisible();
+    const refresh = async () => {
+      const before = revision.calls;
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("online"));
+      });
+      await expect.poll(() => revision.calls).toBeGreaterThan(before);
+    };
+    revision.value = 2;
+    await refresh();
+    await expect(dialog.getByText("ทางเลี่ยงชื่อฉบับล่าสุด", { exact: true })).toBeVisible();
+    await expect(reverseMiniMap.getByRole("heading")).toBeVisible();
+    await expect(dialog.getByText("รูปและคำอธิบาย B ฉบับใหม่", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("รูปและคำอธิบาย B เดิม", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText(/6\.861002, 101\.280002/)).toBeVisible();
+    if (!admin) {
+      revision.value = 3;
+      await refresh();
+      await expect(dialog).toHaveCount(0);
+    } else {
+      await dialog.getByRole("button", { name: "แก้ไขข้อมูล", exact: true }).click();
+      const quick = page.getByRole("dialog", { name: "แก้ไขข้อมูลเส้นทางเลี่ยง", exact: true });
+      await expect(quick.getByLabel(/ชื่อเส้นทางเลี่ยง/)).toHaveValue("ทางเลี่ยงชื่อฉบับล่าสุด");
+      await quick.getByRole("button", { name: "เปิดเครื่องมือวาดแผนที่", exact: true }).click();
+      const fullName = page.getByLabel(/ชื่อเส้นทางเลี่ยง/);
+      await expect(fullName).toHaveValue("ทางเลี่ยงชื่อฉบับล่าสุด");
+      await fullName.fill("ชื่อร่างที่ยังไม่บันทึก");
+      revision.value = 4;
+      await refresh();
+      await expect(fullName).toHaveValue("ชื่อร่างที่ยังไม่บันทึก");
+    }
   });
 }
 
