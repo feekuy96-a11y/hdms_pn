@@ -686,6 +686,8 @@ export function MapManagementTab({
 
       {/* Main Map Form Container */}
       <MapFormSections
+        aggregateEventSegments={systemData.eventSegments}
+        aggregateFloodEvents={systemData.floodEvents}
         routeMode={routeMode}
         floodValidation={floodValidation}
         highwayProps={{
@@ -792,4 +794,3 @@ export function MapManagementTab({
     </div>
   );
 }
-
