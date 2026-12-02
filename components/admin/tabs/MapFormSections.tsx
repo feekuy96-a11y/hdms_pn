@@ -270,6 +270,14 @@ const subscribeDividedPreviewRequest = (notify: () => void) => {
   return () => window.removeEventListener("popstate", notify);
 };
 
+function setDividedPreviewRequest(enabled: boolean) {
+  const url = new URL(window.location.href);
+  if (enabled) url.searchParams.set("preview", "divided-detour");
+  else url.searchParams.delete("preview");
+  window.history.replaceState(window.history.state, "", url);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
 export function MapFormSections({
   routeMode, floodValidation,
   highwayProps,
@@ -282,7 +290,10 @@ export function MapFormSections({
   onClearForm,
 }: MapFormSectionsProps) {
   const previewRequested = React.useSyncExternalStore(subscribeDividedPreviewRequest, readDividedPreviewRequest, noPreviewOnServer);
-  const previewAvailable = previewRequested && process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT !== "0";
+  const previewConfigured = process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT !== "0";
+  const previewAvailable = previewRequested && previewConfigured;
+  const mayOfferPreview = previewConfigured && !previewRequested &&
+    previewEnabled("1", routeMode, geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
   const dividedLocalPreview = previewEnabled(previewAvailable ? "1" : undefined, routeMode,
     geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
   const sectionId = React.useId();
@@ -323,19 +334,14 @@ export function MapFormSections({
             <p className="font-bold">พรีวิวทางเลี่ยงแยกฝั่ง</p>
             <p className="text-xs">เลือกทางเลี่ยงใหม่ แล้วเลือกแยกซ้ายทาง–ขวาทาง ใช้ข้อมูลทดสอบเท่านั้น ร่างและรูปไม่ได้ส่งขึ้นระบบ</p>
           </div>
-          <button type="button" className="min-h-11 rounded-lg border border-surface px-3 text-xs font-bold" onClick={() => {
-            const url = new URL(window.location.href);
-            url.searchParams.delete("preview");
-            window.history.replaceState(window.history.state, "", url);
-            window.dispatchEvent(new PopStateEvent("popstate"));
-          }}>ออกจากพรีวิว</button>
+          <button type="button" className="min-h-11 rounded-lg border border-surface px-3 text-xs font-bold" onClick={() => setDividedPreviewRequest(false)}>ออกจากพรีวิว</button>
         </aside>
       )}
       <nav aria-label="ข้ามไปยังส่วนของแบบฟอร์ม"
         className={`${workspace.sectionJumps} rounded-xl border border-surface bg-surface-panel`}>
         <p className="mb-1 px-1 text-[11px] font-semibold text-slate-400">หัวข้องานในแบบฟอร์ม</p>
-        <div className="grid grid-cols-4 gap-1">
-          {sections.map(({ key, text, label, icon: Icon }) => (
+        <div className={`grid gap-1 ${dividedLocalPreview ? "grid-cols-2" : "grid-cols-4"}`}>
+          {sections.filter(({ key }) => !dividedLocalPreview || key === "route" || key === "geometry").map(({ key, text, label, icon: Icon }) => (
             <button key={key} type="button" aria-label={label} aria-controls={getId(key)}
               onClick={() => focusSection(key)}
               className="flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg bg-surface-card px-1 py-1.5 text-center text-[11px] font-heading font-bold leading-tight text-slate-100 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400 sm:flex-row sm:gap-1.5 sm:text-xs">
@@ -347,7 +353,12 @@ export function MapFormSections({
       </nav>
       <section id={getId("route")} tabIndex={-1} aria-label={sections[0].label}
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
-        <HighwayIdentificationSection routeMode={routeMode} {...highwayProps} validation={floodValidation} />
+        <HighwayIdentificationSection routeMode={routeMode} {...highwayProps} validation={floodValidation}
+          dividedPreviewEntry={mayOfferPreview ? <div className="space-y-1 rounded-lg border border-surface bg-surface-card p-2.5">
+            <button type="button" className="min-h-11 rounded-md border border-sky-400/70 px-3 text-sm font-bold"
+              onClick={() => setDividedPreviewRequest(true)}>ทดลองแบบฟอร์มแยกฝั่ง</button>
+            <p className="text-xs text-slate-300">เปิดในหน้านี้เพื่อดูแผงแยกทิศ ร่างในพรีวิวไม่บันทึกขึ้นระบบ</p>
+          </div> : undefined} />
       </section>
 
       <section id={getId("geometry")} tabIndex={-1} aria-label={sections[1].label}
@@ -359,16 +370,19 @@ export function MapFormSections({
               <FloodSaveError validation={floodValidation} target="flood-geometry-validation-target" />
             </div>
           )}
-          {dividedLocalPreview && <DividedDetourLocalEditor key={geometryProps.detourDirectionMode} map={geometryProps} />}
-          <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps} />
-          <RouteImportControl onImportFile={onImportFile} />
+          {dividedLocalPreview
+            ? <DividedDetourLocalEditor key={geometryProps.detourDirectionMode} map={geometryProps} />
+            : <>
+              <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps} />
+              <RouteImportControl onImportFile={onImportFile} />
+            </>}
         </div>
       </section>
 
-      <section id={getId("details")} tabIndex={-1} aria-label={sections[2].label}
+      {!dividedLocalPreview && <section id={getId("details")} tabIndex={-1} aria-label={sections[2].label}
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
         {routeMode === "DETOUR" ? <DetourAdviceSection {...detourProps} /> : <FloodSituationSection {...floodProps} validation={floodValidation} />}
-      </section>
+      </section>}
 
       <section id={getId("publish")} tabIndex={-1} aria-label={sections[3].label}
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
