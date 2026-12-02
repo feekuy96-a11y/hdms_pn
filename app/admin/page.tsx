@@ -2,6 +2,7 @@
 
 import { draftRouteStroke, type SavedRouteEditReference } from "@/components/map/longdo-draft-layer";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DividedDraftMapContext, localDraftPickMode, type DraftMapOverlay } from "@/components/admin/tabs/divided-detour-local-map";
 import type { LonLat, VertexEditEvent } from "@/lib/line-edit";
 import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -126,6 +127,7 @@ export default function AdminPage() {
     }
   };
   const [adminPickMode, setAdminPickMode] = useState<string | null>(null);
+  const [localDetourOverlay, setLocalDetourOverlay] = useState<DraftMapOverlay | null>(null);
   const [savedEditReference, setSavedEditReference] = useState<SavedRouteEditReference | null>(null);
   const [draftCoordinates, setDraftCoordinates] = useState<[number, number][]>([]);
   const [draftWaypoints, setDraftWaypoints] = useState<[number, number][]>([]);
@@ -405,6 +407,8 @@ export default function AdminPage() {
   };
 
   return (
+    <DividedDraftMapContext.Provider value={{ picked: pickedCoordinate, mode: adminPickMode,
+      setMode: setAdminPickMode, setOverlay: setLocalDetourOverlay }}>
     <div ref={adminShell} data-admin-theme={adminTheme} className={`${workspace.theme} min-h-dvh lg:h-dvh lg:overflow-hidden flex flex-col bg-surface-canvas text-slate-100 font-body`}>
       {/* Official Thai Government Protected Top Header */}
       <header ref={adminHeader} className={`${workspace.chrome} ${workspace.topbar} doh-header bg-surface-panel border-b sticky top-0 ${themeChoicesPresent ? "z-[1020]" : "z-50"} min-h-16 px-3 sm:px-5 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2`}>
@@ -712,24 +716,29 @@ export default function AdminPage() {
                   setAdminPickMode(null);
                 }
               }}
-              draftCoordinates={draftCoordinates}
-              draftWaypoints={draftWaypoints}
-              draftReverseCoordinates={draftReverseCoordinates}
-              draftReverseWaypoints={draftReverseWaypoints}
+              draftCoordinates={localDetourOverlay?.channel === "primary" ? localDetourOverlay.line : draftCoordinates}
+              draftWaypoints={localDetourOverlay ? [] : draftWaypoints}
+              draftReverseCoordinates={localDetourOverlay?.channel === "reverse" ? localDetourOverlay.line : draftReverseCoordinates}
+              draftReverseWaypoints={localDetourOverlay ? [] : draftReverseWaypoints}
               draftDirectionMeta={
                 draftDirectionMeta?.showArrows === false
                   ? "UNKNOWN"
                   : (draftDirectionMeta?.arrowDirection || "TWO_WAY")
               }
               draftConflictPoints={draftConflictPoints.map((p) => p.coord)}
-              draftPickMarkers={draftPickMarkers}
+              draftPickMarkers={localDetourOverlay?.markers ?? draftPickMarkers}
               onWaypointDragged={handleWaypointDragged}
               onReverseWaypointDragged={handleReverseWaypointDragged}
-              vertexEditable={vertexEditable}
-              vertexEditCoordinates={vertexEditable && vertexEditTarget === "REVERSE" ? draftReverseCoordinates : draftCoordinates}
-              onVertexMoved={(index, coord: LonLat) => emitVertexEvent({ type: "move", index, coord })}
-              onVertexInserted={(index, coord: LonLat) => emitVertexEvent({ type: "insert", index, coord })}
-              onVertexClicked={(index, via) => emitVertexEvent({ type: via, index })}
+              vertexEditable={localDetourOverlay ? localDetourOverlay.line.length >= 2 : vertexEditable}
+              vertexEditCoordinates={localDetourOverlay?.line ?? (vertexEditable && vertexEditTarget === "REVERSE" ? draftReverseCoordinates : draftCoordinates)}
+              onVertexMoved={(index, coord: LonLat) => localDetourOverlay
+                ? localDetourOverlay.vertex({ kind: "move", index, coord }) : emitVertexEvent({ type: "move", index, coord })}
+              onVertexInserted={(index, coord: LonLat) => localDetourOverlay
+                ? localDetourOverlay.vertex({ kind: "insert", index, coord }) : emitVertexEvent({ type: "insert", index, coord })}
+              onVertexClicked={(index, via) => {
+                if (!localDetourOverlay) emitVertexEvent({ type: via, index });
+                else if (via === "contextmenu" || localDetourOverlay.clickDeletes) localDetourOverlay.vertex({ kind: "delete", index });
+              }}
               editableOfficeId={editableOfficeId}
               onOfficeDragged={editableOfficeId ? (officeId, position) => {
                 if (officeId !== editableOfficeId) return;
@@ -754,7 +763,8 @@ export default function AdminPage() {
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-slate-950 animate-ping" />
                   <span>
-                    {adminPickMode === "TIMELINE_PIN"
+                    {adminPickMode === localDraftPickMode ? "แตะบนแผนที่เพื่อเลือกหมุดร่างของทิศนี้…"
+                      : adminPickMode === "TIMELINE_PIN"
                       ? "คลิกบนแผนที่เพื่อปักหมุดจุดรายงานระดับน้ำ..."
                       : adminPickMode === "PICK_START"
                         ? "คลิกบนแผนที่เพื่อกำหนดจุดเริ่มต้น..."
@@ -831,5 +841,6 @@ export default function AdminPage() {
         </div>
       )}
     </div>
+    </DividedDraftMapContext.Provider>
   );
 }
