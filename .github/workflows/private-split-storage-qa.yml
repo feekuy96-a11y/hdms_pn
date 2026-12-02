@@ -36,10 +36,10 @@ jobs:
           set -Eeuo pipefail
           qa_revision="$(git rev-parse HEAD)"
           git fetch origin refs/pull/220/head
-          test "$(git rev-parse FETCH_HEAD)" = '088890fa8f948319184d6b3ada9b3e830de9171b'
+          test "$(git rev-parse FETCH_HEAD)" = '817a00b2d32d875e6a5ec3cee77fb6c1bcaebbba'
           git switch --detach FETCH_HEAD
           git checkout "$qa_revision" -- scripts/private-split-storage.playwright.cjs scripts/qa-private-split-storage-acl.mjs scripts/qa-private-split-storage-transport.mjs scripts/run-private-split-storage-qa.sh tests/e2e/private-split-real-storage.spec.ts
-          test "$(git rev-parse HEAD)" = '088890fa8f948319184d6b3ada9b3e830de9171b'
+          test "$(git rev-parse HEAD)" = '817a00b2d32d875e6a5ec3cee77fb6c1bcaebbba'
           node --test tests/backend/split-detour-loopback*.test.mjs tests/backend/split-detour-side-fields.test.mjs tests/backend/split-detour-aggregate-contract.test.mjs
       - name: Install locked app and Chromium
         run: |
