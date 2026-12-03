@@ -1,0 +1,33 @@
+name: Reviewed focus turn browser QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/reviewed-focus-turn-browser-qa.yml', 'tests/qa/run-reviewed-focus-qa.mjs']
+permissions:
+  contents: read
+jobs:
+  isolated-chromium:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/reviewed-focus-browser-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 4ff8f28a5041a33535a5350661953378eb69d7e3
+          path: .projection-reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/qa/run-reviewed-focus-qa.mjs
+        env:
+          QA_PUBLIC_PROJECTION_PATH: ${{ github.workspace }}/.projection-reference/lib/public-confirmed-turn-projection.ts
