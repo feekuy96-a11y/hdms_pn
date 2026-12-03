@@ -1,0 +1,47 @@
+name: Disposable opaque owner session
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - .github/workflows/owner-opaque-session-qa.yml
+      - tools/owner-sites-boundary/private-owner-session*
+permissions:
+  contents: read
+jobs:
+  owner-session:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/opaque-owner-host-session-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - name: Prove opaque owner session against disposable Auth without mail
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          repo="$PWD"
+          work="$(mktemp -d)"
+          trap 'cd "$work"; supabase stop --no-backup >/dev/null 2>&1 || true; cd "$repo"; rm -rf "$work"' EXIT
+          cd "$work"
+          supabase init >/dev/null
+          supabase start -x studio,mailpit,imgproxy,realtime,logflare,vector,supavisor,postgres-meta,edge-runtime >/dev/null
+          supabase status -o env > local.env
+          env_value(){ sed -nE 's/^'"$1"'="?([^"]+)"?$/\1/p' local.env; }
+          test "$(env_value API_URL)" = "http://127.0.0.1:54321"
+          export QA_LOCAL_ANON_KEY="$(env_value ANON_KEY)"
+          export QA_LOCAL_SERVICE_ROLE_KEY="$(env_value SERVICE_ROLE_KEY)"
+          export HDMS_TEST_OPAQUE_GOTRUE=1
+          node --test "$repo/tools/owner-sites-boundary/private-owner-session.test.mjs"
