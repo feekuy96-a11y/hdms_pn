@@ -22,7 +22,8 @@ async function executeDirectAction<T = any>(client: any, action: string, args: u
       // A direct fallback must retain the same public-only contract as the Edge
       // endpoint. Never fall through to an Admin RPC here: an Edge outage must
       // show a recoverable error, not expose Draft/inactive records.
-      const { data, error } = await client.rpc("doh_get_public_system_data_display_rpc");
+      const { data, error } = await client.rpc("doh_get_public_system_data_display_rpc")
+        .abortSignal(AbortSignal.timeout(DEFAULT_ACTION_TIMEOUT_MS));
       if (!error && data && Array.isArray(data.floodRoutes)) {
         data.systemSettings = data.systemSettings?.main || data.systemSettings;
         return data as T;
@@ -85,6 +86,13 @@ export async function invokeHdms<T = any>(action: string, args: unknown[]): Prom
   const client = createClient();
   const { data: { session } } = await client.auth.getSession();
 
+  const deadline = AbortSignal.timeout(
+    action === "updateHighwayLayerAction"
+      ? HEAVY_ACTION_TIMEOUT_MS
+      : action === "uploadExternalMediaAction"
+        ? MEDIA_ACTION_TIMEOUT_MS
+        : DEFAULT_ACTION_TIMEOUT_MS
+  );
   let response: Response;
   try {
     response = await fetch(`${url}/functions/v1/hdms-api`, {
@@ -95,16 +103,14 @@ export async function invokeHdms<T = any>(action: string, args: unknown[]): Prom
         ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
       },
       body: JSON.stringify(READ_ONLY_ACTIONS.has(action) ? { action, args } : { action, args, light: true }),
-      signal: AbortSignal.timeout(
-        action === "updateHighwayLayerAction"
-          ? HEAVY_ACTION_TIMEOUT_MS
-          : action === "uploadExternalMediaAction"
-            ? MEDIA_ACTION_TIMEOUT_MS
-            : DEFAULT_ACTION_TIMEOUT_MS
-      ),
+      signal: deadline,
     });
 
   } catch {
+    if (action === "getPublicSystemDataAction" && deadline.aborted) {
+      // Edge may still be executing this exact RPC. Never launch a second copy on our deadline.
+      throw new Error("ตรวจสอบข้อมูลล่าสุดไม่สำเร็จ โปรดลองอีกครั้ง");
+    }
     // Reads can fall back to the public RPC when the Edge endpoint is briefly
     // unavailable. Mutations must not be retried through a second transport:
     // a timeout can otherwise create a duplicate route while reporting an
