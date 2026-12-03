@@ -1,0 +1,33 @@
+name: Private split media native browser proof
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - .github/workflows/owner-media-proof-qa.yml
+      - supabase/functions/_shared/hdms-private-owner-media.mjs
+      - tools/owner-media-proof/**
+permissions:
+  contents: read
+jobs:
+  private-media:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/private-owner-get-media-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Confirm the ordinary same-origin image placement in actual browser engines
+        env:
+          HDMS_QA_MEDIA_BROWSERS: "1"
+        run: node --test tools/owner-media-proof/owner-media.test.mjs
