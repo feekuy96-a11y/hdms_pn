@@ -22,6 +22,7 @@ import { useMapFreeGeometryEdit } from "@/components/admin/tabs/useMapFreeGeomet
 import { useMapRouteActions } from "@/components/admin/tabs/useMapRouteActions";
 import { useMapFloodSituation } from "@/components/admin/tabs/useMapFloodSituation";
 import { useMapMetaAndMarkerSync, useMapRouteFormState } from "@/components/admin/tabs/useMapRouteFormState";
+import { parseCoordinatePair } from "./map-management-helpers";
 export { buildDetourRoutingParams } from "@/components/admin/tabs/map-management-helpers";
 import type { VertexEditEvent } from "@/lib/line-edit";
 
@@ -760,6 +761,10 @@ export function MapManagementTab({
           draftCoordinates, draftReverseCoordinates,
           onGenerateAdvice: handleGenerateDetourAdviceClick,
           dividedTurnPreview: twoWayDividedDetour,
+          staffEndpointPairs: {
+            forward: [parseCoordinatePair(startCoordinateText), parseCoordinatePair(endCoordinateText)],
+            reverse: [parseCoordinatePair(revStartCoordinateText), parseCoordinatePair(revEndCoordinateText)],
+          },
           turnPreviewBoundaryKey: JSON.stringify([routeEditId, detourRefId, startLon, startLat, endLon, endLat,
             detourStartPhotoLocation?.lon, detourStartPhotoLocation?.lat, detourEndPhotoLocation?.lon, detourEndPhotoLocation?.lat,
             draftWaypoints, draftReverseWaypoints]),
