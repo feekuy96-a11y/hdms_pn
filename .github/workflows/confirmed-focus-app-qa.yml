@@ -1,0 +1,37 @@
+name: Actual app Focus confirmed markers isolated QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['.github/workflows/confirmed-focus-app-qa.yml', 'scripts/qa-install-confirmed-focus-adapter.mjs', 'components/map/mount-public-focus-turns.ts']
+permissions:
+  contents: read
+jobs:
+  real-app:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/public-focus-confirmed-turn-app-candidate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      HDMS_QA_CONFIRMED_FOCUS: "1"
+      NEXT_PUBLIC_HDMS_CONFIRMED_FOCUS_TURNS: "1"
+      BASE_PATH: /hdms_pn
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node scripts/qa-install-confirmed-focus-adapter.mjs
+      - run: npm run check:deploy
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/gis-focus-mode.spec.ts --grep @confirmed-focus-fixture --workers=1
+        env:
+          PLAYWRIGHT_STATIC: "1"

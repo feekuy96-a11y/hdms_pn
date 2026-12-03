@@ -47,6 +47,7 @@ import { renderVertexEditHandles } from "./longdo-vertex-handles";
 import { renderDraftAndConflictLayer, type SavedRouteEditReference } from "./longdo-draft-layer";
 import { installSharedPathOrder } from "./shared-path-order";
 import { useLongdoFocusLayer } from "./useLongdoFocusLayer";
+import type { PublicFocusTurnsSource } from "./public-focus-turn-lifecycle";
 import { useAdministrativeBoundaries } from "./useAdministrativeBoundaries";
 import { useLongdoPopupBridge, useLongdoRouteLayers } from "./useLongdoRouteLayers";
 import {
@@ -123,6 +124,7 @@ interface LongdoGisMapProps {
   activeCardFocus?: { floodIds: string[]; detourIds: string[]; highwayRouteNos: string[] } | null;
   /** Shared GIS Focus Mode state (Presentation Override on the existing Map Instance). */
   gisFocus?: GisFocusState | null;
+  publicFocusTurns?: PublicFocusTurnsSource;
   /** Imperative viewport snapshot/restore bridge for Shared GIS Focus Mode. */
   mapViewportApiRef?: React.MutableRefObject<GisMapViewportApi | null>;
   /** Enter Shared GIS Focus Mode directly from flood map popup. */
@@ -187,6 +189,7 @@ export function LongdoGisMap({
   highlightHighwayRouteNos = EMPTY_IDS,
   activeCardFocus = null,
   gisFocus = null,
+  publicFocusTurns,
   mapViewportApiRef,
   onFocusFloodOnMap,
   onFocusDetourOnMap,
@@ -1462,7 +1465,7 @@ export function LongdoGisMap({
   }, [mapReady, systemData.offices, effectiveShowOffices, publicMode, editableOfficeId]);
 
   useLongdoFocusLayer({
-    mapReady, gisFocus, systemData, mapStyles, publicMode, leafletRef, leafletMapRef, focusGroupRef, rendererRef,
+    mapReady, gisFocus, systemData, mapStyles, publicMode, leafletRef, leafletMapRef, focusGroupRef, rendererRef, publicFocusTurns,
     mapContainerRef, isProgrammaticMoveRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef,
     onPublicMapSummaryChange,
   });
