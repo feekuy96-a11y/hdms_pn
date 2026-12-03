@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import "leaflet/dist/leaflet.css";
+import { mountPublishedClosureOverlay, type PublishedClosureOverlay } from "./published-closure-overlay";
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
@@ -105,6 +106,7 @@ interface LongdoGisMapProps {
   draftMode?: "FLOOD" | "DETOUR";
   focusCoordinates?: [number, number] | null;
   fitPreviewCoordinates?: [number, number][];
+  publishedClosureOverlay?: PublishedClosureOverlay;
   incomingGisLines?: [number, number][][];
   className?: string;
   publicMode?: boolean;
@@ -171,6 +173,7 @@ export function LongdoGisMap({
   draftMode = "FLOOD",
   focusCoordinates = null,
   fitPreviewCoordinates,
+  publishedClosureOverlay,
   incomingGisLines = EMPTY_LINES,
   className = "h-full w-full",
   publicMode = false,
@@ -602,6 +605,13 @@ export function LongdoGisMap({
       window.removeEventListener("resize", handleWindowResize);
     };
   }, [mapReady]);
+
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const L = leafletRef.current;
+    if (!mapReady || !map || !L || !publishedClosureOverlay) return;
+    return mountPublishedClosureOverlay(L, map, publishedClosureOverlay);
+  }, [mapReady, publishedClosureOverlay]);
 
   // Wait for initialization; a read-only record may have widely separated endpoints.
   useEffect(() => {

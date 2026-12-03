@@ -5,7 +5,7 @@ const system={updatedAt:"2026-11-30T00:00:00.000Z",floodRoutes:[],detourRoutes:[
   timelineUpdates:[],mitigationProjects:[],systemSettings:{name:"ระบบทดสอบ",org:"ปัตตานี",phone:"1586"}};
 const endpoint="**/rest/v1/doh_public_road_closure_notices?**";
 const active={id:"a09e8612-a66c-46bc-aaf6-a006af98875d",route_label:"ทล. 43 ประกาศทดสอบ",start_label:"กม. 0+000",end_label:"กม. 1+000",direction:"BOTH",
-  notice:"โปรดใช้เส้นทางอื่น",line:[[101.233,6.811],[101.244,6.815]],
+  notice:"โปรดใช้เส้นทางอื่น",line:[[101.233,6.811],[101.237,6.817],[101.244,6.815]],
   published_at:new Date(Date.now()-3600_000).toISOString(),expires_at:new Date(Date.now()+3600_000).toISOString()};
 const hidden=(route_label:string,extra:Record<string,unknown>)=>({...active,route_label,...extra});
 
@@ -48,9 +48,26 @@ test("citizen lists only live public closures and opens their read-only map",asy
   }
   await expect(dialog.locator("form, input, textarea, img[src*=private]")).toHaveCount(0);
   await dialog.getByRole("button",{name:"ดูช่วงปิดบนแผนที่"}).click();
-  const map=dialog.getByTestId("local-closure-map");
+  const map=dialog.getByTestId("public-closure-map");
   await expect(map).toBeVisible();
-  await expect(map.locator(".doh-draft-endpoint")).toHaveCount(2);
+  await expect(map.locator(".hdms-published-closure-line")).toHaveAttribute("stroke","#c2410c");
+  await expect(map.locator(".hdms-published-closure-line")).toHaveAttribute("d",/^M[^ML]+L[^ML]+L[^ML]+$/);
+  const first=map.getByRole("button",{name:"ต้นทาง กม. 0+000",exact:true});
+  const last=map.getByRole("button",{name:"ปลายทาง กม. 1+000",exact:true});
+  await expect(first).toBeVisible();
+  await expect(last).toBeVisible();
+  await expect(map.locator(".hdms-published-closure-endpoint svg")).toHaveCount(2);
+  await expect(map.locator(".doh-draft-endpoint")).toHaveCount(0);
+  // With this published [lon,lat] fixture the start is west of the end.
+  expect((await first.boundingBox())!.x).toBeLessThan((await last.boundingBox())!.x);
+  if(isMobile) await first.tap(); else await first.click();
+  await expect(map.locator(".leaflet-popup-content")).toHaveText("ต้นทาง กม. 0+000");
+  await map.locator(".leaflet-popup-close-button").click();
+  if(!isMobile){
+    await last.press("Enter");
+    await expect(map.locator(".leaflet-popup-content")).toHaveText("ปลายทาง กม. 1+000");
+    await map.locator(".leaflet-popup-close-button").click();
+  }
   await expect(map.locator(".leaflet-marker-draggable")).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"ซ่อนแผนที่"})).toHaveAttribute("aria-expanded","true");
   await page.keyboard.press("Escape");
