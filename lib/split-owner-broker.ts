@@ -40,6 +40,7 @@ export async function readOwnerBrokerSession(
 
 export function createOwnerBrokerRequest(
   allow: () => boolean, onDenied: () => void, call: typeof fetch = fetch,
+  readOrigin: () => string | undefined = () => globalThis.location?.origin,
 ): DraftRequester {
   return (async (input: DraftRequestInput) => {
     // Don't transmit even read/metadata payloads before the dedicated broker
@@ -50,19 +51,29 @@ export function createOwnerBrokerRequest(
       headers: { "Content-Type": "application/json", "x-hdms-owner-request": "1" },
       body: JSON.stringify(input), signal: AbortSignal.timeout("operationId" in input ? 60_000 : 20_000),
     }), onDenied);
-    if ("details" in result) requireSameOriginMedia(result);
+    if ("details" in result) resolveSameOriginMedia(result, readOrigin());
     return result;
   }) as DraftRequester;
 }
 
 /** Never expose a provider-signed storage URL to the dedicated browser. */
-function requireSameOriginMedia(record: DraftRecord) {
+function resolveSameOriginMedia(record: DraftRecord, origin?: string) {
   for (const details of Object.values(record.details)) {
     if (!details) continue;
     for (const endpoint of [details.start, details.end]) {
-      if (endpoint.url !== undefined &&
-          (typeof endpoint.url !== "string" || !/^\/api\/owner\/split-media\/[A-Za-z0-9_-]{12,256}$/.test(endpoint.url)))
+      if (endpoint.url === undefined) continue;
+      // The exact opaque path is the wire contract. Only after validating it
+      // resolve against the current trusted HTTPS origin for the existing editor.
+      if (!origin || !/^https:\/\/[^\/?#]+$/.test(origin) ||
+          typeof endpoint.url !== "string" || !/^\/api\/owner\/split-media\/[A-Za-z0-9_-]{12,256}$/.test(endpoint.url))
         throw new SplitDetourApiError(502, "เปิดรูปส่วนตัวจากต้นทางที่ระบบไม่รองรับ");
+      try {
+        const media = new URL(endpoint.url, origin);
+        if (media.origin !== origin) throw new Error("invalid owner origin");
+        endpoint.url = media.href;
+      } catch {
+        throw new SplitDetourApiError(502, "เปิดรูปส่วนตัวจากต้นทางที่ระบบไม่รองรับ");
+      }
     }
   }
 }
