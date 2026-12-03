@@ -57,7 +57,13 @@ if(mode==="dormant"){
   const normal=await ok({action:"readDraft",detourId:id});
   assert.equal(normal.details.ab.confirmedTurns,undefined,"generic staff read does not project turn envelope");
   assert.equal(normal.details.ab.turnContextRevision,undefined);
-  await save("ab",ab,guide.replace("เลี้ยวซ้าย","เบี่ยงซ้าย"),after.revision);
+  const markStale = () => save("ab",ab,guide.replace("เลี้ยวซ้าย","เบี่ยงซ้าย"),after.revision);
+  if (process.env.QA_PUBLIC_PROJECTION_PATH) {
+    const { checkReviewedTurnPublication } = await import("./check-confirmed-turn-publication-qa.mjs");
+    await checkReviewedTurnPublication({ before, after: await view("ab"), reverse, view, stale: markStale });
+  } else {
+    await markStale();
+  }
   assert.deepEqual((await view("ab")).turns,[],"stale confirmation never projected");
   assert.deepEqual((await view("ba")).turns,reverse.turns,"reverse unaffected");
   console.log("Actual local Supabase Edge Runtime: packaged canonical parser, private synthetic confirm/reopen #1/#2/#3, foreign guest denied and stale/reverse isolation proved.");
