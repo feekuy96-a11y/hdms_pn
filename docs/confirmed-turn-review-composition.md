@@ -24,3 +24,12 @@ actual no-store scoped reader are independently reviewed. Verify a genuine first
 revocation on desktop/touch before the public gate opens; no guessed records. Fixture page only in an
 isolated build and not deployed; separate earlier authoritatively mocked backend and actual public app
 proofs remain #272/#281 and #265.
+
+## Geometry revision is necessary, not sufficient
+
+The shared canonical context rejects missing, non-numeric, non-positive or unsafe-integer
+geometry revisions. The client creates no reader and the backend creates no context in those cases.
+This does not protect against a restored-value (ABA) history: guidance may change and return to
+its old value without a geometry revision bump, and eligibility may drop and return through
+linked event or flood changes. Keep release off pending a transactionally maintained monotonic
+publication/eligibility epoch checked with the reviewed receipt at both review and read.

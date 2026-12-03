@@ -37,6 +37,28 @@ test("citizen source uses exact backend digest and refuses changed snapshot, uns
   assert.equal(await source.readFresh(current,new AbortController().signal),null);
 });
 
+test("missing or invalid geometry revisions cannot establish a public reader or contact its transport",async()=>{
+  let calls=0;
+  const cfg={enabled:true,approvedOrigin:origin,endpoint,direction:scope.direction,transport:async()=>{
+    calls++;
+    return Response.json(null,{headers:{"cache-control":"no-store"}});
+  }};
+  const {geometry_revision:geometryRevision,...unversioned}=route;
+  assert.equal(geometryRevision,5);
+  const invalid=[unversioned,...[undefined,null,"5",true,0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]
+    .map(geometry_revision=>({...route,geometry_revision}))];
+  for (const detour of invalid) {
+    assert.equal(await buildExactPublishedTurnContext({...detour,explicit_line:route.coordinates_json},scope),null);
+    assert.equal(await preparePublicFocusTurnReadSource({...cfg,detour}),null);
+  }
+  for (const geometry_revision of [1,Number.MAX_SAFE_INTEGER]) {
+    const detour={...route,geometry_revision};
+    assert.ok(await buildExactPublishedTurnContext({...detour,explicit_line:route.coordinates_json},scope));
+    assert.ok(await preparePublicFocusTurnReadSource({...cfg,detour}));
+  }
+  assert.equal(calls,0);
+});
+
 test("owner preview alone exposes selected known coordinates; public path does not reveal draft identity",async()=>{
   const publicContext=await buildExactPublishedTurnContext({...route,explicit_line:route.coordinates_json},scope);
   const step=publicContext.guidance[0];
