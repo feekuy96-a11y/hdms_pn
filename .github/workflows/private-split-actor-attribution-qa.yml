@@ -1,0 +1,41 @@
+name: Private split actor attribution QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['tools/private-split-actor-attribution/**', '.github/workflows/private-split-actor-attribution-qa.yml']
+permissions:
+  contents: read
+jobs:
+  actor-attribution:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/private-split-actor-attribution'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-only
+          POSTGRES_DB: split_actor_qa
+        options: --health-cmd "pg_isready -d split_actor_qa" --health-interval 2s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify private actor provenance against exact stage 2
+        env:
+          QA_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE TABLE public.doh_flood_events(id text PRIMARY KEY);\n'
+            cat supabase/migrations/20261202142500_private_split_detour_tables.sql
+            cat supabase/migrations/20261202142600_private_split_detour_rpc.sql
+            printf 'BEGIN;\n'
+            cat tools/private-split-actor-attribution/stage3-actor-rpc.sql
+            printf 'COMMIT;\n'
+            cat tools/private-split-actor-attribution/actor-fixture.sql
+          } | docker exec -i "$QA_CONTAINER_ID" psql -X -v ON_ERROR_STOP=1 -U postgres -d split_actor_qa
