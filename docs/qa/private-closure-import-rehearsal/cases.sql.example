@@ -1,0 +1,489 @@
+-- Disposable QA fixture. This file is intentionally NOT a migration or import tool.
+-- Source contracts: historical #133 private schema/import, #144 redacted feed, #241 hardened cleanup guard.
+CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql AS $x$ SELECT '{}'::jsonb $x$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $x$ SELECT NULL::uuid $x$;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+CREATE TABLE public.doh_flood_events (id text primary key);
+CREATE TABLE public.doh_flood_routes (id varchar(50) primary key,direction_meta jsonb,deleted_at timestamptz);
+CREATE TABLE public.doh_detour_routes (id varchar(50) primary key,flood_id_ref text,updated_at timestamptz);
+CREATE TABLE public.doh_event_segments (flood_id varchar(50) primary key,event_id text REFERENCES public.doh_flood_events(id), event_direction text, segment_position int);
+CREATE TABLE public.doh_event_detour_links (event_id text REFERENCES public.doh_flood_events(id), detour_id varchar(50));
+CREATE TABLE public.doh_event_detour_operations (event_id text REFERENCES public.doh_flood_events(id));
+ALTER TABLE public.doh_flood_events ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON public.doh_flood_events TO anon, authenticated;
+GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO service_role;
+
+CREATE OR REPLACE FUNCTION public.doh_sync_flood_event_segment()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_event_id text;
+  v_event_direction text;
+  v_previous_event_id text;
+  v_previous_position integer;
+  v_position integer;
+BEGIN
+  IF NEW.deleted_at IS NOT NULL THEN
+    SELECT event_id INTO v_event_id
+    FROM public.doh_event_segments
+    WHERE flood_id = NEW.id;
+
+    DELETE FROM public.doh_event_segments
+    WHERE flood_id = NEW.id;
+
+    UPDATE public.doh_detour_routes
+    SET flood_id_ref = NULL,
+        updated_at = now()
+    WHERE flood_id_ref = NEW.id;
+
+    IF v_event_id IS NULL THEN
+      v_event_id := NULLIF(btrim(COALESCE(NEW.direction_meta->>'eventId', '')), '');
+    END IF;
+    IF v_event_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public.doh_event_segments WHERE event_id = v_event_id
+    ) THEN
+      DELETE FROM public.doh_event_detour_links WHERE event_id = v_event_id;
+      DELETE FROM public.doh_flood_events e
+      WHERE e.id = v_event_id
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_event_detour_operations op WHERE op.event_id = e.id
+        );
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  v_event_id := NULLIF(btrim(COALESCE(NEW.direction_meta->>'eventId', '')), '');
+  IF v_event_id IS NULL THEN
+    v_event_id := 'EV-' || NEW.id;
+  END IF;
+  IF char_length(v_event_id) NOT BETWEEN 1 AND 128 THEN
+    RAISE EXCEPTION 'INVALID_EVENT_ID' USING ERRCODE = '22023';
+  END IF;
+
+  v_event_direction := CASE COALESCE(NEW.direction_meta->>'directionCode', '')
+    WHEN 'A_TO_B' THEN 'A_TO_B'
+    WHEN 'B_TO_A' THEN 'B_TO_A'
+    WHEN 'BOTH' THEN 'BOTH'
+    ELSE 'UNKNOWN'
+  END;
+
+  INSERT INTO public.doh_flood_events(id)
+  VALUES (v_event_id)
+  ON CONFLICT (id) DO NOTHING;
+
+  PERFORM 1
+  FROM public.doh_flood_events
+  WHERE id = v_event_id
+  FOR UPDATE;
+
+  SELECT event_id, segment_position
+  INTO v_previous_event_id, v_previous_position
+  FROM public.doh_event_segments
+  WHERE flood_id = NEW.id
+  FOR UPDATE;
+
+  IF FOUND AND v_previous_event_id = v_event_id THEN
+    v_position := v_previous_position;
+  ELSE
+    SELECT COALESCE(MAX(segment_position), 0) + 1
+    INTO v_position
+    FROM public.doh_event_segments
+    WHERE event_id = v_event_id;
+  END IF;
+
+  INSERT INTO public.doh_event_segments(flood_id, event_id, event_direction, segment_position)
+  VALUES (NEW.id, v_event_id, v_event_direction, v_position)
+  ON CONFLICT (flood_id) DO UPDATE
+  SET event_id = EXCLUDED.event_id,
+      event_direction = EXCLUDED.event_direction,
+      segment_position = EXCLUDED.segment_position;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_doh_sync_flood_event_segment ON public.doh_flood_routes;
+CREATE TRIGGER trg_doh_sync_flood_event_segment
+  AFTER INSERT OR UPDATE OF direction_meta, deleted_at ON public.doh_flood_routes
+  FOR EACH ROW EXECUTE FUNCTION public.doh_sync_flood_event_segment();;
+
+-- Private, event-scoped records. Saving does not announce a closure.
+-- Rollback after use: revert/disable the web writer and REVOKE DML access;
+-- preserve the table and records for recovery. Never drop it as a web rollback.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.doh_road_closure_records (
+  event_id text PRIMARY KEY REFERENCES public.doh_flood_events(id) ON DELETE RESTRICT,
+  payload jsonb NOT NULL,
+  revision uuid NOT NULL DEFAULT gen_random_uuid(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT doh_road_closure_payload_shape CHECK ((
+    jsonb_typeof(payload) = 'object'
+    AND octet_length(payload::text) <= 1100000
+    AND payload->'version' = '1'::jsonb
+    AND payload->>'eventId' = event_id
+    AND payload->>'roadMode' IN ('HIGHWAY_KM', 'MAP_AB')
+    AND jsonb_typeof(payload->'route') = 'string'
+    AND char_length(payload->>'route') BETWEEN 1 AND 80
+    AND jsonb_typeof(payload->'section') = 'string'
+    AND char_length(payload->>'section') <= 260
+    AND jsonb_typeof(payload->'reason') = 'string'
+    AND char_length(btrim(payload->>'reason')) BETWEEN 1 AND 500
+    AND jsonb_typeof(payload->'note') = 'string'
+    AND char_length(payload->>'note') <= 500
+    AND jsonb_typeof(payload->'a') = 'object'
+    AND jsonb_typeof(payload->'b') = 'object'
+    AND payload#>'{a,position}' <> payload#>'{b,position}'
+    AND jsonb_typeof(payload->'line') = 'array'
+    AND jsonb_array_length(payload->'line') BETWEEN 2 AND 2000
+    AND jsonb_typeof(payload->'detourIds') = 'array'
+    AND jsonb_array_length(payload->'detourIds') <= 60
+  ) IS TRUE)
+);
+
+ALTER TABLE public.doh_road_closure_records ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.doh_road_closure_records FROM PUBLIC, anon, authenticated;
+GRANT SELECT (event_id, payload, revision) ON public.doh_road_closure_records TO authenticated;
+GRANT INSERT (event_id, payload), UPDATE (payload) ON public.doh_road_closure_records TO authenticated;
+
+DROP POLICY IF EXISTS closure_staff_read ON public.doh_road_closure_records;
+CREATE POLICY closure_staff_read ON public.doh_road_closure_records FOR SELECT TO authenticated
+  USING ((SELECT auth.uid()) IS NOT NULL
+    AND ((SELECT auth.jwt()) ->> 'is_anonymous') IS DISTINCT FROM 'true'
+    AND ((SELECT auth.jwt()) #>> '{app_metadata,role}') IN ('road_closure_editor', 'admin', 'doh_admin'));
+DROP POLICY IF EXISTS closure_staff_insert ON public.doh_road_closure_records;
+CREATE POLICY closure_staff_insert ON public.doh_road_closure_records FOR INSERT TO authenticated
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL
+    AND ((SELECT auth.jwt()) ->> 'is_anonymous') IS DISTINCT FROM 'true'
+    AND ((SELECT auth.jwt()) #>> '{app_metadata,role}') IN ('road_closure_editor', 'admin', 'doh_admin'));
+DROP POLICY IF EXISTS closure_staff_update ON public.doh_road_closure_records;
+CREATE POLICY closure_staff_update ON public.doh_road_closure_records FOR UPDATE TO authenticated
+  USING ((SELECT auth.uid()) IS NOT NULL
+    AND ((SELECT auth.jwt()) ->> 'is_anonymous') IS DISTINCT FROM 'true'
+    AND ((SELECT auth.jwt()) #>> '{app_metadata,role}') IN ('road_closure_editor', 'admin', 'doh_admin'))
+  WITH CHECK ((SELECT auth.uid()) IS NOT NULL
+    AND ((SELECT auth.jwt()) ->> 'is_anonymous') IS DISTINCT FROM 'true'
+    AND ((SELECT auth.jwt()) #>> '{app_metadata,role}') IN ('road_closure_editor', 'admin', 'doh_admin'));
+
+CREATE OR REPLACE FUNCTION public.doh_refresh_road_closure_revision()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  point jsonb;
+  endpoint jsonb;
+  side text;
+  first_or_last jsonb;
+  hav double precision;
+BEGIN
+  IF jsonb_typeof(NEW.payload->'line') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Invalid closure line' USING ERRCODE = '23514';
+  END IF;
+
+  IF jsonb_array_length(NEW.payload->'line') NOT BETWEEN 2 AND 2000 THEN
+    RAISE EXCEPTION 'Invalid closure line size' USING ERRCODE = '23514';
+  END IF;
+
+  FOR endpoint IN SELECT value FROM jsonb_array_elements(jsonb_build_array(NEW.payload->'a', NEW.payload->'b')) LOOP
+    IF NOT ((
+      jsonb_typeof(endpoint->'km') = 'string' AND char_length(endpoint->>'km') <= 12
+      AND jsonb_typeof(endpoint->'area') = 'string' AND char_length(btrim(endpoint->>'area')) BETWEEN 1 AND 180
+      AND jsonb_typeof(endpoint->'landmark') = 'string' AND char_length(btrim(endpoint->>'landmark')) BETWEEN 1 AND 180
+      AND jsonb_typeof(endpoint->'photo') = 'string' AND char_length(endpoint->>'photo') < 320000
+      AND (endpoint->>'photo' = '' OR endpoint->>'photo' ~* '^data:image/(jpeg|webp);base64,[a-z0-9+/=]+$')
+    ) IS TRUE) THEN
+      RAISE EXCEPTION 'Invalid closure endpoint details' USING ERRCODE = '23514';
+    END IF;
+  END LOOP;
+  FOR point IN
+    SELECT value FROM jsonb_array_elements(NEW.payload->'line')
+    UNION ALL SELECT NEW.payload#>'{a,position}'
+    UNION ALL SELECT NEW.payload#>'{b,position}'
+  LOOP
+    IF jsonb_typeof(point) IS DISTINCT FROM 'array'
+      OR jsonb_typeof(point->0) IS DISTINCT FROM 'number'
+      OR jsonb_typeof(point->1) IS DISTINCT FROM 'number' THEN
+      RAISE EXCEPTION 'Invalid closure coordinate type' USING ERRCODE = '23514';
+    END IF;
+    IF jsonb_array_length(point) <> 2
+      OR abs((point->>0)::numeric) > 180
+      OR abs((point->>1)::numeric) > 90
+      OR ((point->>0)::numeric = 0 AND (point->>1)::numeric = 0) THEN
+      RAISE EXCEPTION 'Invalid closure coordinate' USING ERRCODE = '23514';
+    END IF;
+  END LOOP;
+  -- Align with the map's 40 m tolerance: routing may snap A/B slightly.
+  -- Editing interior vertices cannot move either endpoint.
+  FOREACH side IN ARRAY ARRAY['a','b'] LOOP
+    endpoint := NEW.payload->side->'position';
+    first_or_last := CASE side WHEN 'a' THEN NEW.payload->'line'->0 ELSE NEW.payload->'line'->(-1) END;
+    hav := sin(radians(((endpoint->>1)::double precision - (first_or_last->>1)::double precision) / 2)) ^ 2
+      + cos(radians((endpoint->>1)::double precision)) * cos(radians((first_or_last->>1)::double precision))
+        * sin(radians(((endpoint->>0)::double precision - (first_or_last->>0)::double precision) / 2)) ^ 2;
+    IF 2 * 6371000 * asin(sqrt(least(1.0, greatest(0.0, hav)))) > 40 THEN
+      RAISE EXCEPTION 'Closure line does not match A/B' USING ERRCODE = '23514';
+    END IF;
+  END LOOP;
+  NEW.revision := pg_catalog.gen_random_uuid();
+  NEW.updated_at := pg_catalog.now();
+  RETURN NEW;
+END;
+$$;
+REVOKE EXECUTE ON FUNCTION public.doh_refresh_road_closure_revision() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_doh_road_closure_revision ON public.doh_road_closure_records;
+CREATE TRIGGER trg_doh_road_closure_revision
+  BEFORE INSERT OR UPDATE ON public.doh_road_closure_records
+  FOR EACH ROW EXECUTE FUNCTION public.doh_refresh_road_closure_revision();
+
+COMMIT;
+
+-- Public notices are separately reviewed, redacted projections, never a view
+-- or automatic copy of private closure records. Apply before the public reader.
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.doh_public_road_closure_notices (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  route_label text NOT NULL CHECK (char_length(btrim(route_label)) BETWEEN 1 AND 140),
+  start_label text NOT NULL CHECK (char_length(btrim(start_label)) BETWEEN 1 AND 180),
+  end_label text NOT NULL CHECK (char_length(btrim(end_label)) BETWEEN 1 AND 180),
+  direction text NOT NULL CHECK (direction IN ('BOTH', 'A_TO_B', 'B_TO_A')),
+  notice text NOT NULL DEFAULT '' CHECK (char_length(notice) <= 500),
+  line jsonb NOT NULL CHECK (
+    CASE WHEN jsonb_typeof(line) = 'array' THEN jsonb_array_length(line) BETWEEN 2 AND 2000
+    ELSE false END
+  ),
+  CHECK (NOT (line @? 'strict $[*] ? (
+    @.type() != "array" || @.size() != 2 ||
+    @[0].type() != "number" || @[1].type() != "number" ||
+    @[0] < -180 || @[0] > 180 || @[1] < -90 || @[1] > 90 ||
+    (@[0] == 0 && @[1] == 0)
+  )')),
+  published_at timestamptz,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  CHECK (published_at IS NULL OR expires_at > published_at)
+);
+
+ALTER TABLE public.doh_public_road_closure_notices ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.doh_public_road_closure_notices FROM PUBLIC, anon, authenticated;
+GRANT SELECT (id, route_label, start_label, end_label, direction, notice, line, published_at, expires_at)
+  ON public.doh_public_road_closure_notices TO anon, authenticated;
+
+DROP POLICY IF EXISTS road_closure_public_notice_read ON public.doh_public_road_closure_notices;
+CREATE POLICY road_closure_public_notice_read
+  ON public.doh_public_road_closure_notices FOR SELECT TO anon, authenticated
+  USING (published_at IS NOT NULL
+    AND published_at <= statement_timestamp()
+    AND expires_at > statement_timestamp()
+    AND revoked_at IS NULL);
+
+COMMIT;
+
+-- Keep private history linked when the final flood segment is soft-deleted.
+-- REVIEW FIXTURE ONLY: not a migration. No new grants or policies.
+-- Rollback after use: revert/disable the import UI, but keep this guard while
+-- any closure records reference events. Removing it would break soft-deletion.
+BEGIN;
+
+DO $migration$
+DECLARE
+  target_oid regprocedure := pg_catalog.to_regprocedure('public.doh_sync_flood_event_segment()');
+  expected_old constant text := '42e142d0eca4a3b9eb420093e4aae0b0ac6aa49b4d9133c5be966f1a934cddc1';
+  expected_fixed constant text := '07033600563eed93c3c28e9864861065df417b46be0398f8f6dd5eab8cf93be0';
+  current_def text;
+  current_hash text;
+  before_catalog jsonb;
+  original_fragment constant text := $before$
+      DELETE FROM public.doh_flood_events e
+      WHERE e.id = v_event_id
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_event_detour_operations op WHERE op.event_id = e.id
+        );$before$;
+  guarded_fragment constant text := $after$
+      -- Serialize this final cleanup with the FK key lock used by closure imports.
+      PERFORM 1 FROM public.doh_flood_events e WHERE e.id = v_event_id FOR UPDATE;
+      DELETE FROM public.doh_flood_events e
+      WHERE e.id = v_event_id
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_event_detour_operations op WHERE op.event_id = e.id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_road_closure_records closure WHERE closure.event_id = e.id
+        );$after$;
+  remainder text;
+BEGIN
+  IF pg_catalog.to_regclass('public.doh_road_closure_records') IS NULL THEN
+    RAISE EXCEPTION 'The private road closure table must exist before patching flood cleanup';
+  END IF;
+  SELECT pg_catalog.pg_get_functiondef(p.oid),
+         pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex'),
+         pg_catalog.to_jsonb(p) - 'prosrc'
+  INTO current_def, current_hash, before_catalog
+  FROM pg_catalog.pg_proc p
+  WHERE p.oid = target_oid AND NOT p.prosecdef
+    AND p.prorettype = 'pg_catalog.trigger'::regtype
+    AND p.prolang = (SELECT oid FROM pg_catalog.pg_language WHERE lanname = 'plpgsql')
+    AND p.proconfig = ARRAY['search_path=public, pg_temp'];
+  IF current_def IS NULL THEN
+    RAISE EXCEPTION 'Unexpected trigger signature, invoker mode or search path';
+  END IF;
+  IF current_hash = expected_fixed THEN
+    RETURN;
+  END IF;
+  IF current_hash IS DISTINCT FROM expected_old OR pg_catalog.strpos(current_def, original_fragment) = 0 THEN
+    RAISE EXCEPTION 'Unknown trigger body fingerprint; refusing to patch';
+  END IF;
+  remainder := pg_catalog.replace(current_def, original_fragment, '');
+  IF pg_catalog.length(current_def) - pg_catalog.length(remainder) <> pg_catalog.length(original_fragment) THEN
+    RAISE EXCEPTION 'More than one matching flood cleanup fragment; refusing to change the trigger';
+  END IF;
+  EXECUTE pg_catalog.replace(current_def, original_fragment, guarded_fragment);
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    WHERE p.oid = target_oid
+      AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex') = expected_fixed
+      AND pg_catalog.to_jsonb(p) - 'prosrc' = before_catalog
+  ) THEN
+    RAISE EXCEPTION 'Unexpected guarded fingerprint or catalog change; rolling back';
+  END IF;
+END;
+$migration$;
+
+COMMIT;
+
+-- A provider/operator would bind one payload. Use only fixed/synthetic fixtures in this session.
+CREATE FUNCTION pg_temp.sample(event_key text, marker text) RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+ SELECT jsonb_build_object('version',1,'eventId',event_key,'roadMode','MAP_AB','route','QA route',
+  'section','','reason','QA reason','note',marker,'begins','','savedAt','2026-01-01T00:00:00.000Z',
+  'detourIds','[]'::jsonb,'a','{"position":[101,6],"km":"","area":"A","landmark":"A","photo":""}'::jsonb,
+  'b','{"position":[101.1,6],"km":"","area":"B","landmark":"B","photo":""}'::jsonb,
+  'line','[[101,6],[101.1,6]]'::jsonb);
+$$;
+CREATE FUNCTION pg_temp.attempt(encoded text) RETURNS TABLE(event_id text) LANGUAGE sql SECURITY INVOKER AS $$
+ WITH closure_input AS (SELECT convert_from(decode(encoded,'base64'),'UTF8')::jsonb AS payload)
+ INSERT INTO public.doh_road_closure_records (event_id,payload)
+ SELECT payload->>'eventId',payload FROM closure_input
+ ON CONFLICT ON CONSTRAINT doh_road_closure_records_pkey DO NOTHING
+ RETURNING doh_road_closure_records.event_id;
+$$;
+CREATE FUNCTION pg_temp.encode_trial(payload jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+ SELECT encode(convert_to(payload::text,'UTF8'),'base64');
+$$;
+INSERT INTO public.doh_flood_routes (id,direction_meta) VALUES
+ ('F-QA-ORIGINAL','{"eventId":"EV-QA-ORIGINAL"}'),
+ ('F-QA-NEW','{"eventId":"EV-QA-NEW"}'),
+ ('F-QA-FAIL','{"eventId":"EV-QA-FAIL"}'),
+ ('F-QA-PUBLISH','{"eventId":"EV-QA-PUBLISH"}');
+INSERT INTO public.doh_event_detour_links VALUES ('EV-QA-ORIGINAL','QA-SENTINEL');
+
+SELECT * FROM pg_temp.attempt(pg_temp.encode_trial(pg_temp.sample('EV-QA-ORIGINAL','immutable private sentinel')));
+INSERT INTO public.doh_public_road_closure_notices
+ (id,route_label,start_label,end_label,direction,notice,line,published_at,expires_at,revoked_at)
+VALUES
+ ('00000000-0000-0000-0000-000000000001','QA published','A','B','A_TO_B','only public fixture','[[101,6],[101.1,6]]',now()-interval '1 day',now()+interval '2 days',NULL),
+ ('00000000-0000-0000-0000-000000000002','QA draft','A','B','BOTH','','[[101,6],[101.1,6]]',NULL,now()+interval '2 days',NULL),
+ ('00000000-0000-0000-0000-000000000003','QA expired','A','B','BOTH','','[[101,6],[101.1,6]]',now()-interval '2 days',now()-interval '1 day',NULL),
+ ('00000000-0000-0000-0000-000000000004','QA revoked','A','B','B_TO_A','','[[101,6],[101.1,6]]',now()-interval '1 day',now()+interval '2 days',now());
+CREATE TEMP TABLE before_private AS SELECT * FROM public.doh_road_closure_records;
+CREATE TEMP TABLE before_public AS SELECT * FROM public.doh_public_road_closure_notices;
+CREATE TEMP TABLE before_links AS SELECT * FROM public.doh_event_detour_links;
+CREATE TEMP TABLE before_events AS SELECT * FROM public.doh_flood_events;
+
+-- Every successful attempt is trial-only and explicitly rolled back.
+BEGIN;
+DO $test$
+DECLARE
+  v int;
+BEGIN
+  SELECT count(*) INTO v FROM pg_temp.attempt(pg_temp.encode_trial(pg_temp.sample('EV-QA-NEW','candidate')));
+  IF v<>1 THEN RAISE EXCEPTION 'trial failed to validate and stage'; END IF;
+  SELECT count(*) INTO v FROM pg_temp.attempt(pg_temp.encode_trial(pg_temp.sample('EV-QA-ORIGINAL','do not overwrite')));
+  IF v<>0 OR EXISTS (TABLE before_private EXCEPT TABLE public.doh_road_closure_records) THEN
+    RAISE EXCEPTION 'duplicate unexpectedly altered original payload or revision';
+  END IF;
+  IF EXISTS ((TABLE before_public EXCEPT TABLE public.doh_public_road_closure_notices)
+     UNION ALL (TABLE public.doh_public_road_closure_notices EXCEPT TABLE before_public)) THEN
+    RAISE EXCEPTION 'private import modified public projection before commit';
+  END IF;
+END
+$test$;
+ROLLBACK;
+
+-- A trial valid write and the deliberately invalid write share one atomic subtransaction.
+DO $test$
+DECLARE
+  rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM * FROM pg_temp.attempt(pg_temp.encode_trial(pg_temp.sample('EV-QA-NEW','rolled back together')));
+    PERFORM * FROM pg_temp.attempt(pg_temp.encode_trial(jsonb_set(pg_temp.sample('EV-QA-FAIL','reversed A/B'),'{line}','[[101.1,6],[101,6]]')));
+    RAISE EXCEPTION 'reversed line accepted';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM <> 'Closure line does not match A/B' THEN RAISE; END IF;
+    rejected := true;
+  END;
+  IF NOT rejected OR EXISTS (SELECT FROM public.doh_road_closure_records WHERE event_id='EV-QA-NEW') THEN
+    RAISE EXCEPTION 'failed group left a partial result';
+  END IF;
+  BEGIN
+    PERFORM * FROM pg_temp.attempt(pg_temp.encode_trial(pg_temp.sample('EV-QA-NO-SUCH-EVENT','stale ID')));
+    RAISE EXCEPTION 'stale event accepted';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+END
+$test$;
+
+-- The exact currently published redacted projection is all an anonymous role can read.
+BEGIN;
+SET LOCAL ROLE anon;
+DO $test$
+DECLARE
+  seen text[];
+BEGIN
+  SELECT array_agg(route_label ORDER BY route_label) INTO seen FROM public.doh_public_road_closure_notices;
+  IF seen IS DISTINCT FROM ARRAY['QA published'] THEN RAISE EXCEPTION 'public visibility regression'; END IF;
+  BEGIN
+    PERFORM event_id FROM public.doh_road_closure_records;
+    RAISE EXCEPTION 'anonymous role read private closure metadata';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$test$;
+ROLLBACK;
+
+BEGIN;
+SET LOCAL ROLE authenticated;
+DO $test$
+BEGIN
+  IF EXISTS (SELECT event_id FROM public.doh_road_closure_records) THEN RAISE EXCEPTION 'non-staff private read'; END IF;
+  BEGIN
+    INSERT INTO public.doh_road_closure_records(event_id,payload)
+    VALUES ('EV-QA-PUBLISH',
+      '{"version":1,"eventId":"EV-QA-PUBLISH","roadMode":"MAP_AB","route":"QA route","section":"","reason":"QA reason","note":"","a":{"position":[101,6],"km":"","area":"A","landmark":"A","photo":""},"b":{"position":[101.1,6],"km":"","area":"B","landmark":"B","photo":""},"line":[[101,6],[101.1,6]],"detourIds":[]}');
+    RAISE EXCEPTION 'non-staff private write';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$test$;
+ROLLBACK;
+
+DO $test$
+BEGIN
+  IF EXISTS ((TABLE before_private EXCEPT TABLE public.doh_road_closure_records)
+     UNION ALL (TABLE public.doh_road_closure_records EXCEPT TABLE before_private))
+     OR EXISTS ((TABLE before_public EXCEPT TABLE public.doh_public_road_closure_notices)
+     UNION ALL (TABLE public.doh_public_road_closure_notices EXCEPT TABLE before_public))
+     OR EXISTS ((TABLE before_events EXCEPT TABLE public.doh_flood_events)
+     UNION ALL (TABLE public.doh_flood_events EXCEPT TABLE before_events))
+     OR EXISTS ((TABLE before_links EXCEPT TABLE public.doh_event_detour_links)
+     UNION ALL (TABLE public.doh_event_detour_links EXCEPT TABLE before_links))
+  THEN RAISE EXCEPTION 'private/public/event/link snapshot changed after rehearsal'; END IF;
+END
+$test$;
+SELECT 'PASS: valid trial rollback, duplicate no overwrite, malformed import atomic rollback, missing-parent rejection, no public drift, anon/non-staff private isolation' AS synthetic_result;
