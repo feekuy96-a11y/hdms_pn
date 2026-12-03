@@ -1,0 +1,64 @@
+name: Disposable durable owner session and nonce store
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - .github/workflows/owner-durable-session-store-qa.yml
+      - tools/owner-sites-boundary/owner-session-rpc-*
+permissions:
+  contents: read
+jobs:
+  disposable-store:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/owner-durable-session-rpc-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hdms_owner_qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hdms_owner_qa"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Exercise real scoped PostgREST with one isolated Postgres database
+        env:
+          HDMS_QA_PG_CONTAINER: ${{ job.services.postgres.id }}
+          HDMS_OWNER_SESSION_PG_QA: "1"
+        run: |
+          set -euo pipefail
+          export HDMS_PGRST_FIXTURE_KEY='hdms-qa-do-not-use-outside-disposable-job-012345678901'
+          pg() { docker exec -i "$HDMS_QA_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_owner_qa "$@"; }
+          pg < tools/owner-sites-boundary/owner-session-rpc-store.sql
+          pg <<'SQL'
+          create role hdms_fixture_anon nologin noinherit;
+          create role hdms_fixture_gateway login noinherit password 'local-only-fixture';
+          grant hdms_fixture_anon, hdms_owner_session_executor to hdms_fixture_gateway;
+          SQL
+          network="$(docker inspect "$HDMS_QA_PG_CONTAINER" --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}}{{end}}')"
+          test -n "$network"
+          gateway="$(docker run --rm -d --network "$network" -p 127.0.0.1:45821:3000 \
+            -e PGRST_DB_URI=postgres://hdms_fixture_gateway:local-only-fixture@postgres:5432/hdms_owner_qa \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=hdms_fixture_anon \
+            -e PGRST_JWT_SECRET="$HDMS_PGRST_FIXTURE_KEY" -e PGRST_JWT_AUD=hdms-owner-storage-qa \
+            postgrest/postgrest:v12.2.3)"
+          trap 'docker stop "$gateway" >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fsS --max-time 1 http://127.0.0.1:45821/ >/dev/null; then break; fi
+            if (( attempt == 20 )); then docker logs "$gateway"; exit 1; fi
+            sleep 1
+          done
+          node --test tools/owner-sites-boundary/owner-session-rpc-store.test.mjs
