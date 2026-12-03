@@ -29,7 +29,7 @@ async function openFixture(page: Page, baseURL: string, isMobile: boolean, scena
     return route.fulfill({ json: snapshot });
   });
   await beforeNavigate?.(origin);
-  await page.goto(`${process.env.BASE_PATH || ""}/admin/?longdoFixture=${scenario}`);
+  await page.goto(new URL(`${process.env.BASE_PATH || ""}/admin/?longdoFixture=${scenario}`, baseURL).href);
   if (isMobile) await page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true }).tap();
   else await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();

@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { Readable } from "node:stream";
-import { createPrivateLongdoRouteAdapter } from "../../supabase/functions/_shared/longdo-private-routing-adapter.mts";
+import { createPrivateLongdoRouteAdapter } from "../../../supabase/functions/_shared/longdo-private-routing-adapter.mts";
 
 function isLocal(url) { return url.protocol === "http:" && url.hostname === "127.0.0.1"; }
 
