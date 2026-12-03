@@ -41,7 +41,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: 2.8.0
-      - run: deno check supabase/functions/hdms-owner-session-gateway/index.ts
+      - run: deno check --no-lock --node-modules-dir=auto supabase/functions/hdms-owner-session-gateway/index.ts
       - name: Exercise composed Worker with two isolated data services
         env:
           HDMS_QA_PG_CONTAINER: ${{ job.services.postgres.id }}
