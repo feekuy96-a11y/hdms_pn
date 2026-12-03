@@ -1,9 +1,12 @@
+import { mockHdmsRead } from "./hdms-read-fixture";
 import { expect, test } from "@playwright/test";
 
 const root = `${process.env.BASE_PATH || ""}/`;
 const endpoint = "https://archive-api.open-meteo.com/v1/archive?**";
 const title = "สภาพอากาศย้อนหลัง";
 const cors = { "access-control-allow-origin": "*" };
+
+test.beforeEach(async ({ page }) => { await mockHdmsRead(page); });
 
 test("weather history is lazy, stays clear of smaller map controls, and shows Thai finished dates", async ({ page, isMobile }) => {
   // UTC Dec 1, but Dec 2 in Thailand. Yesterday must be Dec 1 and today must never be sent.

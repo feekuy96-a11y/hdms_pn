@@ -45,6 +45,8 @@ jobs:
     needs: scope
     if: needs.scope.outputs.tier == 'copy'
     runs-on: ubuntu-latest
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,12 +56,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Load public configuration
-        run: node -e 'const fs=require("fs"),c=require("./.github/hdms-public.json");fs.appendFileSync(process.env.GITHUB_ENV,`NEXT_PUBLIC_SUPABASE_URL=${c.supabaseUrl}\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${c.supabasePublishableKey}\n`);'
       - run: npm run check:deploy
         env:
           BASE_PATH: /hdms_pn
           NEXT_PUBLIC_HDMS_PUBLIC_OFFLINE: "1"
+      - run: node scripts/assert-isolated-pages.mjs
       - run: npx playwright install --with-deps chromium
       - name: Smoke-test copy on desktop and mobile
         run: npm run test:e2e -- tests/e2e/public-display-copy.spec.ts
@@ -72,6 +73,8 @@ jobs:
     if: needs.scope.outputs.tier == 'full'
     name: Browser tests (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -83,8 +86,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Load public configuration
-        run: node -e 'const fs=require("fs"),c=require("./.github/hdms-public.json");fs.appendFileSync(process.env.GITHUB_ENV,`NEXT_PUBLIC_SUPABASE_URL=${c.supabaseUrl}\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${c.supabasePublishableKey}\n`);'
       - name: Test CI scope classification
         if: matrix.shard == 1
         run: node --test scripts/classify-ci-scope.test.mjs
@@ -95,6 +96,7 @@ jobs:
       - run: npm run build:pages
         env:
           BASE_PATH: /hdms_pn
+      - run: node scripts/assert-isolated-pages.mjs
       - run: npx playwright install --with-deps chromium
       - name: Run browser test shard
         run: npm run test:e2e -- --shard="$PLAYWRIGHT_SHARD"
@@ -112,6 +114,7 @@ jobs:
           DISABLED_OUTPUT="${RUNNER_TEMP}/hdms-offline-disabled"
           mv out "$DISABLED_OUTPUT"
           NEXT_PUBLIC_HDMS_PUBLIC_OFFLINE=1 npm run build:pages
+          node scripts/assert-isolated-pages.mjs
           HDMS_TEST_OFFLINE_DISABLED_OUTPUT="$DISABLED_OUTPUT" npm run test:e2e -- tests/e2e/public-offline.spec.ts tests/e2e/public-offline-upgrade.spec.ts
 
   # Always publish the existing required check; a skipped or unexplained tier cannot pass.
