@@ -39,57 +39,7 @@ begin
   if p_op in ('reserve_send','issue_challenge','issue_session','reserve_nonce') then
     if p_exp is null or p_exp <= t or p_exp > t + (case p_op
         when 'reserve_send' then 60 when 'reserve_nonce' then 30 else 300 end)
-      or (p_op = 'issue_session' and (p_sealed is null or length(p_sealed) not between 64 and 8192 or p_sealed !~ '^[A-Za-z0-9_-]+))
-      or (p_op <> 'issue_session' and p_sealed is not null) then
-      raise exception 'invalid_store_request' using errcode = '22023';
-    end if;
-    if p_op = 'reserve_send' then
-      insert into owner_session_private.entries as existing values ('send', p_key, p_exp, null)
-        on conflict (namespace, entry_key) do update set expires_at = excluded.expires_at
-        where existing.expires_at <= t
-        returning to_jsonb(true) into v;
-    else
-      insert into owner_session_private.entries values
-        (case p_op when 'issue_challenge' then 'challenge' when 'issue_session' then 'session' else 'nonce' end,
-        p_key, p_exp, p_sealed)
-        on conflict (namespace, entry_key) do nothing returning to_jsonb(true) into v;
-    end if;
-    return coalesce(v, 'false'::jsonb);
-  end if;
-  if p_exp is not null or p_sealed is not null then
-    raise exception 'invalid_store_request' using errcode = '22023';
-  end if;
-  if p_op = 'consume_challenge' then
-    delete from owner_session_private.entries where namespace = 'challenge' and entry_key = p_key and expires_at > t
-      returning to_jsonb(true) into v;
-    return coalesce(v, 'false'::jsonb);
-  elsif p_op = 'read_session' then
-    select jsonb_build_object('sealed', sealed, 'expiresAt', expires_at) into v
-      from owner_session_private.entries where namespace = 'session' and entry_key = p_key and expires_at > t;
-    return coalesce(v, 'null'::jsonb);
-  elsif p_op = 'delete_session' then
-    delete from owner_session_private.entries where namespace = 'session' and entry_key = p_key
-      returning to_jsonb(true) into v;
-    return coalesce(v, 'false'::jsonb);
-  end if;
-  raise exception 'invalid_store_request' using errcode = '22023';
-end;
-$$;
-alter function public.hdms_owner_session_store(text,text,bigint,text) owner to hdms_owner_session_owner;
-revoke all on function public.hdms_owner_session_store(text,text,bigint,text) from public;
--- Deny explicit default privileges on Supabase-style databases where these roles exist.
-do $$
-declare r text;
-begin
-  foreach r in array array['anon','authenticated','service_role'] loop
-    if exists (select from pg_roles where rolname=r) then
-      execute format('revoke all on function public.hdms_owner_session_store(text,text,bigint,text) from %I',r);
-    end if;
-  end loop;
-end $$;
-grant execute on function public.hdms_owner_session_store(text,text,bigint,text) to hdms_owner_session_executor;
-commit;
-))
+      or (p_op = 'issue_session' and (p_sealed is null or length(p_sealed) not between 64 and 8192 or p_sealed !~ '^[A-Za-z0-9_-]+$'))
       or (p_op <> 'issue_session' and p_sealed is not null) then
       raise exception 'invalid_store_request' using errcode = '22023';
     end if;
