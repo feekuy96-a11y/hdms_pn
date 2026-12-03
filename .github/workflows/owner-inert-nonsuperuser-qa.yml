@@ -1,0 +1,76 @@
+name: Inert owner storage as a PostgreSQL 17 managed migrator
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - .github/workflows/owner-inert-nonsuperuser-qa.yml
+      - tools/owner-sites-boundary/owner-session-rpc-store.sql
+permissions:
+  contents: read
+jobs:
+  role-transition:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/owner-inert-pg17-managed-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hdms_owner_qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hdms_owner_qa"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rehearse the exact inert DDL as the directly connected nonsuperuser
+        env:
+          HDMS_QA_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          pg() { docker exec -i "$HDMS_QA_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U "$1" -d hdms_owner_qa "${@:2}"; }
+          pg postgres <<'SQL'
+          create role hdms_fixture_migrator login createrole nosuperuser nocreatedb noinherit;
+          grant create on database hdms_owner_qa to hdms_fixture_migrator;
+          SQL
+          test "$(pg hdms_fixture_migrator -qAt -c "select (current_user = session_user and rolcreaterole and not rolsuper and has_database_privilege(current_database(),'CREATE')) from pg_roles where rolname=current_user")" = t
+          candidate=tools/owner-sites-boundary/owner-session-rpc-store.sql
+          reject="$(mktemp)"
+          trap 'rm -f "$reject"' EXIT
+          if pg hdms_fixture_migrator < "$candidate" > "$reject" 2>&1; then
+            echo "Unexpected success when legacy schema USAGE is public"; exit 1
+          fi
+          if ! grep -q owner_gateway_inherited_legacy_schema_usage "$reject"; then cat "$reject"; exit 1; fi
+          test "$(pg postgres -qAt -c "select count(*) from pg_roles where rolname like 'hdms_owner_%'")" = 0
+          pg postgres <<'SQL'
+          revoke usage on schema public from public;
+          create schema hdms_private;
+          revoke usage on schema hdms_private from public;
+          create table public.legacy_fixture(i int);
+          create table hdms_private.legacy_fixture(i int);
+          grant select on public.legacy_fixture, hdms_private.legacy_fixture to public;
+          SQL
+          pg hdms_fixture_migrator < "$candidate"
+          test -z "$(pg postgres -qAt < tools/owner-sites-boundary/owner-session-gateway-acl-review.sql)"
+          test "$(pg postgres -qAt -c "select count(*) from pg_auth_members m join pg_roles child on child.oid=m.member join pg_roles ow on ow.oid=m.roleid where child.rolname='hdms_fixture_migrator' and ow.rolname='hdms_owner_session_owner' and admin_option and not set_option and not inherit_option")" = 1
+          test "$(pg postgres -qAt -c "select count(*) from pg_auth_members m join pg_roles child on child.oid=m.member join pg_roles ow on ow.oid=m.roleid where child.rolname='hdms_fixture_migrator' and ow.rolname='hdms_owner_session_owner'")" = 1
+          test "$(pg postgres -qAt -c "select (not rolcanlogin and rolpassword is null) from pg_authid where rolname='hdms_owner_gateway_login'")" = t
+          if pg hdms_fixture_migrator -qAt -c 'set role hdms_owner_session_owner' > "$reject" 2>&1; then
+            echo "Temporary SET grant leaked"; exit 1
+          fi
+          grep -q 'permission denied to set role' "$reject"
+          test "$(pg postgres -qAt -c "select pg_get_userbyid(proowner) from pg_proc where oid='hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text)'::regprocedure")" = hdms_owner_session_owner
+          pg postgres -qAt <<'SQL' | grep -qx true
+          set role hdms_owner_gateway_login;
+          select hdms_owner_gateway.hdms_owner_session_store('reserve_send',repeat('Q',43),floor(extract(epoch from clock_timestamp()))::bigint+30);
+          reset role;
+          SQL
+          echo "Exact non-superuser migration, atomic rollback, original membership restored, restricted NOLOGIN gateway verified."
