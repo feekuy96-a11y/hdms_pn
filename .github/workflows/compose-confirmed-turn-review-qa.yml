@@ -1,0 +1,37 @@
+name: Independent confirmed turn owner and citizen seam QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['lib/confirmed-turn-public-context.mjs', 'lib/public-focus-turn-read-source.mjs', 'components/admin/tabs/ConfirmedTurnPublicationReview.tsx', '.github/workflows/compose-confirmed-turn-review-qa.yml']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/confirmed-turn-review-on-current-main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      HDMS_QA_TURN_PUBLICATION_REVIEW: "1"
+      BASE_PATH: /hdms_pn
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: node --test tests/backend/confirmed-turn-authoritative-runtime.test.mjs tests/backend/confirmed-turn-review-composition.test.mjs
+      - run: npm ci
+      - run: node scripts/qa-install-confirmed-turn-review.mjs
+      - run: npm run check:deploy
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/confirmed-turn-publication-review.spec.ts --workers=1
+        env:
+          PLAYWRIGHT_STATIC: "1"
