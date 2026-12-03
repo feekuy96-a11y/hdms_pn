@@ -166,20 +166,36 @@ for (const portal of ["public", "admin"] as const) {
     const bounds = (await leaflet.boundingBox())!;
     const samples = [[.38,.58],[.51,.68],[.63,.73]].map(([fx,fy]) =>
       ({x:Math.floor(bounds.x+fx*bounds.width),y:Math.floor(bounds.y+fy*bounds.height),width:1,height:1}));
-    const pixels = () => Promise.all(samples.map(clip => page.screenshot({ clip, animations: "disabled" })));
+    const pixels = async () => {
+      const pngs = await Promise.all(samples.map(async clip =>
+        (await page.screenshot({ clip, animations: "disabled", scale: "css" })).toString("base64")));
+      return page.evaluate(async images => Promise.all(images.map(async png => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + png;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const ctx = canvas.getContext("2d")!;
+        ctx.drawImage(image, 0, 0);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+      })), pngs);
+    };
+    const isProviderColor = (rgb: number[]) => rgb[0] > 235 && rgb[1] < 60 && rgb[2] > 80 && rgb[2] < 110;
     const layers = map.getByRole("button", { name: "เลเยอร์", exact: true });
     const select = map.getByRole("combobox", { name: "เลือกแผนที่ฐาน" });
     const frame = leaflet.locator("iframe[data-hdms-longdo-vector]");
     const shield = leaflet.locator("[data-hdms-longdo-vector-shield]");
     const raster = leaflet.locator(".leaflet-tile-pane");
     const stage = async () => {
-      await layers.click();
+      if (await layers.getAttribute("aria-expanded") !== "true") await layers.click();
       await select.selectOption("longdo-traffic");
       await expect(frame).toHaveAttribute("data-hdms-longdo-vector", "pending");
       await expect(frame).toHaveCSS("visibility", "visible");
       await expect(frame).toHaveCSS("pointer-events", "none");
       await expect(frame).toHaveCSS("z-index", "-1");
       await expect(shield).toHaveCSS("z-index", "0");
+      await expect(shield).toHaveCSS("background-color",
+        await leaflet.evaluate(el => getComputedStyle(el).backgroundColor));
       await expect(shield).toHaveCSS("pointer-events", "none");
       await expect(raster).toHaveCSS("visibility", "visible");
       await expect(leaflet.locator(".leaflet-overlay-pane")).toHaveCSS("z-index", "400");
@@ -188,9 +204,13 @@ for (const portal of ["public", "admin"] as const) {
       return child;
     };
     const baseline = await pixels();
+    expect(baseline.some(isProviderColor)).toBe(false);
     const pending = await stage();
     await layers.click();
-    expect((await pixels()).map((pixel,i)=>pixel.equals(baseline[i]))).toEqual([true,true,true]);
+    await expect(select).toBeHidden();
+    const shielded = await pixels();
+    expect(shielded.some(isProviderColor)).toBe(false);
+    expect(shielded).toEqual(baseline);
     if (isMobile) await marker.tap(); else await marker.click();
     await expect(leaflet.locator(".leaflet-popup")).toBeVisible();
     await leaflet.locator(".leaflet-popup-close-button").click();
@@ -209,7 +229,7 @@ for (const portal of ["public", "admin"] as const) {
     await expect(frame).toHaveAttribute("data-hdms-longdo-vector","active");
     await expect(shield).toHaveCount(0);
     await expect(raster).toHaveCSS("visibility","hidden");
-    expect((await pixels()).some((pixel,i)=>!pixel.equals(baseline[i]))).toBe(true);
+    expect((await pixels()).some(isProviderColor)).toBe(true);
     await expect(marker).toBeVisible();
   });
 }

@@ -48,7 +48,11 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   const shield = document.createElement("div");
   shield.setAttribute("aria-hidden", "true");
   shield.dataset.hdmsLongdoVectorShield = "";
-  shield.style.cssText = "position:absolute;inset:0;z-index:0;pointer-events:none;background:inherit;background-color:#0b1426;";
+  const mapBackground = getComputedStyle(container).backgroundColor;
+  // The app's theme resolves to an opaque rgb(). Missing/invalid or alpha
+  // colors must not allow a staged provider to flash through an empty tile.
+  shield.style.cssText = "position:absolute;inset:0;z-index:0;pointer-events:none;background:inherit;";
+  shield.style.backgroundColor = /^rgb\(\d+, \d+, \d+\)$/.test(mapBackground) ? mapBackground : "#0b1426";
   let closed = false;
   let ready = false;
   let connected = false;
