@@ -1,0 +1,30 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>ทดสอบจุดเลี้ยวทางเลี่ยง · ข้อมูลสมมุติ</title>
+<link rel="stylesheet" href="/qa/focus-turns/leaflet.css"><link rel="stylesheet" href="/qa/focus-turns/module.css">
+<style>
+body {font-family:system-ui;margin:1rem;color:#0f172a;background:#f8fafc}
+h1 {font-size:1.25rem} nav {display:flex;gap:.35rem;flex-wrap:wrap;margin:.75rem 0}
+nav button {min-height:44px;background:white;border:1px solid #64748b;border-radius:.45rem;padding:.3rem .55rem}
+main {display:grid;gap:1rem;grid-template-columns:minmax(0,2fr) minmax(12rem,1fr)}
+#map {height:min(55vh,580px);background:#dbe5e9;border:1px solid #64748b;border-radius:.75rem}
+#turns {list-style:none;margin:0;padding:.4rem;max-height:40vh;overflow:auto}
+#turns li+li {margin-top:.4rem}.qa-ab {background:#fff;color:#0f172a;border:2px solid;border-radius:.4rem;text-align:center;font:700 14px/22px system-ui}
+.qa-guidance-layout > h2,.qa-guidance-layout > #map-selection{grid-column:1/-1;margin:0}
+#map-selection{padding:.5rem .65rem;background:#e0f2fe;border:1px solid #0369a1;border-radius:.5rem;z-index:1002}
+#map-selection[data-picking="true"]{position:sticky;top:.25rem}
+.qa-guidance-layout[data-picking="true"] .hdms-confirmed-turn-pin {pointer-events:none}
+.qa-turn-editor {display:grid; gap:.35rem}.qa-turn-editor select,.qa-turn-editor input,.qa-turn-editor button{font:inherit;min-height:44px}
+@media(max-width:600px){main{grid-template-columns:minmax(0,1fr)}#map{height:42vh}}
+</style></head><body>
+<h1>จุดเลี้ยวทางเลี่ยง · หน้าทดสอบ</h1>
+<p>ข้อมูลและแนวเส้นสมมุติเท่านั้น ไม่ใช่คำแนะนำสำหรับเดินทาง ไม่มีการบันทึก</p>
+<nav aria-label="เลือกมุมมอง">
+<button id="focus" type="button">เปิดโฟกัส</button><button id="direct" type="button">ดูเส้นทางโดยตรง</button>
+<button id="fwd" type="button">A → B</button><button id="rev" type="button">B → A</button>
+<button id="close" type="button">ออกจากโฟกัส</button><button id="missing" type="button">ทดสอบไม่มีข้อมูลยืนยัน</button>
+</nav>
+<main><div id="map" aria-label="แผนที่ทดสอบ"></div><section><h2>จุดเลี้ยวตามลำดับ</h2>
+<p id="empty">ยังไม่มีจุดเลี้ยวที่ยืนยันแล้วในมุมมองนี้</p>
+<ol id="turns" aria-label="รายการจุดเลี้ยว" hidden></ol></section></main>
+<script src="/qa/focus-turns/leaflet.js"></script><script type="module" src="/qa/focus-turns/demo.js"></script></body></html>
