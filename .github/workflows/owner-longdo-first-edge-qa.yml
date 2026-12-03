@@ -1,0 +1,47 @@
+name: Dedicated owner Longdo first route synthetic QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['supabase/functions/hdms-owner-longdo-first-route/**', 'tools/owner-longdo-first-route/**', 'tests/backend/owner-longdo-first-edge.test.mjs', '.github/workflows/owner-longdo-first-edge-qa.yml']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/owner-longdo-first-route-edge-bridge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hdms_longdo_qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hdms_longdo_qa"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.5.6
+      - run: deno check --node-modules-dir=auto --no-lock supabase/functions/hdms-owner-longdo-first-route/index.ts
+      - name: Exercise synthetic approval without calling Longdo
+        env:
+          QA_LONGDO_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          [[ "$QA_LONGDO_PG_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          psql_local() { docker exec -i "$QA_LONGDO_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_longdo_qa "$@"; }
+          psql_local -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;'
+          psql_local < tools/owner-longdo-first-route/approval-state.reference.sql
+          node --test tests/backend/owner-longdo-first-edge.test.mjs
