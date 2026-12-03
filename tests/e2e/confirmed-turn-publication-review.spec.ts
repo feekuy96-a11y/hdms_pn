@@ -1,0 +1,30 @@
+import { expect, test } from "@playwright/test";
+
+test("review only selects existing verified guidance and requires consent for both publish and revoke",async({page,isMobile})=>{
+  test.skip(process.env.HDMS_QA_TURN_PUBLICATION_REVIEW!=="1","Isolated generated fixture only");
+  await page.goto((process.env.BASE_PATH??"")+"/qa-confirmed-turn-review/");
+  const action=(locator:ReturnType<typeof page.getByRole>)=>isMobile?locator.tap():locator.click();
+  await expect(page.getByText("ทดสอบสมมุติเท่านั้น ไม่ส่งข้อมูล")).toBeVisible();
+  const check=page.getByRole("button",{name:"ตรวจคำแนะนำล่าสุด"});
+  await action(check);
+  await expect(page.getByRole("checkbox",{name:/ไม่มีพิกัด/})).toBeDisabled();
+  const selected=page.getByRole("checkbox",{name:/เลี้ยวซ้ายสมมุติ/});
+  const consent=page.getByRole("checkbox",{name:"ยืนยันว่าจะเปลี่ยนเฉพาะจุดเลี้ยวของทิศนี้"});
+  const send=page.getByRole("button",{name:"เผยแพร่ข้อที่เลือก"});
+  await action(selected);
+  await expect(send).toBeDisabled();
+  await action(consent);
+  await action(send);
+  await expect(page.getByRole("status")).toHaveText("บันทึกการอนุมัติแล้ว");
+  const out=page.getByTestId("qa-command");
+  expect(JSON.parse(await out.innerText())).toMatchObject({action:"REVIEW",direction:"FORWARD",expectedVersion:0,stepIds:["p2"]});
+  expect(await out.innerText()).not.toMatch(/coordinate|101\.205/);
+  await action(check);
+  await expect(selected).toBeChecked();
+  const withdraw=page.getByRole("button",{name:"ถอนการเผยแพร่ทิศนี้"});
+  await expect(withdraw).toBeDisabled();
+  await action(consent);
+  await action(withdraw);
+  await expect(page.getByRole("status")).toHaveText("ถอนการเผยแพร่แล้ว");
+  expect(JSON.parse(await out.innerText())).toEqual({action:"WITHDRAW",routeId:"DT-test",direction:"FORWARD",expectedVersion:1});
+});
