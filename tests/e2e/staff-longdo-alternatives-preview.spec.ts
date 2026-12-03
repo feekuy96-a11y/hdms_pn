@@ -7,7 +7,7 @@ const snapshot = { updatedAt: "2026-11-25T00:00:00Z", floodRoutes: [], detourRou
   highwayLayers: [], offices: [], mapStyles: null, timelineUpdates: [], mitigationProjects: [],
   systemSettings: { name: "หน่วยทดสอบ", org: "หน่วยทดสอบ", phone: "1586" } };
 
-async function openFixture(page: Page, baseURL: string, isMobile: boolean, scenario: string, beforeNavigate?: (origin: string) => Promise<unknown>) {
+async function openFixture(page: Page, baseURL: string, isMobile: boolean, scenario: string, beforeNavigate?: (origin: string) => Promise<unknown>, seedSavedDraftGeometry = false) {
   const origin = new URL(baseURL!).origin;
   const hits: string[] = [];
   await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -47,7 +47,7 @@ async function openFixture(page: Page, baseURL: string, isMobile: boolean, scena
   const tools = page.getByRole("group", { name: "จัดการเส้นบนแผนที่", exact: true });
   const legacy = tools.getByRole("button", { name: "คำนวณตามถนน", exact: true });
   await expect(legacy).toBeVisible();
-  if (!isFixture) await legacy.click();
+  if (!isFixture || seedSavedDraftGeometry) await legacy.click();
   const check = page.getByText("ตรวจเส้นทาง", { exact: true });
   await check.click();
   const panel = page.getByRole("region", { name: "เทียบแนวทางเลี่ยงสำหรับเจ้าหน้าที่" });
@@ -176,4 +176,29 @@ test("separately formats actual admin AB/BA endpoints and ignores late AB throug
     await expect(b).toHaveValue(initials[1]);
     expect(hits).not.toContain("upsertDetourRouteAction");
   } finally { release(); }
+});
+
+
+test("inspecting an alternative does not adopt geometry, overwrite guidance, or write data", async ({ page, baseURL, isMobile }) => {
+  test.skip(!isFixture);
+  const { a, b, panel, compute, hits } = await openFixture(page, baseURL!, isMobile, "ready", undefined, true);
+  const guidance = page.getByRole("textbox", { name: "คำแนะนำเส้นทางเลี่ยงสำหรับประชาชน" });
+  const geometryView = page.getByRole("link", { name: "เทียบ Google Maps ขาไป A → B", exact: true });
+  await expect(geometryView).toHaveAttribute("href", /destination=/);
+  const originalGeometryLink = await geometryView.getAttribute("href");
+  const originalPins = [await a.inputValue(), await b.inputValue()];
+  const officialText = "ตัวอย่างคำแนะนำเดิมของ HDMS ห้ามเปลี่ยน";
+  await guidance.fill(officialText);
+  await expect(guidance).toHaveValue(officialText);
+  const priorCalls = [...hits];
+  await compute.click();
+  const choice = panel.getByRole("button", { name: "ทางเลือก 1", exact: true });
+  await choice.click();
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("note")).toContainText("แนว HDMS ไม่เปลี่ยน");
+  await expect(geometryView).toHaveAttribute("href", originalGeometryLink!);
+  await expect(guidance).toHaveValue(officialText);
+  await expect(a).toHaveValue(originalPins[0]);
+  await expect(b).toHaveValue(originalPins[1]);
+  expect(hits.slice(priorCalls.length).filter(action => /save|upsert|update|upload|publish|snap|compute|proxy/i.test(action))).toEqual([]);
 });
