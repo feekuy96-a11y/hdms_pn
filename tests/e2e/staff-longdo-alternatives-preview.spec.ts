@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+// @ts-expect-error Playwright loads this unmounted server .mts directly; the app compiler does not emit it.
 import { createLongdoStaffRouteContract } from "../../supabase/functions/_shared/longdo-staff-route-contract.mts";
 import { selectValue } from "./helpers/select-value";
 
@@ -6,7 +7,7 @@ const snapshot = { updatedAt: "2026-11-25T00:00:00Z", floodRoutes: [], detourRou
   highwayLayers: [], offices: [], mapStyles: null, timelineUpdates: [], mitigationProjects: [],
   systemSettings: { name: "หน่วยทดสอบ", org: "หน่วยทดสอบ", phone: "1586" } };
 
-async function openFixture(page: Page, baseURL: string, isMobile: boolean, scenario: string, beforeNavigate?: (origin: string) => Promise<void>) {
+async function openFixture(page: Page, baseURL: string, isMobile: boolean, scenario: string, beforeNavigate?: (origin: string) => Promise<unknown>) {
   const origin = new URL(baseURL!).origin;
   const hits: string[] = [];
   await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
