@@ -5,17 +5,19 @@ import pg from "pg";
 
 const [socket, guardRoot, ui, flowPath, server] = process.argv.slice(2);
 if (!socket?.startsWith("/tmp/hdms-closure-e2e.") || !guardRoot || !ui || !flowPath || !server) throw Error("Disposable Unix socket and pinned source roots required");
-const {Client}=pg;
+const {Client,Pool}=pg;
 const guard=await import(pathToFileURL(server));
 const {createPrivateClosureStaffFlow}=await import(pathToFileURL(flowPath));
 const {snapshotPrivateClosureDraft}=await import(pathToFileURL(ui));
 const client=new Client({host:socket,port:55943,database:"postgres",user:process.env.USER});
 await client.connect();
+const pool=new Pool({host:socket,port:55943,database:"postgres",user:"qa_closure_insert",max:1});
+const elevatedPool=new Pool({host:socket,port:55943,database:"postgres",user:process.env.USER,max:1});
 try {
   await client.query(`
 CREATE ROLE anon;
 CREATE ROLE authenticated;
-CREATE ROLE qa_closure_insert;
+CREATE ROLE qa_closure_insert LOGIN;
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE
   AS $$ SELECT '{"is_anonymous":false,"app_metadata":{"role":"road_closure_editor"}}'::jsonb $$;
@@ -68,10 +70,16 @@ CREATE POLICY qa_private_insert ON public.doh_road_closure_records FOR INSERT TO
   assert.equal(statements,0);
   assert.equal((await publicRoleHandler(ctx,"lookup","EV-QA1")).status,"missing");
   assert.equal(statements,2);
-  const handler=guard.createPrivateClosureImportHandler({
-    verifyOwner:async(c)=>c===ctx?"synthetic-owner":null,
-    transaction:({readOnly},f)=>asRole("qa_closure_insert",readOnly,f),
-  });
+  const verifyOwner=async(c)=>c===ctx?"synthetic-owner":null;
+  const cfg={enabled:true,expectedRole:"qa_closure_insert",pool,verifyOwner};
+  assert.deepEqual(await guard.bindDedicatedPrivateClosureImport()({}, "lookup","EV-QA1"),{status:"blocked"});
+  const rejectedConnection=guard.bindDedicatedPrivateClosureImport({...cfg,pool:elevatedPool});
+  assert.equal((await rejectedConnection(ctx,"lookup","EV-QA1")).status,"blocked");
+  const handler=guard.bindDedicatedPrivateClosureImport(cfg);
+  await client.query("GRANT SELECT(payload) ON public.doh_road_closure_records TO qa_closure_insert");
+  assert.equal((await handler(ctx,"lookup","EV-QA1")).status,"blocked");
+  await client.query("REVOKE SELECT(payload) ON public.doh_road_closure_records FROM qa_closure_insert");
+  const anotherProcess=guard.bindDedicatedPrivateClosureImport(cfg);
   const eventId="EV-QA1", fixture={
     version:1,eventId,route:"0043",section:"ช่วงทดสอบ",begins:"2026-12-03T09:00",reason:"ปิดทางทดสอบ",note:"",
     savedAt:"2026-12-03T02:00:00.000Z",detourIds:[],
@@ -81,6 +89,9 @@ CREATE POLICY qa_private_insert ON public.doh_road_closure_records FOR INSERT TO
   const draft=snapshotPrivateClosureDraft(fixture,eventId,true);
   assert.ok(draft);
   assert.equal(snapshotPrivateClosureDraft(fixture,null,true),null);
+  const unloaded=await handler(ctx,"validate",{eventId,draftJson:draft});
+  assert.equal(unloaded.status,"ready");
+  assert.equal((await anotherProcess(ctx,"commit",unloaded)).status,"expired");
   const clientFlow=createPrivateClosureStaffFlow({
     lookup:(id)=>handler(ctx,"lookup",id), validate:(x)=>handler(ctx,"validate",x),commit:(x)=>handler(ctx,"commit",x),
   });
@@ -101,5 +112,5 @@ CREATE POLICY qa_private_insert ON public.doh_road_closure_records FOR INSERT TO
   await assert.rejects(asRole("qa_closure_insert",false,(db)=>db.query("UPDATE public.doh_road_closure_records SET payload='{}'")),e=>e.code==="42501");
   assert.deepEqual((await asRole("anon",true,(db)=>db.query(noticeSQL))).rows,before);
   await assert.rejects(asRole("anon",true,(db)=>db.query("SELECT event_id FROM public.doh_road_closure_records")),e=>e.code==="42501");
-  console.log("PASS exact Admin draft → verified owner → validate-only → insert-only → no overwrite/publication, and existing authenticated-parent RLS fails closed");
-} finally { await client.end(); }
+  console.log("PASS pooled role: default-off, elevated/session and added payload privilege rejected, independent process token expired, exact private round trip, public and existing records preserved");
+} finally { await Promise.all([client.end(),pool.end(),elevatedPool.end()]); }
