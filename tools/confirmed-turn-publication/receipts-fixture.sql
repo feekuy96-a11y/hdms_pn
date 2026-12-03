@@ -2,6 +2,8 @@
 create schema reviewed_turns_qa;
 revoke all on schema reviewed_turns_qa from public, anon, authenticated;
 create role hdms_turn_review_fixture nologin noinherit;
+-- Supabase local postgres is not a superuser: allow SET ROLE only in this isolated fixture.
+grant hdms_turn_review_fixture to postgres with set true;
 grant usage on schema reviewed_turns_qa to hdms_turn_review_fixture;
 create table reviewed_turns_qa.receipts(
   route_id text not null check(route_id ~ '^[a-zA-Z0-9_-]{1,64}$'),
@@ -9,8 +11,8 @@ create table reviewed_turns_qa.receipts(
   version bigint not null check(version > 0),
   receipt jsonb,
   primary key(route_id,direction),
-  check (receipt is null or (jsonb_typeof(receipt)='object' and receipt->>'status'='REVIEWED'
-      and receipt->>'routeId'=route_id and receipt->>'direction'=direction))
+  check (receipt is null or ((jsonb_typeof(receipt)='object' and receipt->>'status'='REVIEWED'
+      and receipt->>'routeId'=route_id and receipt->>'direction'=direction) is true))
 );
 alter table reviewed_turns_qa.receipts enable row level security;
 revoke all on reviewed_turns_qa.receipts from public, anon, authenticated;
