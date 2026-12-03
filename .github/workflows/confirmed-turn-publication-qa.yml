@@ -1,0 +1,39 @@
+name: Confirmed turn publication boundary QA
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - '.github/workflows/confirmed-turn-publication-qa.yml'
+      - 'scripts/*turn-publication*'
+permissions:
+  contents: read
+jobs:
+  actual-edge:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/confirmed-turn-publication-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4ff8f28a5041a33535a5350661953378eb69d7e3
+          path: .public-projection-reference
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - name: Apply fixture migrations and use local Edge Runtime packaging
+        env:
+          QA_TURN_MODE: synthetic-owner
+          QA_PUBLIC_PROJECTION_PATH: ${{ github.workspace }}/.public-projection-reference/lib/public-confirmed-turn-projection.ts
+        run: bash scripts/run-private-turn-packaging-qa.sh
