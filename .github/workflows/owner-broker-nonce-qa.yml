@@ -1,0 +1,41 @@
+name: Owner broker durable nonce synthetic QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['tools/owner-sites-boundary/nonce*', '.github/workflows/owner-broker-nonce-qa.yml']
+permissions:
+  contents: read
+jobs:
+  real-postgres:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/owner-broker-durable-nonce-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hdms_owner_qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hdms_owner_qa"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify synthetic assertions against one isolated Postgres service
+        env:
+          HDMS_QA_PG_CONTAINER: ${{ job.services.postgres.id }}
+          HDMS_QA_DISPOSABLE: "1"
+        run: |
+          docker exec -i "$HDMS_QA_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_owner_qa < tools/owner-sites-boundary/nonce-fixture.sql
+          node --test tools/owner-sites-boundary/nonce-postgres.test.mjs
