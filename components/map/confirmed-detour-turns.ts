@@ -45,6 +45,23 @@ export function selectConfirmedDetourTurns(data: unknown, context: TurnContext):
   return [...batch.turns].sort((a, b) => a.number - b.number);
 }
 
+export type TurnMarkerDrag = {
+  start: (id: string) => void;
+  preview: (id: string, coordinate: [number, number]) => void;
+};
+
+/** Leaflet handles both mouse and native touch. Return to the previous point
+ * before review; only the caller can create a validated tentative preview. */
+export function attachTurnMarkerDrag(marker: Leaflet.Marker, id: string, drag: TurnMarkerDrag) {
+  let original = marker.getLatLng();
+  marker.on("dragstart", () => { original = marker.getLatLng(); drag.start(id); });
+  marker.on("dragend", () => {
+    const { lng, lat } = marker.getLatLng();
+    marker.setLatLng(original);
+    drag.preview(id, [lng, lat]);
+  });
+}
+
 /** Shared Leaflet presentation; its caller owns context, list container and lifecycle. */
 export function mountConfirmedDetourTurns(
   L: typeof Leaflet,
@@ -53,6 +70,7 @@ export function mountConfirmedDetourTurns(
   data: unknown,
   context: TurnContext,
   guidance?: readonly DetourGuidanceStep[],
+  drag?: TurnMarkerDrag,
 ): () => void {
   const turns = selectConfirmedDetourTurns(data, context);
   const open = context.mode === "FOCUS" || context.mode === "DIRECT";
@@ -101,17 +119,23 @@ export function mountConfirmedDetourTurns(
     row.setAttribute("aria-pressed", "false");
     pin.setAttribute("aria-pressed", "false");
 
-    L.marker([lat, lon], {
+    const marker = L.marker([lat, lon], {
       pane: paneName,
       keyboard: false,
+      draggable: Boolean(drag),
       icon: L.divIcon({ className: "hdms-confirmed-turn-icon", iconSize: [44, 44], iconAnchor: [22, 22], html: pin }),
     }).addTo(group);
     const select = () => entries.forEach(({ row: entry, pin: marker }) => {
       entry.setAttribute("aria-pressed", String(entry === row));
       marker.setAttribute("aria-pressed", String(marker === pin));
     });
-    L.DomEvent.disableClickPropagation(pin);
+    if (drag) {
+      attachTurnMarkerDrag(marker, step.id, drag);
+      L.DomEvent.on(pin, "click dblclick", L.DomEvent.stopPropagation);
+    } else L.DomEvent.disableClickPropagation(pin);
     pin.addEventListener("click", () => {
+      const dragHandler = marker.dragging as (Leaflet.Handler & { moved?: () => boolean }) | undefined;
+      if (dragHandler?.moved?.()) return;
       select();
       row.scrollIntoView({ block: "nearest", inline: "nearest" });
       row.focus({ preventScroll: true });

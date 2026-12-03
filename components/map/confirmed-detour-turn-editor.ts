@@ -62,44 +62,47 @@ export function createConfirmedTurnBindingEditor(
       if (!ids.has(seed.stepId) || bindings.has(seed.stepId) || !candidate || candidate.distance > (confirmed ? 25 : 2)) continue;
       bindings.set(seed.stepId, { ...seed, coordinate: [...seed.coordinate], confirmed });
     }
-    return [direction, { line, guidance, bindings }];
-  })) as Record<DetourTurnDirection, { line: Coordinate[]; guidance: DetourGuidanceStep[]; bindings: Map<string, Binding> }>;
+    return [direction, { line, guidance, bindings, tentative: new Map<string, Binding>() }];
+  })) as Record<DetourTurnDirection, { line: Coordinate[]; guidance: DetourGuidanceStep[]; bindings: Map<string, Binding>; tentative: Map<string, Binding> }>;
 
   return {
     guidance(direction: DetourTurnDirection) { return states[direction].guidance.map(step => ({ ...step })); },
     binding(direction: DetourTurnDirection, stepId: string) {
-      const binding = states[direction].bindings.get(stepId);
+      const binding = states[direction].tentative.get(stepId) ?? states[direction].bindings.get(stepId);
       return binding ? { ...binding, coordinate: [...binding.coordinate] } : null;
     },
+    hasTentative(direction: DetourTurnDirection, stepId: string) { return states[direction].tentative.has(stepId); },
+    cancel(direction: DetourTurnDirection, stepId: string) { return states[direction].tentative.delete(stepId); },
     preview(direction: DetourTurnDirection, stepId: string, coordinate: Coordinate, explicitReplace = false) {
-      const { line, guidance, bindings } = states[direction];
+      const { line, guidance, bindings, tentative } = states[direction];
       const step = guidance.find(item => item.id === stepId);
-      const old = bindings.get(stepId);
+      const old = tentative.get(stepId) ?? bindings.get(stepId);
       const place = project(line, coordinate);
       if (!step || (old?.confirmed && !explicitReplace) || !place || place.distance > 25) return false;
-      for (const [otherId, other] of bindings) {
+      for (const [otherId, other] of new Map([...bindings, ...tentative])) {
         if (otherId === stepId) continue;
         const otherStep = guidance.find(item => item.id === otherId);
         const otherPlace = project(line, other.coordinate);
         if (otherStep && otherPlace && (otherStep.number < step.number ? place.along <= otherPlace.along + 2 : place.along >= otherPlace.along - 2)) return false;
       }
-      bindings.set(stepId, { stepId, coordinate: [...coordinate], source: "CONFIRMED", confirmed: false });
+      tentative.set(stepId, { stepId, coordinate: [...coordinate], source: "CONFIRMED", confirmed: false });
       return true;
     },
     confirm(direction: DetourTurnDirection, stepId: string) {
-      const { bindings, guidance } = states[direction];
-      const binding = bindings.get(stepId);
+      const { bindings, guidance, tentative } = states[direction];
+      const binding = tentative.get(stepId) ?? bindings.get(stepId);
       if (!binding || !guidance.some(step => step.id === stepId && step.instruction.trim())) return false;
       bindings.set(stepId, { ...binding, confirmed: true, source: "CONFIRMED" });
+      tentative.delete(stepId);
       return true;
     },
     confirmed(direction: DetourTurnDirection): ConfirmedDetourTurnBatch {
-      const { bindings, guidance } = states[direction];
+      const { bindings, guidance, tentative } = states[direction];
       return {
         version: 1, routeId, direction, confirmation: "VERIFIED",
         turns: guidance.flatMap(step => {
           const binding = bindings.get(step.id);
-          return binding?.confirmed ? [{ ...step, coordinate: [...binding.coordinate] }] : [];
+          return binding?.confirmed && !tentative.has(step.id) ? [{ ...step, coordinate: [...binding.coordinate] }] : [];
         }),
       };
     },

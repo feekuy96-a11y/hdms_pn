@@ -14,6 +14,9 @@ main {display:grid;gap:1rem;grid-template-columns:minmax(0,2fr) minmax(12rem,1fr
 #map-selection{padding:.5rem .65rem;background:#e0f2fe;border:1px solid #0369a1;border-radius:.5rem;z-index:1002}
 #map-selection[data-picking="true"]{position:sticky;top:.25rem}
 .qa-guidance-layout[data-picking="true"] .hdms-confirmed-turn-pin {pointer-events:none}
+.qa-guidance-layout .hdms-confirmed-turn-pin{cursor:grab;touch-action:none}
+.qa-guidance-layout .hdms-confirmed-turn-pin:active{cursor:grabbing}
+.qa-tentative-turn > span{border:2px dashed #9a3412;background:#fff7ed;color:#7c2d12}
 .qa-turn-editor {display:grid; gap:.35rem}.qa-turn-editor select,.qa-turn-editor input,.qa-turn-editor button{font:inherit;min-height:44px}
 @media(max-width:600px){main{grid-template-columns:minmax(0,1fr)}#map{height:42vh}}
 </style></head><body>
