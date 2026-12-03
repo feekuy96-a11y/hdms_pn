@@ -1,13 +1,12 @@
 // Source-only shared private-host boundary. Nothing imports or mounts it in a Site or Pages.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { b64, concat, digest, hmac, hmacKey, random, unb64, utf8 } from "./owner-private-web-crypto.mjs";
 
 const sidName = "__Host-hdms-owner-session";
 const codeName = "__Host-hdms-owner-challenge";
 const ttl = 5 * 60;
 const idShape = /^[A-Za-z0-9_-]{43}$/;
 const bounded = 256;
-const digest = value => createHash("sha256").update(value).digest("base64url");
-const id = () => randomBytes(32).toString("base64url");
+const id = () => b64(random(32));
 const presentCookie = (name, value, maxAge) =>
   `${name}=${value}; Path=/; Max-Age=${maxAge}; Secure; HttpOnly; SameSite=Strict`;
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -37,7 +36,7 @@ async function smallJSON(request) {
       if (length > bounded) { await reader.cancel(); return null; }
       chunks.push(value);
     }
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(concat(chunks)));
   } catch { return null; }
   finally { reader.releaseLock(); }
 }
@@ -47,14 +46,14 @@ export function createPrivateOwnerSession({ origin, ownerSubject, ownerEmail, co
   if (fixedOrigin.protocol !== "https:" || fixedOrigin.origin !== origin || !ownerSubject || !ownerEmail ||
       !(cookieKey instanceof Uint8Array) || cookieKey.length !== 32) throw new Error("invalid_private_session_configuration");
 
-  const sign = (name, value) => createHmac("sha256", cookieKey).update(origin + "\0" + name + "\0" + value).digest();
-  const encode = (name, value) => `${value}.${sign(name, value).toString("base64url")}`;
-  function keyFor(request, name) {
+  const signingKey = hmacKey(cookieKey);
+  const serialized = (name, value) => origin + "\0" + name + "\0" + value;
+  const encode = async (name, value) => `${value}.${await hmac(signingKey, serialized(name, value))}`;
+  async function keyFor(request, name) {
     const parts = readCookie(request, name)?.split(".") ?? [];
     const [value, mac] = parts;
     if (parts.length !== 2 || !idShape.test(value) || !idShape.test(mac)) return null;
-    const bytes = Buffer.from(mac, "base64url");
-    return bytes.toString("base64url") === mac && timingSafeEqual(bytes, sign(name, value)) ? digest(value) : null;
+    return await crypto.subtle.verify("HMAC", await signingKey, unb64(mac), utf8(serialized(name, value))) ? await digest(value) : null;
   }
 
   async function verifyOwnerSession(request) {
@@ -63,7 +62,7 @@ export function createPrivateOwnerSession({ origin, ownerSubject, ownerEmail, co
       const method = request.method;
       if (method !== "GET" && (method !== "POST" || request.headers.get("origin") !== origin ||
           request.headers.get("sec-fetch-site") !== "same-origin")) return null;
-      const key = keyFor(request, sidName);
+      const key = await keyFor(request, sidName);
       if (!key) return null;
       const record = await store.readSession(key);
       if (!record || record.expiresAt <= now()) return null;
@@ -87,17 +86,17 @@ export function createPrivateOwnerSession({ origin, ownerSubject, ownerEmail, co
       if (action === "request") {
         if (body.send !== true || !await store.reserveSend(ownerSubject, now())) return denied();
         const value = id();
-        await store.issueChallenge(digest(value), now() + ttl);
+        await store.issueChallenge(await digest(value), now() + ttl);
         await auth.requestOtp(ownerEmail); // requires deliberate user POST; never a status/GET side effect.
-        return reply(202, { accepted: true }, [presentCookie(codeName, encode(codeName, value), ttl)]);
+        return reply(202, { accepted: true }, [presentCookie(codeName , await encode(codeName, value), ttl)]);
       }
       if (action === "logout") {
         if (body.confirm !== true) return denied();
-        const key = keyFor(request, sidName);
+        const key = await keyFor(request, sidName);
         if (key) await store.deleteSession(key);
         return reply(200, { authenticated: false }, [presentCookie(sidName, "", 0)]);
       }
-      const challenge = keyFor(request, codeName);
+      const challenge = await keyFor(request, codeName);
       if (typeof body.code !== "string" || !/^\d{6}$/.test(body.code) || !challenge ||
           !await store.consumeChallenge(challenge, now())) return denied();
       const provider = await auth.verifyOtp(ownerEmail, body.code);
@@ -108,11 +107,11 @@ export function createPrivateOwnerSession({ origin, ownerSubject, ownerEmail, co
       if (expiresAt <= now()) return denied();
       const user = await auth.getUser(accessToken);
       if (user?.id !== ownerSubject || user.banned_until) return denied();
-      const oldKey = keyFor(request, sidName);
+      const oldKey = await keyFor(request, sidName);
       if (oldKey) await store.deleteSession(oldKey);
       const value = id();
-      await store.issueSession(digest(value), { accessToken, expiresAt });
-      return reply(200, { authenticated: true }, [presentCookie(sidName, encode(sidName, value), expiresAt - now()),
+      await store.issueSession(await digest(value), { accessToken, expiresAt });
+      return reply(200, { authenticated: true }, [presentCookie(sidName , await encode(sidName, value), expiresAt - now()),
         presentCookie(codeName, "", 0)]);
     } catch { return denied(); }
   }
