@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 589045a6143da2b801886c41f82c82427661c5fa
+          ref: e0b14807d775f2dd596e4b75fe5cc03564f156de
           path: sources/qa
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -36,7 +36,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 589045a6143da2b801886c41f82c82427661c5fa
+          ref: e0b14807d775f2dd596e4b75fe5cc03564f156de
           path: sources/server
           persist-credentials: false
       - uses: actions/setup-node@v4
