@@ -194,14 +194,16 @@ export function MapManagementTab({
   });
 
   const bothDirections = routeMode === "DETOUR" ? detourDirectionMode === "TWO_WAY" : roadSide === "BOTH";
+  const [protectSplitExit, setProtectSplitExit] = React.useState(false);
   const effectiveCarriageway = routeMode === "DETOUR" ? carriagewayChoice : floodCarriageway;
   const needsCarriagewayChoice = bothDirections && !effectiveCarriageway;
   const twoWayDividedDetour = routeMode === "DETOUR" && bothDirections && effectiveCarriageway === "DIVIDED";
   const supportsTwoWayLineEdit = twoWayDividedDetour || isDividedBothFlood;
-  const changeCarriagewayChoice = (value: "" | "SHARED" | "DIVIDED") => {
+  const changeCarriagewayChoice = (value: "" | "SHARED" | "DIVIDED", preserveCurrentGeometry = false) => {
     if (value === effectiveCarriageway) return;
     setCarriagewayChoice(value);
     routingRequest.current += 1;
+    if (preserveCurrentGeometry) return;
     setDraftCoordinates([]);
     setDraftReverseCoordinates?.([]);
     setDraftReverseWaypoints?.([]);
@@ -638,6 +640,10 @@ export function MapManagementTab({
           routeMode={routeMode}
           onSelectRouteMode={(mode) => {
             if (routeMode === mode || isSubmitting) return;
+            if (protectSplitExit) {
+              onToast("ปิดแผงทิศที่กำลังแก้หรือปิดร่างก่อนเปลี่ยนไปกรอกข้อมูลประเภทอื่น");
+              return;
+            }
             if (editingExistingFlood) {
               requestExitFloodEdit(() => {
                 onClearEditingRoute?.();
@@ -686,6 +692,7 @@ export function MapManagementTab({
 
       {/* Main Map Form Container */}
       <MapFormSections
+        onProtectSplitExit={setProtectSplitExit}
         aggregateEventSegments={systemData.eventSegments}
         aggregateFloodEvents={systemData.floodEvents}
         routeMode={routeMode}

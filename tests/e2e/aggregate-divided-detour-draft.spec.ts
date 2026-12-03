@@ -46,26 +46,48 @@ test("private split Add creates one header and independently saves and reopens b
     }
     return r.fulfill({ json: record || {}, status: record ? 200 : 404 });
   });
-  const enter = async () => {
-    await page.goto(`${process.env.BASE_PATH ?? ""}/admin/`);
+  const enter = async (preview=false) => {
+    await page.goto(`${process.env.BASE_PATH ?? ""}/admin/${preview?"?preview=divided-detour":""}`);
     await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
   };
-  await enter();
+  await enter(true);
   await expect(page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ })).toBeVisible();
   await page.locator("#detour-route-name-input").fill("ข้อมูลเส้นเดียวที่ยังไม่บันทึก");
   await expect(page.getByRole("button", { name: "เปิดรายการร่างแยกฝั่ง" })).toBeDisabled();
   expect(writes).toHaveLength(0);
-  await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("DIVIDED");
-  await page.locator("#detour-route-name-input").fill("ร่างสมมุติแยกฝั่ง");
+  const shape=selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true });
+  await shape.selectOption("SHARED");
+  const singleA=page.getByRole("textbox",{name:"พิกัดจุด A",exact:true});
+  await singleA.fill("6.88, 101.3");
+  await singleA.blur();
+  await expect(singleA).toHaveValue("6.88, 101.3");
+  await shape.selectOption("DIVIDED");
   const form = page.getByRole("region", { name: "ร่างทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่" });
-  await expect(page.getByRole("button", { name: /บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/ })).toHaveCount(0);
-  await form.getByRole("button", { name: "สร้างร่างทางเลี่ยงแยกฝั่ง" }).click();
-  await expect(form.getByRole("alert")).toBeVisible();
-  await form.getByRole("button", { name: "สร้างร่างทางเลี่ยงแยกฝั่ง" }).click();
-  await expect(form.getByText("เปิดร่าง: ร่างสมมุติแยกฝั่ง", { exact: true })).toBeVisible();
-  expect(writes[0]).toEqual(writes[1]);
   const editor = form.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
-  await editor.getByLabel(/ฝั่งถนนจริงของทิศ/).selectOption("left");
+  const left=editor.getByRole("button",{name:"ซ้ายทาง · A → B",exact:true});
+  const right=editor.getByRole("button",{name:"ขวาทาง · B → A",exact:true});
+  for(const button of [left,right]) await expect(button).toBeEnabled();
+  await expect(page.getByRole("complementary",{name:"พรีวิวร่างทางเลี่ยง"})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"ทดลองแบบฟอร์มแยกฝั่ง"})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"สร้างร่างทางเลี่ยงแยกฝั่ง"})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/})).toHaveCount(0);
+  await expect(page.getByRole("textbox",{name:"พิกัดจุด A",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"คำแนะนำเส้นทางเลี่ยง",exact:true})).toHaveCount(0);
+  const mode=page.getByRole("group",{name:"ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)"});
+  await mode.getByRole("button",{name:/เฉพาะขากลับ/}).click();
+  await expect(left).toHaveCount(0);
+  await expect(right).toBeEnabled();
+  await mode.getByRole("button",{name:/ไป-กลับ/}).click();
+  await expect(left).toBeEnabled();
+  await right.click();
+  await expect(page.getByRole("button",{name:"กลับไปฟอร์มเส้นเดียว",exact:true})).toBeDisabled();
+  await editor.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
+  await page.getByRole("button",{name:"กลับไปฟอร์มเส้นเดียว",exact:true}).click();
+  await expect(page.locator("#detour-route-name-input")).toHaveValue("ข้อมูลเส้นเดียวที่ยังไม่บันทึก");
+  await expect(singleA).toHaveValue("6.88, 101.3");
+  await shape.selectOption("DIVIDED");
+  await page.locator("#detour-route-name-input").fill("ร่างสมมุติแยกฝั่ง");
+  expect(writes).toHaveLength(0);
   const mapTab = page.getByRole("button",{name:"แผนที่ GIS",exact:true});
   const formTab = page.getByRole("button",{name:"ฟอร์มข้อมูล",exact:true});
   const map = page.locator("[data-hdms-map] .leaflet-container, .leaflet-container[data-hdms-map]").first();
@@ -248,8 +270,20 @@ test("private split Add creates one header and independently saves and reopens b
       await url.fill(approvedUrl(start,end));
       await sideForm.getByLabel("เวลาเดินทาง (นาที)").fill("9");
     }
-    await sideForm.getByRole("button", { name: `บันทึกทิศ ${side}`, exact: true }).click();
+    const saveButton=sideForm.getByRole("button", { name: `บันทึกทิศ ${side}`, exact: true });
+    if (side==="B → A") {
+      expect(writes).toHaveLength(0);
+      await saveButton.click();
+      await expect(sideForm.getByRole("alert")).toBeVisible();
+      expect(writes).toHaveLength(1);
+      expect(writes[0].action).toBe("createDraft");
+    }
+    await saveButton.click();
     await expect(sideForm).toHaveCount(0);
+    if (side==="B → A") {
+      expect(writes[0]).toEqual(writes[1]);
+      await expect(form.getByText("เปิดร่าง: ร่างสมมุติแยกฝั่ง",{exact:true})).toBeVisible();
+    }
   }
   await save("B → A", "6.9000, 101.3000", "6.9100, 101.3100");
   if (metadata && record?.details.ba) record.details.ba.start.url="https://fixture.invalid/private-signed-photo.png";

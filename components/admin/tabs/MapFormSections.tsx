@@ -247,6 +247,7 @@ export interface MapFormSectionsProps {
   onImportFile: React.ChangeEventHandler<HTMLInputElement>;
   onSaveAsDraftChange: (checked: boolean) => void;
   onClearForm: () => void;
+  onProtectSplitExit: (protect: boolean) => void;
 }
 
 const noPreviewOnServer = () => false;
@@ -276,20 +277,35 @@ export function MapFormSections({
   submitBarProps,
   onImportFile,
   onSaveAsDraftChange,
-  onClearForm,
+  onClearForm, onProtectSplitExit,
 }: MapFormSectionsProps) {
   const previewRequested = React.useSyncExternalStore(subscribeDividedPreviewRequest, readDividedPreviewRequest, noPreviewOnServer);
   const previewConfigured = process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT !== "0";
-  const previewAvailable = previewRequested && previewConfigured;
-  const mayOfferPreview = previewConfigured && !previewRequested &&
+  const aggregateAvailable = React.useSyncExternalStore(subscribeDividedPreviewRequest, privateAggregateAvailable, noPreviewOnServer);
+  const aggregateVisible = aggregateAvailable && routeMode === "DETOUR" && !submitBarProps.routeEditId;
+  const previewAvailable = !aggregateVisible && previewRequested && previewConfigured;
+  const mayOfferPreview = !aggregateVisible && previewConfigured && !previewRequested &&
     previewEnabled("1", routeMode, geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
   const dividedLocalPreview = previewEnabled(previewAvailable ? "1" : undefined, routeMode,
     geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
-  const aggregateAvailable = React.useSyncExternalStore(subscribeDividedPreviewRequest, privateAggregateAvailable, noPreviewOnServer);
   const [aggregateRecord, setAggregateRecord] = React.useState<DraftRecord | null>(null);
-  const [practiceJustExited, setPracticeJustExited] = React.useState(false);
-  const aggregateVisible = aggregateAvailable && routeMode === "DETOUR" && !submitBarProps.routeEditId && !dividedLocalPreview && !practiceJustExited;
+  const [editingSplit, setEditingSplit] = React.useState(false);
+  const [splitSaveGuard, setSplitSaveGuard] = React.useState(false);
+  const [splitModeNotice, setSplitModeNotice] = React.useState("");
   const aggregateSelected = aggregateVisible && (geometryProps.effectiveCarriageway === "DIVIDED" || Boolean(aggregateRecord));
+  const protectSplitExit = aggregateSelected && Boolean(editingSplit || splitSaveGuard || aggregateRecord);
+  React.useEffect(() => {
+    onProtectSplitExit(protectSplitExit);
+    return () => onProtectSplitExit(false);
+  }, [onProtectSplitExit, protectSplitExit]);
+  const changeDetourShape = (value: "" | "SHARED" | "DIVIDED") => {
+    if (aggregateSelected && value !== "DIVIDED" && (editingSplit || splitSaveGuard || aggregateRecord)) {
+      setSplitModeNotice("ปิดแผงทิศที่กำลังแก้หรือปิดร่างที่บันทึกก่อนเปลี่ยนรูปแบบ");
+      return;
+    }
+    setSplitModeNotice("");
+    geometryProps.onCarriagewayChange(value, aggregateVisible);
+  };
   const newReference = highwayProps.detourRefId;
   const canonicalMatches = new Set(aggregateEventSegments?.filter(segment => segment.flood_id === newReference).map(segment => segment.event_id));
   if (aggregateFloodEvents?.some(event => event.id === newReference)) canonicalMatches.add(newReference);
@@ -301,7 +317,7 @@ export function MapFormSections({
     highwayProps.setDetourName(record.shared.name);
     highwayProps.setDetourRefId(segment?.flood_id ?? event ?? "");
     highwayProps.setDetourDirectionMode(record.shared.mode);
-    if (geometryProps.effectiveCarriageway !== "DIVIDED") geometryProps.onCarriagewayChange("DIVIDED");
+    if (geometryProps.effectiveCarriageway !== "DIVIDED") geometryProps.onCarriagewayChange("DIVIDED", true);
   };
   const sectionId = React.useId();
   const [footerHeight, setFooterHeight] = React.useState(96);
@@ -341,7 +357,7 @@ export function MapFormSections({
             <p className="font-bold">พรีวิวทางเลี่ยงแยกฝั่ง</p>
             <p className="text-xs">เลือกทางเลี่ยงใหม่ แล้วเลือกแยกซ้ายทาง–ขวาทาง ใช้ข้อมูลทดสอบเท่านั้น ร่างและรูปไม่ได้ส่งขึ้นระบบ</p>
           </div>
-          <button type="button" className="min-h-11 rounded-lg border border-surface px-3 text-xs font-bold" onClick={() => { setPracticeJustExited(true); setDividedPreviewRequest(false); }}>ออกจากพรีวิว</button>
+          <button type="button" className="min-h-11 rounded-lg border border-surface px-3 text-xs font-bold" onClick={() => { setDividedPreviewRequest(false); }}>ออกจากพรีวิว</button>
         </aside>
       )}
       <nav aria-label="ข้ามไปยังส่วนของแบบฟอร์ม"
@@ -361,6 +377,20 @@ export function MapFormSections({
       <section id={getId("route")} tabIndex={-1} aria-label={sections[0].label}
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
         <HighwayIdentificationSection routeMode={routeMode} {...highwayProps} validation={floodValidation}
+          setDetourName={value => {
+            if (!splitSaveGuard) highwayProps.setDetourName(value);
+          }}
+          setDetourRefId={value => {
+            if (!splitSaveGuard) highwayProps.setDetourRefId(value);
+          }}
+          onDetourCarriagewayChange={aggregateVisible ? changeDetourShape : highwayProps.onDetourCarriagewayChange}
+          setDetourDirectionMode={value => {
+            if (aggregateSelected && (editingSplit || splitSaveGuard)) {
+              setSplitModeNotice("ปิดแผงทิศที่กำลังแก้ก่อนเปลี่ยนทิศทางเดินรถ");
+              return;
+            }
+            setSplitModeNotice(""); highwayProps.setDetourDirectionMode(value);
+          }}
           dividedPreviewEntry={mayOfferPreview && !aggregateSelected ? <div className="space-y-1 rounded-lg border border-surface bg-surface-card p-2.5">
             <button type="button" className="min-h-11 rounded-md border border-sky-400/70 px-3 text-sm font-bold"
               onClick={() => setDividedPreviewRequest(true)}>ทดลองแบบฟอร์มแยกฝั่ง</button>
@@ -368,6 +398,7 @@ export function MapFormSections({
           </div> : undefined} />
       </section>
 
+      {splitModeNotice && aggregateSelected && <p role="status" className="text-sm text-amber-400">{splitModeNotice}</p>}
       <section id={getId("geometry")} tabIndex={-1} aria-label={sections[1].label}
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
         <div className="space-y-2">
@@ -380,23 +411,16 @@ export function MapFormSections({
           {aggregateVisible && <AggregateDividedDetourDraft
             shared={{ name: highwayProps.detourName, mode: highwayProps.detourDirectionMode, eventId: canonicalEventId }}
             referenceResolved={!newReference || Boolean(canonicalEventId)}
-            createEnabled={aggregateSelected} record={aggregateRecord}
+            selected={aggregateSelected} record={aggregateRecord}
+            editing={editingSplit} onEditingChange={setEditingSplit} onSaveGuard={setSplitSaveGuard}
             hasUnsavedStandardGeometry={Boolean(newReference || geometryProps.draftCoordinates.length || geometryProps.draftReverseCoordinates.length)}
-            onRecord={record => {
-              if (!record && aggregateRecord) {
-                highwayProps.setDetourName("");
-                highwayProps.setDetourRefId("");
-              }
-              setAggregateRecord(record);
-            }}
-            onHydrate={restoreShared} map={geometryProps} />}
+            onRecord={setAggregateRecord} onHydrate={restoreShared} map={geometryProps} />}
           {aggregateSelected && !aggregateRecord && <button type="button" className="min-h-11 rounded-md border border-surface px-3 text-sm"
-            onClick={() => geometryProps.onCarriagewayChange("SHARED")}>กลับไปฟอร์มเส้นเดียว</button>}
+            disabled={editingSplit || splitSaveGuard} onClick={() => changeDetourShape("SHARED")}>กลับไปฟอร์มเส้นเดียว</button>}
           {!aggregateSelected && (dividedLocalPreview
             ? <DividedDetourLocalEditor key={geometryProps.detourDirectionMode} map={geometryProps} />
             : <>
               <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps} onCarriagewayChange={value => {
-                setPracticeJustExited(false);
                 geometryProps.onCarriagewayChange(value);
               }} />
               <RouteImportControl onImportFile={onImportFile} />

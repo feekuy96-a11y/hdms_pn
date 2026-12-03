@@ -262,14 +262,20 @@ function roadVertexVia(line: XY[], event: DraftVertex): XY[] {
     ...selectRouteCornerWaypoints(line.slice(pivot), 8)];
 }
 
-export function DividedDetourLocalEditor({ map, persistence }: {
+export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: {
   map: MapState;
   persistence?: DividedDetourDirectionPersistence;
+  onEditingChange?: (editing: boolean) => void;
 }) {
   const editorId = useId();
   const [active, setActive] = useState<Active | null>(null);
   const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>({});
   const [saveState, setSaveState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const editing = active !== null;
+  useEffect(() => {
+    onEditingChange?.(editing);
+    return () => onEditingChange?.(false);
+  }, [editing, onEditingChange]);
   const requestInFlight = useRef(false);
   const editorSession = useRef(0);
   const toolPending = useRef(false);
@@ -280,7 +286,7 @@ export function DividedDetourLocalEditor({ map, persistence }: {
   const opposite = (side: PhysicalSide): PhysicalSide => side === "left" ? "right" : "left";
   const savedSide = directions[0] === "reverse" ? persistence?.drafts.ba?.roadSide :
     persistence?.drafts.ab?.roadSide ?? (persistence?.drafts.ba?.roadSide ? opposite(persistence.drafts.ba.roadSide) : undefined);
-  const effectiveSide = savedSide ?? chosenSide;
+  const effectiveSide = savedSide ?? (chosenSide || (persistence ? directions[0] === "reverse" ? "right" : "left" : ""));
   const physicalSide = (side: Side) => effectiveSide
     ? (directions.length === 2 && side === "reverse" ? opposite(effectiveSide) : effectiveSide) : undefined;
   const sideLabel = (side: Side) => physicalSide(side) === "left" ? "ซ้ายทาง" : physicalSide(side) === "right" ? "ขวาทาง" : "ยังไม่ระบุฝั่ง";
