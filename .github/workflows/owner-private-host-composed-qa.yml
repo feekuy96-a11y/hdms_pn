@@ -1,0 +1,85 @@
+name: Disposable composed owner Site session
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - .github/workflows/owner-private-host-composed-qa.yml
+      - tools/owner-sites-boundary/private-owner-host-*
+permissions:
+  contents: read
+jobs:
+  disposable-store:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/owner-private-host-composed-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hdms_owner_qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hdms_owner_qa"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - name: Exercise composed Worker with two isolated data services
+        env:
+          HDMS_QA_PG_CONTAINER: ${{ job.services.postgres.id }}
+          HDMS_OWNER_SESSION_PG_QA: "1"
+          HDMS_TEST_COMPOSED_OWNER: "1"
+        run: |
+          set -euo pipefail
+          export HDMS_PGRST_FIXTURE_KEY='hdms-qa-aaaaaaaaaaaaaaaaaaaaaaaa'
+          pg() { docker exec -i "$HDMS_QA_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_owner_qa "$@"; }
+          pg < tools/owner-sites-boundary/owner-session-rpc-store.sql
+          pg <<'SQL'
+          create role hdms_fixture_anon nologin noinherit;
+          create role hdms_fixture_gateway login noinherit password 'local-only-fixture';
+          grant hdms_fixture_anon, hdms_owner_session_executor to hdms_fixture_gateway;
+          SQL
+          network="$(docker inspect "$HDMS_QA_PG_CONTAINER" --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}}{{end}}')"
+          test -n "$network"
+          gateway="$(docker run --rm -d --network "$network" -p 127.0.0.1:45821:3000 \
+            -e PGRST_DB_URI=postgres://hdms_fixture_gateway:local-only-fixture@postgres:5432/hdms_owner_qa \
+            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=hdms_fixture_anon \
+            -e PGRST_JWT_SECRET="$HDMS_PGRST_FIXTURE_KEY" -e PGRST_JWT_AUD=hdms-owner-storage-qa \
+            postgrest/postgrest:v12.2.3)"
+          qa_root="$(mktemp -d)"
+          repo="$PWD"
+          cleanup() { docker stop "$gateway" >/dev/null 2>&1 || true; (cd "$qa_root"; supabase stop --no-backup >/dev/null 2>&1) || true; rm -rf "$qa_root"; }
+          trap cleanup EXIT
+          for attempt in {1..20}; do
+            if curl -fsS --max-time 1 http://127.0.0.1:45821/ >/dev/null; then break; fi
+            if (( attempt == 20 )); then docker logs "$gateway"; exit 1; fi
+            sleep 1
+          done
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          umask 077
+          (
+            cd "$qa_root"
+            supabase init
+            supabase start -x studio,mailpit,imgproxy,realtime,logflare,vector,supavisor,postgres-meta,edge-runtime
+            supabase status -o env > private.env
+          ) >/dev/null
+          env_value(){ sed -nE 's/^'"$1"'="?([^"]+)"?$/\1/p' "$qa_root/private.env"; }
+          test "$(env_value API_URL)" = "http://127.0.0.1:54321"
+          export QA_LOCAL_ANON_KEY="$(env_value ANON_KEY)"
+          export QA_LOCAL_SERVICE_ROLE_KEY="$(env_value SERVICE_ROLE_KEY)"
+          cd "$repo"
+          node --test tools/owner-sites-boundary/owner-session-rpc-store.test.mjs
+          node --test tools/owner-sites-boundary/private-owner-host-worker.test.mjs
