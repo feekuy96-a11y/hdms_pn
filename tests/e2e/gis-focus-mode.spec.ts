@@ -2104,7 +2104,11 @@ test("real citizen Focus shows only current reviewed point #2 through actual map
   const rev = page.getByRole("button",{name:`จุดเลี้ยว 2: ${reverse}`,exact:true});
   await expect(rev).toBeVisible();
   await expect(mark).toHaveCount(0);
-  if (isMobile) await rev.tap(); else await rev.click();
+  if (isMobile) {
+    // Expanded route options may intentionally cover the precise marker. Use the real read-only control.
+    await page.getByText("จุดเลี้ยวที่ยืนยัน", { exact:true }).tap();
+    await page.getByRole("button", { name:`ดูจุดเลี้ยว 2: ${reverse}`, exact:true }).tap();
+  } else await rev.click();
   await expect(summary).toContainText("6.796000, 101.150000");
   await page.locator(".hdms-public-confirmed-turn-popup .leaflet-popup-close-button").click();
   state = "stale";
