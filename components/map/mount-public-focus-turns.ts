@@ -11,6 +11,23 @@ export function mountPublicFocusTurns(L: typeof import("leaflet"), map: LeafletM
   pane.style.pointerEvents = "none";
   const group = L.layerGroup().addTo(map);
   let popup: ReturnType<typeof L.popup> | undefined;
+  const document = map.getContainer().ownerDocument;
+  // The mobile Focus bar and automatic A/B popup can cover an accurate map anchor.
+  // Provide the same point action as a control; never move the real marker to avoid overlap.
+  const choices = document.createElement("details");
+  choices.className = "rounded-lg border border-slate-600 bg-slate-950 text-white shadow sm:hidden";
+  choices.style.marginTop = "7rem";
+  const label = document.createElement("summary");
+  label.className = "min-h-11 cursor-pointer px-2 py-3 text-xs font-bold";
+  label.textContent = "จุดเลี้ยวที่ยืนยัน";
+  const list = document.createElement("ul");
+  list.className = "m-0 max-h-[30vh] max-w-[min(16rem,75vw)] list-none overflow-y-auto px-1 pb-1";
+  choices.append(label, list);
+  L.DomEvent.disableClickPropagation(choices);
+  L.DomEvent.disableScrollPropagation(choices);
+  const control = new L.Control({ position: "topleft" });
+  control.onAdd = () => choices;
+  control.addTo(map);
   for (const turn of batch.turns) {
     const [lon, lat] = turn.coordinate;
     const button = map.getContainer().ownerDocument.createElement("button");
@@ -25,7 +42,8 @@ export function mountPublicFocusTurns(L: typeof import("leaflet"), map: LeafletM
       icon: L.divIcon({ className: "hdms-public-confirmed-turn-icon pointer-events-none", iconSize: [44, 44], iconAnchor: [22, 22], html: button }),
     }).addTo(group);
     L.DomEvent.disableClickPropagation(button);
-    button.addEventListener("click", () => {
+    const openTurn = () => {
+      choices.open = false;
       popup?.remove();
       map.panTo([lat, lon], { animate: false });
       const content = button.ownerDocument.createElement("section");
@@ -36,7 +54,16 @@ export function mountPublicFocusTurns(L: typeof import("leaflet"), map: LeafletM
       coords.textContent = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
       content.append(instruction, coords);
       popup = L.popup({ autoPan: false, className: "hdms-public-confirmed-turn-popup" }).setLatLng([lat, lon]).setContent(content).openOn(map);
-    });
+    };
+    button.addEventListener("click", openTurn);
+    const item = document.createElement("li");
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "min-h-11 w-full rounded px-2 text-left text-xs hover:bg-slate-800 focus-visible:outline";
+    action.textContent = `ดูจุดเลี้ยว ${turn.number}: ${turn.instruction}`;
+    action.addEventListener("click", openTurn);
+    item.append(action);
+    list.append(item);
   }
-  return () => { popup?.remove(); group.remove(); };
+  return () => { popup?.remove(); control.remove(); group.remove(); };
 }
