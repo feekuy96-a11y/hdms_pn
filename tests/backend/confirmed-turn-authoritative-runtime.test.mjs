@@ -73,3 +73,38 @@ test("production-shaped transactions skip ineligible, mismatching geometry and u
   assert.deepEqual(frame.at(-1),{isolation:"REPEATABLE READ",readOnly:true});
   assert.equal(written,0);assert.equal(resolved,0);
 });
+
+import { cleanPublicDetourAdvice, splitDetourAdviceByDirection } from "../../lib/detour-directional-guidance.ts";
+import { buildTurnContext } from "../../lib/confirmed-turn-storage-reference.ts";
+import { getDetourTimelinePresentation } from "../../lib/detour-presentation.ts";
+import { authoritativePrivateTurnContext } from "../../supabase/functions/hdms-split-detour-drafts/turn-actions.ts";
+import { createConfirmedTurnSnapshotResolver, exactPublishedGuidance } from "../../supabase/functions/_shared/confirmed-turn-publication-snapshot.mjs";
+
+test("Edge uses existing directional text and display ordinals; old step IDs cannot survive guidance changes",async()=>{
+  const forward="1. จุด A\n2. เลี้ยวซ้ายที่แยก\n3. จุด B";
+  const reverse="1. จุด B\n2. เลี้ยวขวาที่แยก\n3. จุด A";
+  const description=`=== ทิศทางขาไป: จุด A → จุด B ===\n${forward}\n\n=== ทิศทางขาไป: จุด B → จุด A ===\n${reverse}`;
+  assert.deepEqual(splitDetourAdviceByDirection(description), {forwardText:forward,reverseText:reverse});
+  assert.equal(cleanPublicDetourAdvice("1. เลี้ยวซ้าย (ระยะทาง 10 เมตร)"),"1. เลี้ยวซ้าย (ระยะทาง 10.00 ม.)");
+  assert.equal(exactPublishedGuidance({direction_mode:"TWO_WAY",description:forward},"REVERSE"), null);
+  assert.equal(exactPublishedGuidance({direction_mode:"FORWARD_ONLY",description},"REVERSE"),null);
+  const line=[[101.10,6.8],[101.12,6.8]];
+  const publicRow={id:key.routeId,description,direction_mode:"TWO_WAY",geometry_revision:4,explicit_line:line};
+  const published=exactPublishedGuidance(publicRow,"FORWARD");
+  const visible=getDetourTimelinePresentation(cleanPublicDetourAdvice(forward));
+  assert.deepEqual(published.steps.map(s=>s.number),visible.steps.filter(s=>s.iconType==="turn_left").map(s=>s.stepNumber));
+  assert.deepEqual(published.steps,[{number:2,instruction:"เลี้ยวซ้ายที่แยก",maneuver:"LEFT"}]);
+  const staffRow={id:draftId,status:"DRAFT",mode:"TWO_WAY",line,guidance:forward,turn_context_revision:1};
+  const ctx=authoritativePrivateTurnContext({detourId:draftId,revision:1,shared:{status:"DRAFT",mode:"TWO_WAY"},
+    details:{ab:{line,guidance:forward,turnContextRevision:1}}},"ab");
+  const snapshot=await buildTurnContext(ctx);
+  staffRow.confirmed_turns={status:"CURRENT",batch:{version:1,routeId:draftId,direction:"FORWARD",confirmation:"VERIFIED",
+    contextFingerprint:snapshot.contextFingerprint,turns:[{id:snapshot.stepId(2),number:2,coordinate:[101.11,6.8]}]}};
+  const resolve=createConfirmedTurnSnapshotResolver();
+  const before=await resolve({key,publicRow,staffRow});
+  assert.equal(before.context.guidance[0].number,2);
+  const after=await resolve({key,staffRow,publicRow:{...publicRow,description:description.replace("จุด A\n2.", "เริ่มต้นจุด A\n2.")}});
+  assert.equal(after.context.guidance[0].number,2);
+  assert.notEqual(before.context.revision,after.context.revision);
+  assert.notEqual(before.context.guidance[0].id,after.context.guidance[0].id);
+});
