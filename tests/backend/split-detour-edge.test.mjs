@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { BUCKET,makeDraftHandler } from "../../supabase/functions/hdms-split-detour-drafts/handler.ts";
+import { makeOwnerGuard } from "../../supabase/functions/_shared/verified-owner.mts";
 const key="Z".repeat(43);
 const op=n=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const png="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO8Z6RYAAAAASUVORK5CYII=";
@@ -106,4 +107,64 @@ test("production Edge boundary + local PostgreSQL RPC + intercepted Storage cove
     assert.equal(objects.size,4);
     assert.deepEqual(latest.details.ba,reopened.details.ba);
   } finally {await db.close();}
+});
+
+
+test("split owner browser mode gates RPC and private media before the backend", async () => {
+  const origin = "https://owner-tool.example.test";
+  const owner = op(71);
+  const other = op(72);
+  let created = 0, rpc = 0, media = 0, verified = 0;
+  const backend = () => {
+    created++;
+    const blocked = async () => { media++; throw new Error("unexpected media call"); };
+    return { rpc: async () => { rpc++; return { drafts: [] }; }, photos: { upload: blocked, sign: blocked, remove: blocked } };
+  };
+  const config = { enabled: "1", origin, verify: makeOwnerGuard({ enabled: "1", ownerUid: owner }, async token => {
+    verified++;
+    if (token === "fixture.owner.first" || token === "fixture.owner.second") return { data: { user: { id: owner, is_anonymous: false } }, error: null };
+    if (token === "fixture.other.valid") return { data: { user: { id: other, is_anonymous: false } }, error: null };
+    if (token === "fixture.anon.valid") return { data: { user: { id: owner, is_anonymous: true } }, error: null };
+    return { data: null, error: new Error("invalid token") };
+  }) };
+  const active = makeDraftHandler(key, backend, config);
+  const post = (headers, action = { action: "listDrafts", limit: 1 }) =>
+    new Request("https://project.example.test/functions/v1/hdms-split-detour-drafts", { method: "POST", headers, body: JSON.stringify(action) });
+  const preflight = await active(new Request("https://project.example.test/edge", { method: "OPTIONS", headers: {
+    origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,apikey,content-type",
+  } }));
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  assert.equal(preflight.headers.get("cache-control"), "private, no-store");
+  assert.deepEqual([created, rpc, media, verified], [0, 0, 0, 0]);
+  for (const requestHeaders of [
+    { origin }, { origin, authorization: "not a token" },
+    { origin, authorization: "Bearer fixture.fake.signature", "x-owner-uid": owner },
+    { origin, authorization: "Bearer fixture.other.valid" },
+    { origin, authorization: "Bearer fixture.anon.valid" },
+    { origin: "https://other.example.test", authorization: "Bearer fixture.owner.first" },
+    { authorization: "Bearer fixture.owner.first" },
+    { origin, "x-hdms-staff-code": key, authorization: "Bearer fixture.owner.first" },
+    { "x-hdms-staff-code": key },
+  ]) {
+    for (const action of [{ action: "listDrafts", limit: 1 }, { action: "saveDraftDirection" }, { action: "getDraft", detourId: "D2-" + op(73) }]) {
+      const response = await active(post(requestHeaders, action));
+      assert.equal(response.status, 401);
+      assert.equal(response.headers.get("access-control-allow-origin"), requestHeaders.origin === origin ? origin : null);
+    }
+  }
+  assert.deepEqual([created, rpc, media], [0, 0, 0]);
+  for (const token of ["fixture.owner.first", "fixture.owner.second"]) {
+    const response = await active(post({ origin, authorization: "Bearer " + token, apikey: "fixture-publishable" }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { drafts: [] });
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+  }
+  assert.deepEqual([created, rpc, media], [2, 2, 0]);
+  for (const handler of [
+    makeDraftHandler(key, backend, { ...config, enabled: "0" }),
+    makeDraftHandler(key, backend, { ...config, origin: origin + "/path" }),
+    makeDraftHandler(key, backend, { ...config, verify: async () => { throw new Error("down"); } }),
+  ]) assert.equal((await handler(post({ origin, authorization: "Bearer fixture.owner.first" }))).status, 401);
+  assert.deepEqual([created, rpc, media], [2, 2, 0]);
 });

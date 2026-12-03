@@ -1,3 +1,4 @@
+import type { Decision } from "../_shared/verified-owner.mts";
 import { draftFingerprint, parseDraftInput, type Save, type Shared } from "./contract.ts";
 import { BODY_LIMIT, matchesDirectionUrl, type SavedDirection } from "./route-fields.ts";
 
@@ -61,14 +62,15 @@ function trustedPath(path:string,id:string,dir:string,slot:string) {
     new RegExp("^" + id + "/" + UUID + "/" + dir + "/" + slot + "$").test(path) && !path.endsWith("\n");
 }
 
-export function makeDraftHandler(machineCode: string | undefined, createBackend: () => Backend) {
-  return async (req: Request) => {
-    if (req.method !== "POST") return failed("method_not_allowed");
-    // Never accept cross-site browser access. A legitimate loopback server does
-    // not forward Origin and sends only the machine header, never a client token.
-    if (req.headers.has("origin") || !isCode(machineCode)) return failed(req.headers.has("origin") ? "unauthorized" : "unavailable");
+type OwnerChannel = { enabled?: string; origin?: string; verify: (headers: Headers) => Promise<Decision> };
+function canonicalHttpsOrigin(value: string | undefined) {
+  try { const url = new URL(value ?? ""); return url.protocol === "https:" && url.origin === value ? value : undefined; }
+  catch { return undefined; }
+}
+
+export function makeDraftHandler(machineCode: string | undefined, createBackend: () => Backend, owner?: OwnerChannel) {
+  async function handleAuthorized(req: Request) {
     try {
-      if (!await codeMatches(req.headers.get("x-hdms-staff-code"),machineCode)) return failed("unauthorized");
       let input: ReturnType<typeof parseDraftInput>;
       try { input = parseDraftInput(await readJson(req)); }
       catch(e) { return failed(e instanceof Error && e.message === "too_large" ? "too_large" : "invalid"); }
@@ -177,5 +179,40 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
       // A still-live signed URL and reader snapshot may legitimately reference them.
       return await presentCommitted(result.snapshot);
     } catch { return failed("unavailable"); }
+  }
+
+  const ownerOrigin = canonicalHttpsOrigin(owner?.origin);
+  return async (req: Request) => {
+    if (owner?.enabled === "1") {
+      // Origin is a browser transport constraint, never authorization.
+      if (!ownerOrigin || req.headers.get("origin") !== ownerOrigin) return failed("unauthorized");
+      const cors = {
+        "Access-Control-Allow-Origin": ownerOrigin,
+        "Access-Control-Allow-Methods": "POST",
+        "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+        "Vary": "Origin",
+      };
+      if (req.method === "OPTIONS") {
+        if (req.headers.get("Access-Control-Request-Method") !== "POST") return failed("method_not_allowed");
+        return new Response(null, { status: 204, headers: { ...headers, ...cors } });
+      }
+      let response: Response;
+      if (req.method !== "POST") response = failed("method_not_allowed");
+      else {
+        let verified = false;
+        try { verified = !req.headers.has("x-hdms-staff-code") && (await owner.verify(req.headers)).ok; }
+        catch { /* deny */ }
+        response = verified ? await handleAuthorized(req) : failed("unauthorized");
+      }
+      for (const [key, value] of Object.entries(cors)) response.headers.set(key, value);
+      return response;
+    }
+
+    // Existing local-only broker protocol; no browser session fallback.
+    if (req.method !== "POST") return failed("method_not_allowed");
+    if (req.headers.has("origin") || req.headers.has("authorization")) return failed("unauthorized");
+    if (!isCode(machineCode)) return failed("unavailable");
+    if (!await codeMatches(req.headers.get("x-hdms-staff-code"), machineCode).catch(() => false)) return failed("unauthorized");
+    return handleAuthorized(req);
   };
 }
