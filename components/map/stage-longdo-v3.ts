@@ -42,22 +42,24 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   iframe.referrerPolicy = "origin";
   iframe.setAttribute("aria-hidden", "true");
   iframe.dataset.hdmsLongdoVector = "pending";
-  // The provider needs a renderable frame. An opaque shield above the frame
-  // covers unpainted/transparent raster pixels without blocking interaction.
-  iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;visibility:visible;";
+  // Legacy individual OSM uses its original hidden staging. Combined mode
+  // needs a renderable frame covered by an opaque, noninteractive shield.
+  iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;";
+  iframe.style.visibility = combined ? "visible" : "hidden";
   const entry = new URL(combined ? COMBINED_RENDERER_PATH : "/", RENDERER_ORIGIN);
   // Keep the approved legacy endpoint exactly at /. Only the combined opt-in
   // may use the additive versioned asset, including its OSM profile.
   if (combined) entry.searchParams.set("profile", profile);
   iframe.src = entry.href;
-  const shield = document.createElement("div");
-  shield.setAttribute("aria-hidden", "true");
-  shield.dataset.hdmsLongdoVectorShield = "";
-  const mapBackground = getComputedStyle(container).backgroundColor;
-  // The app's theme resolves to an opaque rgb(). Missing/invalid or alpha
-  // colors must not allow a staged provider to flash through an empty tile.
-  shield.style.cssText = "position:absolute;inset:0;z-index:0;pointer-events:none;background:inherit;";
-  shield.style.backgroundColor = /^rgb\(\d+, \d+, \d+\)$/.test(mapBackground) ? mapBackground : "#0b1426";
+  const shield = combined ? document.createElement("div") : null;
+  if (shield) {
+    shield.setAttribute("aria-hidden", "true");
+    shield.dataset.hdmsLongdoVectorShield = "";
+    const mapBackground = getComputedStyle(container).backgroundColor;
+    // An alpha or invalid color must not flash the provider through empty tiles.
+    shield.style.cssText = "position:absolute;inset:0;z-index:0;pointer-events:none;background:inherit;";
+    shield.style.backgroundColor = /^rgb\(\d+, \d+, \d+\)$/.test(mapBackground) ? mapBackground : "#0b1426";
+  }
   let closed = false;
   let ready = false;
   let connected = false;
@@ -94,7 +96,8 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     ready = true;
     clearTimeout(timeout);
     if (raster) raster.style.visibility = "hidden";
-    shield.remove();
+    if (shield) shield.remove();
+    else iframe.style.visibility = "visible";
     iframe.dataset.hdmsLongdoVector = "active";
     map.attributionControl?.addAttribution(CREDIT);
     onReady();
@@ -105,7 +108,8 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   // Keep the provider background (including its traffic graphics) under
   // Leaflet, but above this container's own fallback background.
   container.style.isolation = "isolate";
-  container.prepend(iframe, shield);
+  if (shield) container.prepend(iframe, shield);
+  else container.prepend(iframe);
 
   return () => {
     if (closed) return;
@@ -119,7 +123,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
       map.attributionControl?.removeAttribution(CREDIT);
     }
     iframe.remove();
-    shield.remove();
+    shield?.remove();
     container.style.isolation = oldIsolation;
   };
 }

@@ -42,8 +42,8 @@ for (const portal of ["public", "admin"] as const) {
       function notify(type){parent.postMessage({channel,type},exact)}
       window.addEventListener("message",e=>{
         if(e.source!==parent||e.origin!==exact||e.data.channel!==channel||e.data.type!=="init")return;
-        setTimeout(()=>notify("painted"),300);
-        window.addEventListener("keydown",()=>notify("failed"));
+        document.documentElement.dataset.legacyInit="yes";
+        window.addEventListener("keydown",ev=>notify(ev.key==="1"?"painted":"failed"));
       });
       notify("listen");
       </script>`});
@@ -73,13 +73,18 @@ for (const portal of ["public", "admin"] as const) {
     await expect(raster).not.toHaveCSS("visibility","hidden");
     const frame = chosen.map.locator("iframe[data-hdms-longdo-vector]");
     await expect(frame).toHaveAttribute("sandbox","allow-scripts allow-same-origin");
+    await expect(frame).toHaveAttribute("data-hdms-longdo-vector","pending");
+    await expect(frame).toHaveCSS("visibility","hidden");
+    await expect(chosen.map.locator("[data-hdms-longdo-vector-shield]")).toHaveCount(0);
+    const child = (await (await frame.elementHandle())?.contentFrame())!;
+    await expect(child.locator("html")).toHaveAttribute("data-legacy-init","yes");
+    await child.evaluate(()=>window.dispatchEvent(new KeyboardEvent("keydown",{key:"1"})));
     await expect(frame).toHaveAttribute("data-hdms-longdo-vector","active");
+    await expect(frame).toHaveCSS("visibility","visible");
     await expect(raster).toHaveCSS("visibility","hidden");
     await expect(marker).toBeVisible();
     expect(await marker.evaluate((node,previous)=>node===previous,markerRef)).toBe(true);
-    const current = await frame.elementHandle();
-    const child = await current?.contentFrame();
-    await child?.evaluate(()=>window.dispatchEvent(new KeyboardEvent("keydown")));
+    await child.evaluate(()=>window.dispatchEvent(new KeyboardEvent("keydown",{key:"2"})));
     await expect(select).toHaveValue("longdo");
     await expect(frame).toHaveCount(0);
     await expect(raster).not.toHaveCSS("visibility","hidden");

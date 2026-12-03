@@ -25,14 +25,14 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   let stop: (()=>void) | undefined;
   function emit(type: string) {
     const e = new Event("message");
-    Object.assign(e,{origin:renderer,source:frame.contentWindow,data:{channel:"hdms-longdo-osm-v3",type}});
+    Object.assign(e,{origin:renderer,source:frame.contentWindow,data:{channel:"hdms-longdo-osm-v3",type,profile:"traffic"}});
     session.dispatchEvent(e);
   }
   try {
-    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback,"traffic",true);
     expect(container.style.isolation).toBe("isolate");
     expect(prepend.mock.calls[0]?.arguments).toEqual([frame, shield]);
-    expect(frame.style).toHaveProperty("cssText", expect.stringContaining("visibility:visible"));
+    expect(frame.style).toHaveProperty("visibility","visible");
     expect(shield.style).toHaveProperty("cssText", expect.stringContaining("z-index:0;pointer-events:none"));
     expect(shield.style).toHaveProperty("backgroundColor","rgb(220, 232, 225)");
     expect(shield.remove.mock.callCount()).toBe(0);
@@ -56,14 +56,14 @@ test("renderer startup and vector paint each have their own fallback timeout", (
     expect(container.style.isolation).toBe("auto");
     expect(shield.remove.mock.callCount()).toBe(2);
     backgroundColor = "rgba(0, 0, 0, 0)";
-    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback,"traffic",true);
     expect(shield.style).toHaveProperty("backgroundColor","#0b1426");
     mock.timers.tick(35_999);
     expect(fallback.mock.callCount()).toBe(0);
     mock.timers.tick(1);
     expect(fallback.mock.callCount()).toBe(1);
     stop();
-    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback,"traffic",true);
     emit("listen");
     mock.timers.tick(23_999);
     expect(fallback.mock.callCount()).toBe(1);

@@ -633,7 +633,7 @@ export function LongdoGisMap({
     if (!map) return;
     if (key === "longdo-osm" || key === "longdo-political" || key === "longdo-traffic") {
       const combined = readCombinedBasemapPreview();
-      if (!combined && (key !== "longdo-osm" || !readLongdoVectorPreview())) return;
+      if (!combined && (key !== "longdo-osm" || !readLongdoVectorPreview() || stopLongdoVectorRef.current)) return;
       const profile: LongdoVectorProfile = key === "longdo-osm" ? "osm" : key === "longdo-political" ? "political" : "traffic";
       stopLongdoVectorRef.current?.();
       stopLongdoVectorRef.current = null;
