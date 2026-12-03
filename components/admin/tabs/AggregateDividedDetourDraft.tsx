@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { ActionButton } from "@/components/admin/ui";
-import { prepareDraftWrite, privateDraftRequest, uncertainWrite, type PendingDraftWrite, type DraftPage, type DraftRecord, type DraftShared } from "@/lib/aggregate-detour-draft-api";
+import { prepareDraftWrite, privateDraftRequest, uncertainWrite, type PendingDraftWrite, type DraftPage, type DraftRecord, type DraftShared, type DraftRequester } from "@/lib/aggregate-detour-draft-api";
 import { encodeSplitDetourPhoto, SplitDetourApiError, type SplitDetourSavedDirection } from "@/lib/split-detour-api";
 import { DividedDetourLocalEditor } from "./DividedDetourLocalEditor";
 import type { DividedDetourDirectionDraft, DividedDetourDirectionPersistence } from "./divided-detour-direction-draft";
@@ -16,8 +16,8 @@ const toEditor = (saved?: SplitDetourSavedDirection): DividedDetourDirectionDraf
     end: { url: saved.end.url, caption: saved.end.caption, photoCoord: saved.end.photoCoord, area: saved.end.area } },
 });
 
-export function AggregateDividedDetourDraft({ shared, referenceResolved, selected, record, onRecord, onHydrate, hasUnsavedStandardGeometry, map, editing, onEditingChange, onSaveGuard }: {
-  shared: DraftShared; referenceResolved: boolean; selected: boolean;
+export function AggregateDividedDetourDraft({ shared, referenceResolved, selected, record, onRecord, onHydrate, hasUnsavedStandardGeometry, map, editing, onEditingChange, onSaveGuard, requestDraft = privateDraftRequest }: {
+  shared: DraftShared; referenceResolved: boolean; selected: boolean; requestDraft?: DraftRequester;
   editing: boolean; onEditingChange: (editing: boolean) => void; onSaveGuard: (guard: boolean) => void;
   hasUnsavedStandardGeometry: boolean;
   record: DraftRecord | null; onRecord: (next: DraftRecord | null) => void;
@@ -53,7 +53,7 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
 
   async function write(request: PendingDraftWrite) {
     try {
-      const saved = await privateDraftRequest(request);
+      const saved = await requestDraft(request);
       unresolved.current = undefined; setPendingAction(undefined); onRecord(saved);
       return saved;
     } catch (reason) {
@@ -98,12 +98,12 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
         const saved = await write(mutation); onHydrate(saved);
       })}>บันทึกข้อมูลร่วม</ActionButton>}
       {!record && <ActionButton type="button" variant="secondary" disabled={busy || editing || Boolean(pendingAction) || !canOpenSaved} onClick={() =>
-        run(async () => setPage(await privateDraftRequest({ action: "listDrafts", limit: 20 })))}>เปิดรายการร่างแยกฝั่ง</ActionButton>}
+        run(async () => setPage(await requestDraft({ action: "listDrafts", limit: 20 })))}>เปิดรายการร่างแยกฝั่ง</ActionButton>}
       {record && <ActionButton type="button" variant="secondary" disabled={busy || editing || Boolean(pendingAction)} onClick={() => {
         onRecord(null); setResetEditor(n => n+1); setPage(undefined); setError(""); setRefreshNeeded(false);
       }}>ปิดร่างนี้</ActionButton>}
       {record && refreshNeeded && <ActionButton type="button" variant="secondary" disabled={busy} onClick={() => run(async () => {
-        const latest = await privateDraftRequest({ action: "readDraft", detourId: record.detourId });
+        const latest = await requestDraft({ action: "readDraft", detourId: record.detourId });
         onRecord(latest); onHydrate(latest); setResetEditor(n => n + 1); setRefreshNeeded(false);
       })}>ละทิ้งการแก้ฝั่งที่ยังไม่บันทึกและเปิดล่าสุด</ActionButton>}
     </div>
@@ -113,9 +113,9 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
     {!record && page && <ul aria-label="รายการร่างแยกฝั่ง" className="space-y-2">
       {!page.items.length && <li>ยังไม่มีร่าง</li>}
       {page.items.map(item => <li key={item.detourId}><ActionButton type="button" variant="secondary" disabled={busy || editing || !canOpenSaved || Boolean(pendingAction)}
-        onClick={() => run(async () => { const saved = await privateDraftRequest({ action: "readDraft", detourId: item.detourId }); onRecord(saved); onHydrate(saved); setResetEditor(n => n+1); })}>{item.shared.name}</ActionButton></li>)}
+        onClick={() => run(async () => { const saved = await requestDraft({ action: "readDraft", detourId: item.detourId }); onRecord(saved); onHydrate(saved); setResetEditor(n => n+1); })}>{item.shared.name}</ActionButton></li>)}
       {page.cursor && <li><ActionButton type="button" variant="secondary" disabled={busy} onClick={() => run(async () => {
-        const next = await privateDraftRequest({ action: "listDrafts", cursor: page.cursor, limit: 20 }); setPage({ ...next, items: [...page.items, ...next.items] });
+        const next = await requestDraft({ action: "listDrafts", cursor: page.cursor, limit: 20 }); setPage({ ...next, items: [...page.items, ...next.items] });
       })}>ดูร่างถัดไป</ActionButton></li>}
     </ul>}
     {record && <p role="status" className="text-sm">เปิดร่าง: {record.shared.name}</p>}
