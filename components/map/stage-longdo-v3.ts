@@ -10,28 +10,45 @@ export function longdoVectorKey() {
   return (process.env.NEXT_PUBLIC_LONGDO_MAP_KEY || process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY || "").trim();
 }
 
+export const LONGDO_VECTOR_PROFILES = ["osm", "political", "traffic"] as const;
+export type LongdoVectorProfile = typeof LONGDO_VECTOR_PROFILES[number];
+
+export function readCombinedBasemapPreview() {
+  if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW === "0" ||
+    process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0" || process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "0" || !longdoVectorKey()) return false;
+  const values = new URLSearchParams(window.location.search).getAll("preview");
+  return values.length === 1 && values[0] === "basemaps";
+}
+
 export function readLongdoVectorPreview() {
   if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0" || !longdoVectorKey()) return false;
   const values = new URLSearchParams(window.location.search).getAll("preview");
-  return values.length === 1 && values[0] === "longdo-osm";
+  return values.length === 1 && (values[0] === "longdo-osm" || readCombinedBasemapPreview());
 }
 
 /** The SDK runs in one disposable frame, behind Leaflet's unchanged event panes. */
-export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: () => void) {
+export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: () => void, profile: LongdoVectorProfile = "osm") {
   const container = map.getContainer();
   const oldIsolation = container.style.isolation;
   const raster = map.getPane("tilePane");
   const oldVisibility = raster?.style.visibility ?? "";
   const iframe = document.createElement("iframe");
-  iframe.title = "Longdo OSM Vector";
+  iframe.title = "ตัวแสดงแผนที่ Longdo";
+  iframe.dataset.hdmsLongdoProfile = profile;
   iframe.tabIndex = -1;
   // A distinct origin lets the SDK render without accessing the HDMS session or parent DOM.
   iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
   iframe.referrerPolicy = "origin";
   iframe.setAttribute("aria-hidden", "true");
   iframe.dataset.hdmsLongdoVector = "pending";
-  iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;visibility:hidden;";
-  iframe.src = RENDERER_ORIGIN + "/";
+  // The provider needs a renderable frame. An opaque shield above the frame
+  // covers unpainted/transparent raster pixels without blocking interaction.
+  iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;visibility:visible;";
+  iframe.src = profile === "osm" ? RENDERER_ORIGIN + "/" : `${RENDERER_ORIGIN}/?profile=${profile}`;
+  const shield = document.createElement("div");
+  shield.setAttribute("aria-hidden", "true");
+  shield.dataset.hdmsLongdoVectorShield = "";
+  shield.style.cssText = "position:absolute;inset:0;z-index:0;pointer-events:none;background:inherit;background-color:#0b1426;";
   let closed = false;
   let ready = false;
   let connected = false;
@@ -46,7 +63,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     const {lat, lng} = map.getCenter();
     iframe.contentWindow.postMessage({
       channel: CHANNEL, type, lat, lon: lng, zoom: map.getZoom(),
-      ...(type === "init" ? { key } : {}),
+      ...(type === "init" ? { key, profile } : {}),
     }, RENDERER_ORIGIN);
   }
   function schedule() {
@@ -56,6 +73,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   }
   function receive(event: MessageEvent) {
     if (closed || event.origin !== RENDERER_ORIGIN || event.source !== iframe.contentWindow || event.data?.channel !== CHANNEL) return;
+    if (profile !== "osm" && event.data.profile !== profile) return;
     if (event.data.type === "listen" && !connected) {
       connected = true;
       clearTimeout(timeout);
@@ -67,7 +85,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     ready = true;
     clearTimeout(timeout);
     if (raster) raster.style.visibility = "hidden";
-    iframe.style.visibility = "visible";
+    shield.remove();
     iframe.dataset.hdmsLongdoVector = "active";
     map.attributionControl?.addAttribution(CREDIT);
     onReady();
@@ -78,7 +96,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   // Keep the provider background (including its traffic graphics) under
   // Leaflet, but above this container's own fallback background.
   container.style.isolation = "isolate";
-  container.prepend(iframe);
+  container.prepend(iframe, shield);
 
   return () => {
     if (closed) return;
@@ -92,6 +110,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
       map.attributionControl?.removeAttribution(CREDIT);
     }
     iframe.remove();
+    shield.remove();
     container.style.isolation = oldIsolation;
   };
 }

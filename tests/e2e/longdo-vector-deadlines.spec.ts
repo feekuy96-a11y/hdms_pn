@@ -8,15 +8,17 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   const renderer = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site";
   const send = mock.fn();
   const frame = { style: {}, dataset: {}, setAttribute() {}, remove: mock.fn(), contentWindow: { postMessage: send } };
+  const shield = { style: {}, dataset: {}, setAttribute() {}, remove: mock.fn() };
   const raster = { style: {visibility: ""} };
-  const container = { style: { isolation: "auto" }, prepend() {} };
+  const prepend = mock.fn();
+  const container = { style: { isolation: "auto" }, prepend };
   const map = { getContainer: () => container, getPane: () => raster,
     getCenter: () => ({lat: 6, lng: 101}), getZoom: () => 11, on() {}, off() {} } as unknown as Parameters<typeof stageLongdoVector>[0];
   const ready = mock.fn();
   const fallback = mock.fn();
   const globals = {window: Object.getOwnPropertyDescriptor(globalThis,"window"), document: Object.getOwnPropertyDescriptor(globalThis,"document"), cancelAnimationFrame: Object.getOwnPropertyDescriptor(globalThis,"cancelAnimationFrame")};
   Object.defineProperty(globalThis,"window",{configurable:true,value:session});
-  Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement: () => frame}});
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{createElement: (name: string) => name === "iframe" ? frame : shield}});
   Object.defineProperty(globalThis,"cancelAnimationFrame",{configurable:true,value:() => {}});
   let stop: (()=>void) | undefined;
   function emit(type: string) {
@@ -27,6 +29,10 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   try {
     stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
     expect(container.style.isolation).toBe("isolate");
+    expect(prepend.mock.calls[0]?.arguments).toEqual([frame, shield]);
+    expect(frame.style).toHaveProperty("cssText", expect.stringContaining("visibility:visible"));
+    expect(shield.style).toHaveProperty("cssText", expect.stringContaining("z-index:0;pointer-events:none"));
+    expect(shield.remove.mock.callCount()).toBe(0);
     expect(frame.style).toHaveProperty("cssText", expect.stringContaining("z-index:-1;pointer-events:none"));
     // A cold document can miss the former 24-second handshake deadline.
     mock.timers.tick(30_000);
@@ -39,11 +45,13 @@ test("renderer startup and vector paint each have their own fallback timeout", (
     emit("painted");
     expect(ready.mock.callCount()).toBe(1);
     expect(raster.style.visibility).toBe("hidden");
+    expect(shield.remove.mock.callCount()).toBe(1);
     mock.timers.tick(24_001);
     expect(fallback.mock.callCount()).toBe(0);
     stop();
     expect(raster.style.visibility).toBe("");
     expect(container.style.isolation).toBe("auto");
+    expect(shield.remove.mock.callCount()).toBe(2);
     stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback);
     mock.timers.tick(35_999);
     expect(fallback.mock.callCount()).toBe(0);

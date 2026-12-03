@@ -6,7 +6,7 @@ import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
-import { longdoVectorKey, readLongdoVectorPreview, stageLongdoVector } from "./stage-longdo-v3";
+import { longdoVectorKey, readCombinedBasemapPreview, readLongdoVectorPreview, stageLongdoVector, type LongdoVectorProfile } from "./stage-longdo-v3";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
@@ -135,7 +135,7 @@ interface LongdoGisMapProps {
 function readTerrainPreview(): boolean {
   if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "0") return false;
   const previews = new URLSearchParams(window.location.search).getAll("preview");
-  return previews.length === 1 && previews[0] === "opentopomap";
+  return previews.length === 1 && (previews[0] === "opentopomap" || readCombinedBasemapPreview());
 }
 const noTerrainPreview = () => false;
 const subscribeTerrainPreview = () => () => {};
@@ -221,6 +221,7 @@ export function LongdoGisMap({
 
   const terrainPreview = useSyncExternalStore(subscribeTerrainPreview, readTerrainPreview, noTerrainPreview);
   const longdoVectorPreview = useSyncExternalStore(subscribeTerrainPreview, readLongdoVectorPreview, noTerrainPreview);
+  const combinedBasemapPreview = useSyncExternalStore(subscribeTerrainPreview, readCombinedBasemapPreview, noTerrainPreview);
   const [activeBaseMap, setActiveBaseMap] = useState<MapBaseKey>("longdo");
   const [pendingBaseMap, setPendingBaseMap] = useState<MapBaseKey | null>(null);
   const [baseMapStatus, setBaseMapStatus] = useState<string | null>(null);
@@ -630,8 +631,12 @@ export function LongdoGisMap({
     const map = leafletMapRef.current;
     const layers = baseLayersRef.current;
     if (!map) return;
-    if (key === "longdo-osm") {
-      if (!readLongdoVectorPreview() || stopLongdoVectorRef.current) return;
+    if (key === "longdo-osm" || key === "longdo-political" || key === "longdo-traffic") {
+      if (key === "longdo-osm" ? !readLongdoVectorPreview() : !readCombinedBasemapPreview()) return;
+      const profile: LongdoVectorProfile = key === "longdo-osm" ? "osm" : key === "longdo-political" ? "political" : "traffic";
+      stopLongdoVectorRef.current?.();
+      stopLongdoVectorRef.current = null;
+      setActiveBaseMap(currentBaseKeyRef.current);
       cancelBaseMapLoadRef.current?.();
       setPendingBaseMap(key);
       setBaseMapStatus(`กำลังโหลดแผนที่ ${MAP_BASE_LABELS[key]}…`);
@@ -645,7 +650,7 @@ export function LongdoGisMap({
         setActiveBaseMap(currentBaseKeyRef.current);
         setPendingBaseMap(null);
         setBaseMapStatus(`โหลด ${MAP_BASE_LABELS[key]} ไม่สำเร็จ ยังแสดง ${MAP_BASE_LABELS[currentBaseKeyRef.current]}`);
-      });
+      }, profile);
       return;
     }
     if (stopLongdoVectorRef.current) {
@@ -1522,6 +1527,7 @@ export function LongdoGisMap({
         activeBaseMap={activeBaseMap}
         terrainPreview={terrainPreview}
         longdoVectorPreview={longdoVectorPreview}
+        combinedBasemapPreview={combinedBasemapPreview}
         pendingBaseMap={pendingBaseMap}
         baseMapStatus={baseMapStatus}
         switchBaseMap={switchBaseMap}

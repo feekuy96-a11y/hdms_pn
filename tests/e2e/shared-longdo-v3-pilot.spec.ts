@@ -82,3 +82,134 @@ for (const portal of ["public", "admin"] as const) {
     expect(requests).toBe(1);
   });
 }
+
+for (const portal of ["public", "admin"] as const) {
+  test(`${portal}: all basemaps share one dropdown, and switching preserves map overlays`, async ({ page, baseURL, isMobile }) => {
+    test.skip(!process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY && !process.env.NEXT_PUBLIC_LONGDO_MAP_KEY,
+      "The combined preview uses the same browser key gate as the existing Longdo Vector preview");
+    const origin = new URL(baseURL!).origin;
+    const selectedProfiles: string[] = [];
+    let trafficFail = true;
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.route("**/functions/v1/hdms-api", route => route.fulfill({json:payload}));
+    for (const provider of Object.values(byProvider)) await page.route(provider, route => route.fulfill({contentType:"image/svg+xml",body:mockTile}));
+    await page.route(/^https:\/\/hdms-pattani-longdo-renderer\.gentlesparrow16\.chatgpt\.site\//, route => {
+      const profile = new URL(route.request().url()).searchParams.get("profile") || "osm";
+      selectedProfiles.push(profile);
+      const command = profile === "traffic" && trafficFail ? "failed" : "painted";
+      return route.fulfill({contentType:"text/html",body:`<script>
+        const channel="hdms-longdo-osm-v3", exact=${JSON.stringify(origin)}, profile=${JSON.stringify(profile)};
+        const notify=(type,p=profile)=>parent.postMessage({channel,type,profile:p},exact);
+        addEventListener("message",e=>{
+          if(e.source!==parent||e.origin!==exact||e.data.channel!==channel||e.data.type!=="init"||e.data.profile!==profile)return;
+          if(profile!=="osm") notify("painted","osm");
+          setTimeout(()=>notify(${JSON.stringify(command)}),100);
+        });
+        notify("listen");
+      </script>`});
+    });
+    const app = base + (portal === "admin" ? "/admin/" : "/");
+    await page.goto(app + "?preview=basemaps");
+    if (isMobile && portal === "admin") await page.getByRole("button",{name:"แผนที่ GIS",exact:true}).click();
+    const map = page.locator("[data-hdms-map]");
+    const mark = map.locator(".doh-map-capsule-pin").first();
+    const marker = await mark.elementHandle();
+    const leaflet = map.locator(".leaflet-container");
+    const originalMap = await leaflet.elementHandle();
+    const routeState = map.locator("[data-public-layer-opacities]");
+    const originalFilters = await routeState.getAttribute("data-public-layer-opacities");
+    await map.getByRole("button",{name:"เลเยอร์",exact:true}).click();
+    const select = map.getByRole("combobox",{name:"เลือกแผนที่ฐาน"});
+    await expect(select.getByRole("option")).toHaveCount(7);
+    await expect(select).toHaveValue("longdo");
+    const frame = map.locator("iframe[data-hdms-longdo-vector]");
+    const steps = ["road", "sat", "terrain", "longdo-osm", "longdo-political", "longdo-traffic", "longdo-political", "longdo-osm", "terrain", "sat", "road", "longdo"];
+    for (const choice of steps) {
+      if (choice === "longdo-traffic" && trafficFail) {
+        await select.selectOption(choice);
+        await expect(map.getByRole("status").filter({hasText:/โหลด .*จราจร.* ไม่สำเร็จ/})).toBeVisible();
+        // Wrong-profile 'painted' must not displace the last verified raster.
+        await expect(map).toHaveAttribute("data-active-base-map", "terrain");
+        await expect(frame).toHaveCount(0);
+        trafficFail = false;
+      }
+      await select.selectOption(choice);
+      await expect(map).toHaveAttribute("data-active-base-map", choice);
+      await expect(frame).toHaveCount(choice.startsWith("longdo-") ? 1 : 0);
+      await expect(mark).toBeVisible();
+      expect(await mark.evaluate((current, previous) => current === previous, marker)).toBe(true);
+      expect(await leaflet.evaluate((current, previous) => current === previous, originalMap)).toBe(true);
+      await expect(routeState).toHaveAttribute("data-public-layer-opacities", originalFilters!);
+    }
+    expect(selectedProfiles).toEqual(["osm", "political", "traffic", "traffic", "political", "osm"]);
+  });
+}
+
+for (const portal of ["public", "admin"] as const) {
+  test(portal + ": renderable staging conceals raster holes, preserves pointer targets and cleans up", async ({ page, baseURL, isMobile }) => {
+    test.skip(!process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY && !process.env.NEXT_PUBLIC_LONGDO_MAP_KEY, "Browser-key fixture required.");
+    const origin = new URL(baseURL!).origin;
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
+    await page.route(byProvider.longdo, route => route.fulfill({ contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>' }));
+    await page.route(/^https:\/\/hdms-pattani-longdo-renderer\.gentlesparrow16\.chatgpt\.site\//, route =>
+      route.fulfill({ contentType: "text/html", body: '<style>html{background:#fa2b61}</style><script>' +
+        'const exact=' + JSON.stringify(origin) + ',profile="traffic",channel="hdms-longdo-osm-v3";' +
+        'const send=type=>parent.postMessage({type,profile,channel},exact);' +
+        'addEventListener("message",e=>{if(e.origin!==exact||e.source!==parent||e.data?.type!=="init"||e.data?.profile!==profile)return;' +
+        'document.documentElement.dataset.init="yes";addEventListener("keydown",e=>{if(e.key==="1")send("painted");if(e.key==="2")send("failed")});});send("listen");</script>' }));
+    await page.goto(base + (portal === "admin" ? "/admin/" : "/") + "?preview=basemaps");
+    if (isMobile && portal === "admin") await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+    const map = page.locator("[data-hdms-map]"), leaflet = map.locator(".leaflet-container"), marker = map.locator(".doh-map-capsule-pin").first();
+    await expect(marker).toBeVisible();
+    const bounds = (await leaflet.boundingBox())!;
+    const samples = [[.38,.58],[.51,.68],[.63,.73]].map(([fx,fy]) =>
+      ({x:Math.floor(bounds.x+fx*bounds.width),y:Math.floor(bounds.y+fy*bounds.height),width:1,height:1}));
+    const pixels = () => Promise.all(samples.map(clip => page.screenshot({ clip, animations: "disabled" })));
+    const layers = map.getByRole("button", { name: "เลเยอร์", exact: true });
+    const select = map.getByRole("combobox", { name: "เลือกแผนที่ฐาน" });
+    const frame = leaflet.locator("iframe[data-hdms-longdo-vector]");
+    const shield = leaflet.locator("[data-hdms-longdo-vector-shield]");
+    const raster = leaflet.locator(".leaflet-tile-pane");
+    const stage = async () => {
+      await layers.click();
+      await select.selectOption("longdo-traffic");
+      await expect(frame).toHaveAttribute("data-hdms-longdo-vector", "pending");
+      await expect(frame).toHaveCSS("visibility", "visible");
+      await expect(frame).toHaveCSS("pointer-events", "none");
+      await expect(frame).toHaveCSS("z-index", "-1");
+      await expect(shield).toHaveCSS("z-index", "0");
+      await expect(shield).toHaveCSS("pointer-events", "none");
+      await expect(raster).toHaveCSS("visibility", "visible");
+      await expect(leaflet.locator(".leaflet-overlay-pane")).toHaveCSS("z-index", "400");
+      const child = (await (await frame.elementHandle())?.contentFrame())!;
+      await expect(child.locator("html")).toHaveAttribute("data-init", "yes");
+      return child;
+    };
+    const baseline = await pixels();
+    const pending = await stage();
+    await layers.click();
+    expect((await pixels()).map((pixel,i)=>pixel.equals(baseline[i]))).toEqual([true,true,true]);
+    if (isMobile) await marker.tap(); else await marker.click();
+    await expect(leaflet.locator(".leaflet-popup")).toBeVisible();
+    await leaflet.locator(".leaflet-popup-close-button").click();
+    await pending.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown",{key:"2"})));
+    await expect(frame).toHaveCount(0);
+    await expect(shield).toHaveCount(0);
+    await expect(map).toHaveAttribute("data-active-base-map","longdo");
+    const superseded = await stage();
+    await select.selectOption("longdo");
+    await expect(frame).toHaveCount(0);
+    await expect(shield).toHaveCount(0);
+    expect(superseded.isDetached()).toBe(true);
+    const final = await stage();
+    await layers.click();
+    await final.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown",{key:"1"})));
+    await expect(frame).toHaveAttribute("data-hdms-longdo-vector","active");
+    await expect(shield).toHaveCount(0);
+    await expect(raster).toHaveCSS("visibility","hidden");
+    expect((await pixels()).some((pixel,i)=>!pixel.equals(baseline[i]))).toBe(true);
+    await expect(marker).toBeVisible();
+  });
+}
