@@ -1,0 +1,23 @@
+.card,.routeTools,.guidance { min-width:0; display:grid; gap:.6rem; border:1px solid var(--border-subtle,#94a3b8); border-radius:.95rem; padding:.75rem; }
+.card { background:var(--bg-card,#fff); }
+.routeTools { border-width:2px; }
+.guidance { border-color:#d5a664; background:color-mix(in srgb,#f6a600 12%,transparent); }
+.legend { padding-inline:.3rem; font-weight:750; max-width:100%; overflow-wrap:anywhere; }
+.heading { font-weight:750; }
+.heading svg { display:inline; margin-inline-end:.25rem; vertical-align:middle; }
+.heading input {display:block; margin-block-start:.35rem; font-weight:400;}
+.card label { min-width:0; font-size:.875rem; }
+.card label input {margin-block-start:.25rem;}
+.start,.end { display:inline-grid; place-items:center; width:1.65rem; height:1.65rem; flex:none; border-radius:50%; color:white; font-weight:800; }
+.start { background:#087951; } .end { background:#bc303c; }
+.pointPicker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem; max-width:34rem; }
+.pointPicker button {overflow-wrap:anywhere;}
+.pointPicker button[aria-pressed="true"] { background:#087951; color:white; }
+.actions { position:sticky; bottom:0; z-index:2; display:flex; gap:.5rem; align-items:stretch; background:var(--bg-card,#fff); border-block-start:1px solid #94a3b8; padding:.6rem 0 calc(.5rem + env(safe-area-inset-bottom)); }
+.actions button { min-width:0; overflow-wrap:anywhere; }
+.actions button:not(.save) { background:var(--bg-input,#e6eef1); color:var(--text-primary,#17354a); }
+.actions .save { flex:1; background:#14586b; color:white; }
+.actions .save:disabled { opacity:.65; }
+
+.guidance .analyze { background:#f2a314; color:#192535; border-color:#bd7b00; }
+.guidance .analyze:focus-visible { outline:2px solid #925f00; outline-offset:2px; }
