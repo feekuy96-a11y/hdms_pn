@@ -1,0 +1,23 @@
+name: Protected split receiver qualification
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['supabase/functions/hdms-owner-split-drafts/**', 'supabase/functions/hdms-owner-split-media/**', 'tools/private-owner-split-receiver/**', '.github/workflows/private-owner-split-receiver-qa.yml']
+permissions:
+  contents: read
+jobs:
+  deno-entrypoint-typecheck:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/private-owner-split-receiver'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --no-lock supabase/functions/hdms-owner-split-drafts/index.ts supabase/functions/hdms-owner-split-media/index.ts
