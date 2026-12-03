@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { Readable } from "node:stream";
+import { createLongdoStaffRouteContract } from "../../../supabase/functions/_shared/longdo-staff-route-contract.mts";
 import { createPrivateLongdoRouteAdapter } from "../../../supabase/functions/_shared/longdo-private-routing-adapter.mts";
 
 function isLocal(url) { return url.protocol === "http:" && url.hostname === "127.0.0.1"; }
@@ -23,8 +24,6 @@ export async function startPrivateRoutingFixture(staticUrl, routePath, stats) {
           enabled: enabled ? "1" : undefined,
           entitlementConfirmed: true,
           display: "authorized-longdo",
-          approvedOrigin: origin,
-          transport: "isolated-loopback-fixture",
           verifyOwner: async headers => {
             stats.verifications++;
             return (headers.get("cookie") ?? "").split(";").map(s => s.trim()).includes("fixtureOwner=owner-valid")
@@ -48,7 +47,10 @@ export async function startPrivateRoutingFixture(staticUrl, routePath, stats) {
         const input = new Request(url, {
           method: incoming.method, headers: incoming.headers, body, ...(body ? { duplex: "half" } : {}),
         });
-        response = await createPrivateLongdoRouteAdapter(config)(input);
+        response = await createPrivateLongdoRouteAdapter({
+          approvedOrigin: origin, transport: "isolated-loopback-fixture",
+          executeAuthorizedContract: createLongdoStaffRouteContract(config),
+        })(input);
         stats.responses.push({ status: response.status, cache: response.headers.get("cache-control") });
       } else if (incoming.method === "GET" || incoming.method === "HEAD") {
         // Never forward browser cookies, authorization, or arbitrary headers.

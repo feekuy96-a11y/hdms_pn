@@ -1,7 +1,5 @@
-import { createLongdoStaffRouteContract } from "./longdo-staff-route-contract.mts";
-
-type RouteContractOptions = Parameters<typeof createLongdoStaffRouteContract>[0];
-type Settings = RouteContractOptions & {
+type Settings = {
+  executeAuthorizedContract: (request: Request) => Promise<Response>;
   approvedOrigin?: string;
   transport?: "production-https" | "isolated-loopback-fixture";
 };
@@ -21,7 +19,6 @@ function trustedOrigin(settings: Settings): string | null {
 // supplies its verified session checker; request Origin is never an identity.
 export function createPrivateLongdoRouteAdapter(settings: Settings) {
   const approvedOrigin = trustedOrigin(settings);
-  const execute = createLongdoStaffRouteContract(settings);
   const deny = () => Response.json({ error: "unavailable" }, { status: 404, headers: {
     "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
   } });
@@ -29,6 +26,6 @@ export function createPrivateLongdoRouteAdapter(settings: Settings) {
     if (!approvedOrigin || new URL(request.url).origin !== approvedOrigin ||
         request.headers.get("origin") !== approvedOrigin) return Promise.resolve(deny());
     // No CORS, query proxy, write action, or alternate-key fallbacks.
-    return execute(request);
+    return settings.executeAuthorizedContract(request);
   };
 }
