@@ -75,6 +75,7 @@ export function useMapWeatherArchive() {
     const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
     setState({ type: "loading", source });
     let backupAvailable = source === "archive";
+    let readingBody = false;
     try {
       const response = await fetch(url, {
         signal: controller.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
@@ -83,6 +84,7 @@ export function useMapWeatherArchive() {
       // In particular, a 429 must not send users to another endpoint on the same service.
       backupAvailable = source === "archive" && response.status >= 500 && response.status <= 599;
       if (!response.ok) throw new Error("weather archive unavailable");
+      readingBody = true;
       const days = readWeatherHistory(await response.json(), dates);
       if (active.current !== request) return;
       if (controller.signal.aborted) throw new Error("weather archive timed out");
@@ -96,8 +98,11 @@ export function useMapWeatherArchive() {
       setState({ type: "ready", days, source });
     } catch {
       if (active.current === request) {
-        nextRequestAt.set(url, { until: Date.now() + RETRY_MS, backupAvailable });
-        setState({ type: "error", source, backupAvailable });
+        // Fetch resolves at headers; the same deadline also applies while reading a 2xx body.
+        // User cancellation clears active first, and a 429 never reaches the body reader.
+        const canUseBackup = backupAvailable || (source === "archive" && readingBody && controller.signal.aborted);
+        nextRequestAt.set(url, { until: Date.now() + RETRY_MS, backupAvailable: canUseBackup });
+        setState({ type: "error", source, backupAvailable: canUseBackup });
       }
     } finally {
       window.clearTimeout(timer);
