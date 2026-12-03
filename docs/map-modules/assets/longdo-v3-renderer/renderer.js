@@ -12,9 +12,12 @@
   let map;
   let live = false;
   let failed = false;
+  let stopTraffic = () => {};
+  let trafficIdle = false;
   const fail = () => {
     if (failed) return;
     failed = true;
+    stopTraffic();
     send("failed");
   };
   let ready = false;
@@ -25,6 +28,7 @@
     const next = { lon: ((view.lon + 180) % 360 + 360) % 360 - 180,
       lat: Math.max(-85, Math.min(85, view.lat)), zoom: Math.max(0, view.zoom - 1),
       w: host.clientWidth, h: host.clientHeight };
+    if (!camera || Object.keys(next).some((key) => camera[key] !== next[key])) trafficIdle = false;
     if (!camera || camera.w !== next.w || camera.h !== next.h) map.resize();
     if (!camera || camera.zoom !== next.zoom) map.zoom(next.zoom, false);
     if (!camera || camera.lon !== next.lon || camera.lat !== next.lat) map.location({ lon: next.lon, lat: next.lat }, false);
@@ -50,15 +54,51 @@
         map = new sdk.Map({ placeholder: host, layer: base,
           zoom: Math.max(0, view.zoom - 1), location: { lon: view.lon, lat: view.lat },
           input: false, lastView: false, language: "th", ui: sdk.UiComponent?.None, canvasContextAttributes: {preserveDrawingBuffer:true} });
+        const trafficRenderer = profile === "traffic" ? map.Renderer : null;
+        let trafficAdded = false;
+        let trafficTile = false;
+        if (profile === "traffic" && (!trafficRenderer ||
+            ["on", "off", "isStyleLoaded", "isSourceLoaded", "getSource", "getLayer"].some(
+              method => typeof trafficRenderer[method] !== "function"))) return fail();
+        // A usable tile can legitimately contain no traffic lines in this viewport.
+        // Metadata/visibility events, layer IDs or a base-only canvas alone cannot prove the traffic source loaded.
+        const onTrafficSource = (event) => {
+          // MapLibre 5.7 emits a successful tile event with tile/coord but no sourceDataType.
+          if (trafficAdded && event.sourceId === "traffic" && event.tile &&
+              (event.sourceDataType === undefined || event.sourceDataType === "content")) {
+            trafficTile = true;
+          }
+        };
+        const onTrafficRendererIdle = () => {
+          if (!trafficAdded || !trafficTile) return;
+          trafficIdle = true;
+          verifyPaint();
+        };
+        if (trafficRenderer) {
+          trafficRenderer.on("sourcedata", onTrafficSource);
+          trafficRenderer.on("idle", onTrafficRendererIdle);
+          stopTraffic = () => {
+            trafficRenderer.off("sourcedata", onTrafficSource);
+            trafficRenderer.off("idle", onTrafficRendererIdle);
+            stopTraffic = () => {};
+          };
+        }
         const verifyPaint = () => {
           if (!ready || failed || live) return;
-          if (profile === "traffic") {
-            // The SDK registers the traffic preset asynchronously as two distinct style layers.
-            // Layers.list() returns layer records, not the preset object given to Layers.add().
+          if (trafficRenderer) {
             try {
-              const ids = new Set(map.Layers.list().map((layer) => layer?.id));
-              if (!ids.has("traffic-forward") || !ids.has("traffic-reverse")) return;
-            } catch { return; }
+              // SDK Ready is not MapLibre style readiness. Add only after genuine base style readiness.
+              if (!trafficAdded) {
+                if (!trafficRenderer.isStyleLoaded()) return;
+                trafficAdded = true; // guard before add(), which may emit events synchronously
+                map.Layers.add(sdk.Layers.TRAFFIC);
+                return;
+              }
+              if (!trafficIdle || !trafficTile || !trafficRenderer.isStyleLoaded() ||
+                  !trafficRenderer.getSource("traffic") || !trafficRenderer.isSourceLoaded("traffic") ||
+                  trafficRenderer.getLayer("traffic-forward")?.source !== "traffic" ||
+                  trafficRenderer.getLayer("traffic-reverse")?.source !== "traffic") return;
+            } catch { return fail(); }
           }
           const renderedCanvas = host.querySelector("canvas");
           if (!renderedCanvas) return;
@@ -83,15 +123,11 @@
           const expected = 32 * 360 / (256 * 2 ** view.zoom);
           if (!Number.isFinite(lngDelta) || Math.abs(lngDelta - expected) > 0.08 * expected) return;
           live = true;
+          stopTraffic();
           send("painted");
         };
         map.Event.bind(sdk.EventName.Ready, () => {
           if (ready) return;
-          if (profile === "traffic") {
-            try {
-              map.Layers.add(sdk.Layers.TRAFFIC);
-            } catch { return fail(); }
-          }
           ready = true;
           apply();
           const sampling = setInterval(() => { if (live || failed) clearInterval(sampling); else verifyPaint(); }, 150);
