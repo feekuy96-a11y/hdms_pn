@@ -1,0 +1,17 @@
+# Inert confirmed-turn storage prerequisite
+
+On 3 December 2026, a live read-only catalog and aggregate using the existing citizen visibility predicate found 17 public detours and no confirmed/reviewed coordinate sets. Existing route, geometry revision, A/B images and advice are **not** staff confirmation. No coordinates should be backfilled. The Hosted database was not changed for this review.
+
+The migration adds an **empty private table** for future versioned review/revoke receipts. It intentionally adds no public schemas, callable functions, data migration, job, trigger, views, row-writing privileges, policies or application/Edge client changes. The schema name is not a suggestion to expose it in PostgREST; leave it out. Force RLS and explicit privilege revocation apply even before the owner flow exists. There is no foreign-key write/lock/cascade dependency on any legacy detour table. Withdrawn versions retain only route ID, direction, version and operation timestamp, not staff context or coordinates.
+
+## Bounded preflight and postflight (read only)
+
+Before user-authorized root application, check `to_regnamespace('hdms_turn_publication') IS NULL`. Record the exact migration blob/head and current Supabase ledger latest. If a schema already exists, stop rather than use IF NOT EXISTS or mutate an unknown object. Use the Supabase migration apply path and record the resulting ledger version; the hosted apply timestamp may differ from the repository filename.
+
+After apply, confirm catalog contains only the intended table/index, row security and force row security true, zero policies and functions in the schema, and that `anon`, `authenticated`, and `service_role` have no effective schema USAGE or table SELECT/INSERT/UPDATE/DELETE. The migration text creates no rows; a PostgreSQL administrator with RLS bypass can verify zero if available. Do not use RLS-filtered empty results as storage-emptiness proof. Exact reference catalog queries are in the dedicated QA workflow. No public behavior changes are expected; do not call the expensive public display export solely for these checks.
+
+Rollback: only if migration must be reversed and exact table is proven empty and no newly approved dependents, the owner may remove **that table then that schema** without CASCADE. Once a writer is opened, use a separate reviewed preserving migration; an active writer or receipts eliminate this rollback path.
+
+## Separate gate before public Focus
+
+Keep the app flag OFF. Await verified native owner subject and separately authenticated service channel, with no replay (#256/#259). A producer transaction must authorize exact published detour+allowed direction and compare current canonical public line/guidance revision and private draft context under one consistent source boundary before any review write; control access to per-direction CAS and withdraw under that actor. The initial private schema grants no such path. The receipt is not a public record, API token, or standalone trust witness. Prefer dedicated no-store read for the public Focus scope that intersects the same current citizen eligibility predicate as `doh_get_public_system_data_display_rpc`; never fetch the whole payload repeatedly or repurpose legacy public `detour_meta`. Missing, unauthorized, stale, changed, or withdrawn results emit null, not inferred coordinates. Return only public scope, revision and stable public ordinal/coordinate allowlist. Existing Edge fallback and offline should omit markers. Only after this will #265 publicly show approved pins.
