@@ -11,6 +11,11 @@ type Write =
 export type PendingDraftWrite = Write & { operationId: string };
 type Read = { action: "listDrafts"; cursor?: string; limit: number } | { action: "readDraft"; detourId: string };
 export type DraftPage = { items: DraftSummary[]; cursor?: string };
+export type DraftRequestInput = Read | PendingDraftWrite;
+export type DraftRequester = {
+  (input: Extract<Read, { action: "listDrafts" }>): Promise<DraftPage>;
+  (input: Exclude<Read, { action: "listDrafts" }> | PendingDraftWrite): Promise<DraftRecord>;
+};
 
 export function privateAggregateAvailable() {
   return process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_AGGREGATE === "1" && globalThis.location?.hostname === "127.0.0.1";
@@ -48,14 +53,18 @@ export function privateDraftRequest(input: Extract<Read, { action: "listDrafts" 
 export function privateDraftRequest(input: Exclude<Read, { action: "listDrafts" }> | PendingDraftWrite): Promise<DraftRecord>;
 export async function privateDraftRequest(input: Read | PendingDraftWrite): Promise<DraftPage | DraftRecord> {
   if (!privateAggregateAvailable()) throw new SplitDetourApiError(403, "ฟอร์มร่างแยกฝั่งใช้ได้จากเครื่องเจ้าหน้าที่ที่ตั้งค่าไว้เท่านั้น");
-  let response: Response;
-  try {
-    response = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/local-split-detour-drafts/`, {
+  return draftRequestFromResponse(input, () => fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/local-split-detour-drafts/`, {
       method: "POST", credentials: "omit", cache: "no-store",
       headers: { "Content-Type": "application/json", "x-hdms-local": "1" },
       body: JSON.stringify(input), signal: AbortSignal.timeout("operationId" in input ? 60_000 : 20_000),
-    });
-  } catch { throw new SplitDetourApiError(503, "ยังยืนยันผลไม่ได้ กรุณาลองอีกครั้งด้วยข้อมูลเดิม"); }
+    }));
+}
+
+export async function draftRequestFromResponse(input: DraftRequestInput, send: () => Promise<Response>, onDenied?: () => void): Promise<DraftPage | DraftRecord> {
+  let response: Response;
+  try { response = await send(); }
+  catch { throw new SplitDetourApiError(503, "ยังยืนยันผลไม่ได้ กรุณาลองอีกครั้งด้วยข้อมูลเดิม"); }
+  if (response.status === 401 || response.status === 403) onDenied?.();
   if (!response.ok) throw new SplitDetourApiError(response.status, response.status === 409
     ? "ร่างถูกแก้ไขแล้วหรือทิศทางขัดกับข้อมูลที่บันทึก กรุณาตรวจร่างล่าสุด"
     : "เปิดหรือบันทึกร่างไม่สำเร็จ");

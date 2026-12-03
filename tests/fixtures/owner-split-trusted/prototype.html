@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="th">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>โครงแบบพื้นที่แก้ไขทางเลี่ยงส่วนตัว (ข้อมูลสมมุติ)</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#16263b;background:#eef3f7;line-height:1.6}*{box-sizing:border-box}body{margin:0}
+main{max-width:1060px;margin:auto;padding:clamp(16px,4vw,46px)}header{padding:18px 0}.kicker{font-weight:750;color:#095770;font-size:.85rem;letter-spacing:.05em}
+h1{font-size:clamp(1.6rem,4vw,2.6rem);line-height:1.2;margin:.35em 0}h2{font-size:1.16rem;margin:0}p{margin:.3em 0 .9em}
+.notice{border-left:4px solid #b87705;background:#fff5db;padding:12px 14px;border-radius:8px}
+.steps{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none;color:#395468}.steps li{background:white;padding:6px 10px;border-radius:8px}
+.grid{display:grid;gap:15px;grid-template-columns: 3fr 2fr;align-items:start}.card{background:white;border:1px solid #ccd9e2;border-radius:16px;padding:16px}
+.directions{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}button{border:1px solid #476981;border-radius:9px;background:white;color:#1b425c;min-height:44px;padding:8px 14px;font:inherit;font-weight:750;cursor:pointer}
+button[aria-pressed=true]{background:#12495d;color:white;border-color:#12495d}button:focus-visible{outline:3px solid #9a5700;outline-offset:3px}
+svg{display:block;width:100%;height:auto}.map{background:#e9f0eb;border-radius:12px;overflow:hidden}.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.85rem}
+.legend span::before{content:"";display:inline-block;width:12px;height:8px;background:var(--hint);border-radius:3px;margin-right:5px}
+figure{margin:0}img{width:100%;background:#e9f0f2;border-radius:8px;display:block}figcaption{font-size:.86rem;color:#254052;padding:6px 0}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:10px}.muted{color:#486578;font-size:.9rem}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.card{padding:12px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="kicker">HDMS · โครงแบบสำหรับตรวจขั้นตอน</div><h1>ทางเลี่ยงแยกฝั่ง</h1><p>พื้นที่แก้ไขส่วนตัวบนโดเมนที่แยกจากเว็บประชาชน</p></header>
+<div class="notice" role="note"><strong>ตัวอย่างแบบอ่านอย่างเดียว</strong> เส้น พิกัด และภาพทั้งหมดเป็นข้อมูลสมมุติ ไม่มีการลงชื่อเข้าใช้ โหลดข้อมูลจริง หรือบันทึกจากหน้านี้</div>
+<ol class="steps" aria-label="ขั้นตอนที่วางแผนไว้"><li>1. เริ่มจากหน้าแอดมินเดิม</li><li>2. เปิดพื้นที่ส่วนตัวในหน้าต่างหลัก</li><li>3. ยืนยันบัญชีเจ้าของแล้วเลือกทิศ</li></ol>
+<div class="directions" role="group" aria-label="เลือกทิศทางสมมุติ">
+<button type="button" aria-pressed="true" data-direction="ab">ซ้ายทาง · A → B</button>
+<button type="button" aria-pressed="false" data-direction="ba">ขวาทาง · B → A</button></div>
+<div class="grid">
+<section class="card" aria-label="แผนที่เส้นทางสมมุติ"><h2>แนวเส้นและหมุดปลายทาง</h2><p class="muted">ไม่มีแผนที่ออนไลน์หรือข้อมูลภายนอก</p>
+<div class="map"><svg viewBox="0 0 420 210" aria-labelledby="map-title" role="img"><title id="map-title">แนวเส้นสมมุติ A ไป B</title>
+<defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" stroke="#cdded6" fill="none"/></pattern><marker id="arrow" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="4" markerHeight="4" orient="auto"><path d="M 2 2 L 10 6 L 2 10 z" fill="#146377"/></marker></defs>
+<rect width="420" height="210" fill="url(#grid)"/>
+<polyline id="other" fill="none" stroke="#778996" stroke-width="3" stroke-dasharray="6 6"/>
+<polyline id="selected" fill="none" stroke="#146377" stroke-width="5" stroke-linejoin="round" marker-mid="url(#arrow)"/>
+<circle id="start-dot" r="7" fill="#146377" stroke="white" stroke-width="3"/><circle id="end-dot" r="7" fill="#9d4c1c" stroke="white" stroke-width="3"/>
+<text id="start-label" fill="#12354c" font-weight="700" font-size="13"/><text id="end-label" fill="#662904" font-weight="700" font-size="13"/>
+</svg></div><div class="legend"><span style="--hint:#146377">ทิศที่เลือก</span><span style="--hint:#778996">อีกฝั่ง (อ้างอิง)</span></div></section>
+<section class="card" aria-label="ข้อมูลปลายทางสมมุติ"><h2 id="heading" aria-live="polite"></h2><p id="travel"></p><div class="photos"><figure><img id="start-image" src="" alt=""><figcaption id="start-caption"></figcaption></figure><figure><img id="end-image" src="" alt=""><figcaption id="end-caption"></figcaption></figure></div><p class="muted">แต่ละทิศมีพิกัด รูปและคำบรรยายของตนเอง โปรโตไทป์นี้ไม่เปิดปุ่มบันทึก</p></section>
+</div></main>
+<script type="application/json" id="route-data">{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"direction":"ab","side":"ซ้ายทาง","start":"A","end":"B","images":[{"title":"AB-start","color":"#648fa1"},{"title":"AB-end","color":"#7ba087"}]},"geometry":{"type":"LineString","coordinates":[[101.30,6.90],[101.32,6.91],[101.34,6.915],[101.35,6.926]]}},{"type":"Feature","properties":{"direction":"ba","side":"ขวาทาง","start":"B","end":"A","images":[{"title":"BA-start","color":"#847aa8"},{"title":"BA-end","color":"#ae8a6e"}]},"geometry":{"type":"LineString","coordinates":[[101.352,6.923],[101.342,6.912],[101.322,6.907],[101.302,6.897]]}}]}</script>
+<script>
+const features=JSON.parse(document.getElementById("route-data").textContent).features;
+const get=id=>document.getElementById(id);
+const point=([x,y])=>[Math.round(52+(x-101.30)*6100),Math.round(166-(y-6.897)*4280)];
+const points=line=>line.map(x=>point(x).join(",")).join(" ");
+const picture=({title,color})=>"data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="'+color+'"/><path d="M0 74 49 35 86 50 121 27 160 57V90H0Z" fill="#163b43" fill-opacity=".48"/><path d="M56 90 97 48h8L119 90Z" fill="#f0f4ec" fill-opacity=".64"/><text x="9" y="18" font-size="11" fill="white">'+title+'</text></svg>');
+function select(direction){
+ const selected=features.find(f=>f.properties.direction===direction);
+ const other=features.find(f=>f!==selected);
+ const {start,end,side,images}=selected.properties;
+ const line=selected.geometry.coordinates;
+ get("selected").setAttribute("points",points(line));
+ get("other").setAttribute("points",points(other.geometry.coordinates));
+ get("map-title").textContent="แนวเส้นสมมุติ "+start+" ไป "+end;
+ get("heading").textContent=side+" · "+start+" → "+end;
+ get("travel").textContent="ต้นทาง "+start+" → ปลายทาง "+end;
+ [[start,line[0],"start",images[0]],[end,line.at(-1),"end",images[1]]].forEach(([label,coord,key,art])=>{
+   const [x,y]=point(coord);get(key+"-dot").setAttribute("cx",x);get(key+"-dot").setAttribute("cy",y);
+   get(key+"-label").setAttribute("x",x+10);get(key+"-label").setAttribute("y",y-5);get(key+"-label").textContent=label;
+   const tag=(key==="start"?"ต้นทาง ":"ปลายทาง ")+label;
+   get(key+"-image").src=picture(art);get(key+"-image").alt="รูปสมมุติ "+tag+" · "+side;
+   get(key+"-caption").textContent=tag+" · ภาพประกอบสมมุติ";
+ });
+ document.querySelectorAll("[data-direction]").forEach(button=>button.setAttribute("aria-pressed",String(button.dataset.direction===direction)));
+}
+document.querySelectorAll("[data-direction]").forEach(button=>button.addEventListener("click",()=>select(button.dataset.direction)));
+select("ab");
+</script>
+</body></html>
