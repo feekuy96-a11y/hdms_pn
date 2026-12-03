@@ -90,7 +90,7 @@ module.exports=Object.fromEntries(Object.entries({
   '@font-face { font-family: "'+family+'"; src: local("Arial"); font-style: normal; font-weight: 400; }']));
 FONTS
 NEXT_FONT_GOOGLE_MOCKED_RESPONSES="$temp/fonts.cjs" ./node_modules/.bin/next build --webpack
-PORT=31903 HDMS_ENABLE_LOCAL_SPLIT_DRAFTS=1 HDMS_LOCAL_SUPABASE_URL=https://split-storage-fixture.supabase.co \
+PORT=31903 HDMS_QA_LOSE_COMMITTED_CREATE_RESPONSE=1 HDMS_ENABLE_LOCAL_SPLIT_DRAFTS=1 HDMS_LOCAL_SUPABASE_URL=https://split-storage-fixture.supabase.co \
   HDMS_LOCAL_SUPABASE_PUBLISHABLE_KEY="$QA_LOCAL_ANON_KEY" node \
   --import ./scripts/qa-private-split-storage-transport.mjs scripts/serve-local-split-drafts.mjs >"$temp/bridge.log" 2>&1 &
 bridge_pid=$!

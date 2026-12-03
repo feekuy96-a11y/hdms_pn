@@ -25,6 +25,7 @@ if (process.argv[2]==="tls") {
 } else {
   // Keep the shipped proxy's origin validation enabled without sending any test
   // requests to an internet hostname. Only transport is mapped to local sockets.
+  const droppedCreateReplies=new Set();
   globalThis.fetch=async(input,options)=>{
     const from=new URL(input);
     if(from.origin!==fixture || from.pathname!=="/functions/v1/hdms-split-detour-drafts")
@@ -32,6 +33,17 @@ if (process.argv[2]==="tls") {
     const result=await fetchLocal("http://127.0.0.1:54389/",{...options,redirect:"error"});
     if(!result.ok)return result;
     const view=await result.json();
+    // Disposable bridge only. Preserve the incoming browser request and drop
+    // the first successful local create reply only after the real Edge commit.
+    if(process.env.HDMS_QA_LOSE_COMMITTED_CREATE_RESPONSE==="1" && process.env.HDMS_TEST_ACTUAL_SPLIT_STORAGE==="1") {
+      const request=JSON.parse(options.body);
+      const id=request.operationId;
+      if(request.action==="createDraft" && typeof id==="string" && view.shared?.status==="DRAFT" &&
+          view.revision===1 && typeof view.detourId==="string" && !droppedCreateReplies.has(id)) {
+        droppedCreateReplies.add(id);
+        throw new Error("QA simulated lost committed create reply");
+      }
+    }
     for(const dir of Object.values(view.details??{})) for(const point of [dir.start,dir.end]){
       if(!point?.url)continue;
       const signed=new URL(point.url);

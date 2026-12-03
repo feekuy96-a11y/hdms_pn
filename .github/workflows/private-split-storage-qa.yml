@@ -1,4 +1,4 @@
-name: Private split release candidate disposable Storage QA
+name: Private split direct-entry and guidance disposable Storage QA
 on:
   pull_request:
     types: [opened, reopened, synchronize]
@@ -14,7 +14,7 @@ jobs:
       github.repository == 'feekuy96-a11y/hdms_pn' &&
       github.event.repository.private == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'dot/private-split-pilot-storage-regression'
+      github.event.pull_request.head.ref == 'dot/private-split-direct-entry-storage-qa'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -35,11 +35,11 @@ jobs:
         run: |
           set -Eeuo pipefail
           qa_revision="$(git rev-parse HEAD)"
-          git fetch origin refs/pull/220/head
-          test "$(git rev-parse FETCH_HEAD)" = '817a00b2d32d875e6a5ec3cee77fb6c1bcaebbba'
+          git fetch origin refs/pull/225/head
+          test "$(git rev-parse FETCH_HEAD)" = '2edbb917bb509620e5ffbe866f2110ffa07d850b'
           git switch --detach FETCH_HEAD
           git checkout "$qa_revision" -- scripts/private-split-storage.playwright.cjs scripts/qa-private-split-storage-acl.mjs scripts/qa-private-split-storage-transport.mjs scripts/run-private-split-storage-qa.sh tests/e2e/private-split-real-storage.spec.ts
-          test "$(git rev-parse HEAD)" = '817a00b2d32d875e6a5ec3cee77fb6c1bcaebbba'
+          test "$(git rev-parse HEAD)" = '2edbb917bb509620e5ffbe866f2110ffa07d850b'
           node --test tests/backend/split-detour-loopback*.test.mjs tests/backend/split-detour-side-fields.test.mjs tests/backend/split-detour-aggregate-contract.test.mjs
       - name: Install locked app and Chromium
         run: |
