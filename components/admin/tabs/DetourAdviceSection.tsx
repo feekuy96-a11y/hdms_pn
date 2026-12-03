@@ -1,20 +1,16 @@
 "use client";
 
-import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import type { DetourTurnPoint, DetourTurnPreview } from "@/lib/detour-turn-preview";
 
 const NO_TURNS: DetourTurnPoint[] = [];
-import { ArrowRightLeft, Clock, Navigation, Route, Sparkles } from "lucide-react";
-import { AdviceText } from "@/components/AdviceText";
+import { Clock, Navigation, Route, Sparkles } from "lucide-react";
 import { FormSection } from "@/components/admin/ui";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
 import { buildGoogleMapsDirectionsUrl } from "@/lib/advice-format";
-import { DETOUR_ADVICE_PRESETS } from "@/lib/detour-advice-presets";
 import { calculatePolylineRoadDistanceKm } from "@/lib/detour-presentation";
 import {
   composeDirectionalAdvice,
-  extractDirectionalAdvice,
   extractDirectionalAdviceForEdit,
 } from "@/lib/gis-utils";
 
@@ -65,9 +61,6 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
   onGenerateAdvice,
   turnPreviewBoundaryKey, dividedTurnPreview, canInspectTurnPoints, onDetourTurnMarkersChange, onInspectDetourTurn,
 }: DetourAdviceSectionProps) {
-  // Defer parsing of the live citizen preview so typing in the textarea never blocks the main thread.
-  const deferredDetourDesc = React.useDeferredValue(detourDesc);
-
   const geometryKey = React.useMemo(() => JSON.stringify([
     draftCoordinates, draftReverseCoordinates, detourDirectionMode, dividedTurnPreview, turnPreviewBoundaryKey,
   ]), [draftCoordinates, draftReverseCoordinates, detourDirectionMode, dividedTurnPreview, turnPreviewBoundaryKey]);
@@ -114,24 +107,8 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
   );
 
   const editParts = React.useMemo(() => extractDirectionalAdviceForEdit(detourDesc), [detourDesc]);
-  const previewParts = React.useMemo(() => extractDirectionalAdvice(deferredDetourDesc), [deferredDetourDesc]);
-  const advicePreviewText =
-    detourAdviceView === "FORWARD"
-      ? [previewParts.forwardHeader, previewParts.forward].filter(Boolean).join("\n")
-      : detourAdviceView === "REVERSE"
-        ? [previewParts.reverseHeader, previewParts.reverse].filter(Boolean).join("\n")
-        : deferredDetourDesc;
-
-  const handleApplyAdvicePreset = (presetId: string) => {
-    const preset = DETOUR_ADVICE_PRESETS.find((item) => item.id === presetId);
-    if (!preset) return;
-    if (detourDesc.trim() && !window.confirm("แทนที่ข้อความคำแนะนำเดิมด้วยข้อความตัวอย่างนี้ใช่หรือไม่?")) return;
-    setDetourDesc(preset.text);
-    setDetourAdviceView("COMBINED");
-  };
-
   return (
-    <FormSection step={3} tone="amber" title="คำแนะนำสำหรับประชาชน" description="ตรวจคำแนะนำ ทิศทาง และข้อมูลนำทางที่ประชาชนจะเห็น">
+    <FormSection step={3} tone="amber" title="คำแนะนำสำหรับประชาชน">
       {generated?.geometryKey === geometryKey && generated.advice === detourDesc && canInspectTurnPoints && !points.length && (
         <p className="text-sm">
           {detourAdviceView === "COMBINED" && generated.turnPreviews.length
@@ -151,7 +128,7 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="detour-advice-textarea" className="text-xs font-heading font-bold text-amber-300">
+          <label htmlFor="detour-advice-textarea" className="sr-only">
             คำแนะนำเส้นทางเลี่ยงสำหรับประชาชน
           </label>
           <DirectionSwitch
@@ -199,78 +176,24 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
             setDetourDesc(val);
           }
         }}
-        placeholder="วิเคราะห์คำแนะนำอัตโนมัติ หรือกรอกคำแนะนำทั้ง ๒ ทิศทาง..."
         className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white font-mono leading-relaxed"
       />
 
-      <h4 className="border-t border-surface pt-3 text-sm font-bold text-white">ตัวอย่างและตรวจเส้นทาง</h4>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor="detour-advice-preset" className="text-xs text-slate-300">
-            ใช้ข้อความตัวอย่างสไตล์มาตรฐาน
-          </label>
-          <SearchableSelect searchLabel="คำแนะนำสำเร็จรูป"
-            id="detour-advice-preset"
-            value=""
-            onChange={(event) => handleApplyAdvicePreset(event.target.value)}
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white"
-          >
-            <option value="">เลือกตัวอย่าง...</option>
-            {DETOUR_ADVICE_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id}>
-                {preset.title} — {preset.hint}
-              </option>
-            ))}
-          </SearchableSelect>
-          <p className="mt-1 text-[11px] text-slate-500">ตัวอย่างเป็นแนวทางรูปแบบ ต้องตรวจชื่อถนน ระยะทาง และเวลากับเส้นที่วาดจริงก่อนบันทึก</p>
-        </div>
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-slate-300">เทียบกับ Google Maps</p>
-          {googleCompareLinks ? (
-            <div className="flex flex-wrap gap-2">
-              <a
-                href={googleCompareLinks.forward}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-10 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-heading font-bold text-sky-300 hover:bg-slate-700"
-              >
-                ขาไป A → B ↗
-              </a>
-              <a
-                href={googleCompareLinks.reverse}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-10 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-heading font-bold text-sky-300 hover:bg-slate-700"
-              >
-                ขากลับ B → A ↗
-              </a>
-            </div>
-          ) : (
-            <p className="text-[11px] text-slate-500">วาดหรือเลือกจุด A และ B ก่อน แล้วลิงก์เทียบเส้นทางจะปรากฏที่นี่</p>
-          )}
-          <p className="text-[11px] text-slate-500">เปิดในแท็บใหม่ ใช้ดูระยะทาง เวลา และชื่อถนนเปรียบเทียบด้วยตา (ระบบไม่ดึงข้อความจาก Google มาใส่ให้อัตโนมัติ)</p>
-        </div>
-      </div>
-
-      {deferredDetourDesc.trim() && (
-        <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-          <p className="mb-2 text-xs font-semibold text-slate-400">ตัวอย่างที่ประชาชนจะเห็น</p>
-          <AdviceText text={advicePreviewText} className="text-slate-200" />
-        </div>
+      {googleCompareLinks && (
+        <details className="rounded-lg border border-surface px-2 pb-2">
+          <summary className="min-h-11 cursor-pointer py-2 text-xs font-semibold">ตรวจเส้นทาง</summary>
+          <div className="flex flex-wrap gap-2">
+            {detourDirectionMode !== "REVERSE_ONLY" && <a href={googleCompareLinks.forward} target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-sky-300">
+              เทียบ Google Maps ขาไป A → B
+            </a>}
+            {detourDirectionMode !== "FORWARD_ONLY" && <a href={googleCompareLinks.reverse} target="_blank" rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-sky-300">
+              เทียบ Google Maps ขากลับ B → A
+            </a>}
+          </div>
+        </details>
       )}
-
-      <div className="flex items-center justify-between text-[11px] text-slate-400">
-        <span>💡 ประชาชนสามารถสลับทิศทางเดินทางได้ทันทีในหน้าหลัก</span>
-        <button
-          type="button"
-          onClick={() => {
-            setDetourAdviceView((prev) => (prev === "FORWARD" ? "REVERSE" : prev === "REVERSE" ? "FORWARD" : "FORWARD"));
-          }}
-          className="text-amber-400 hover:underline flex items-center gap-1 font-heading"
-        >
-          <ArrowRightLeft className="w-3 h-3" /> สลับมุมมองทิศทาง
-        </button>
-      </div>
 
       <div className="space-y-3 border-t border-surface pt-3">
         <h4 className="text-sm font-bold text-white">เวลา สภาพทาง และลิงก์นำทาง</h4>
