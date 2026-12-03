@@ -8,6 +8,8 @@ import { ActionButton } from "@/components/admin/ui";
 import { HighwayIdentificationSection } from "@/components/admin/tabs/HighwayIdentificationSection";
 import { RouteGeometryEditorSection } from "@/components/admin/tabs/RouteGeometryEditorSection";
 import { AggregateDividedDetourDraft } from "./AggregateDividedDetourDraft";
+import { SplitOwnerSignIn, useSplitOwnerSignIn } from "./SplitOwnerSignIn";
+import { splitOwnerAuthConfigured } from "@/lib/split-owner-auth";
 import { privateAggregateAvailable, type DraftRecord } from "@/lib/aggregate-detour-draft-api";
 import type { EventSegmentRecord, FloodEventVersionRecord } from "@/db/default-data";
 import { DividedDetourLocalEditor, previewEnabled } from "./DividedDetourLocalEditor";
@@ -282,9 +284,14 @@ export function MapFormSections({
   const previewRequested = React.useSyncExternalStore(subscribeDividedPreviewRequest, readDividedPreviewRequest, noPreviewOnServer);
   const previewConfigured = process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_DRAFT !== "0";
   const aggregateAvailable = React.useSyncExternalStore(subscribeDividedPreviewRequest, privateAggregateAvailable, noPreviewOnServer);
-  const aggregateVisible = aggregateAvailable && routeMode === "DETOUR" && !submitBarProps.routeEditId;
-  const previewAvailable = !aggregateVisible && previewRequested && previewConfigured;
-  const mayOfferPreview = !aggregateVisible && previewConfigured && !previewRequested &&
+  const newDetour = routeMode === "DETOUR" && !submitBarProps.routeEditId;
+  const ownerAvailable = !aggregateAvailable && splitOwnerAuthConfigured() && newDetour;
+  const ownerSelected = ownerAvailable && geometryProps.effectiveCarriageway === "DIVIDED";
+  const owner = useSplitOwnerSignIn(ownerSelected);
+  const ownerReady = ownerSelected && owner.status === "ready";
+  const aggregateVisible = (aggregateAvailable && newDetour) || ownerReady;
+  const previewAvailable = !aggregateVisible && !ownerSelected && previewRequested && previewConfigured;
+  const mayOfferPreview = !aggregateVisible && !ownerSelected && previewConfigured && !previewRequested &&
     previewEnabled("1", routeMode, geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
   const dividedLocalPreview = previewEnabled(previewAvailable ? "1" : undefined, routeMode,
     geometryProps.effectiveCarriageway, submitBarProps.routeEditId);
@@ -292,7 +299,14 @@ export function MapFormSections({
   const [editingSplit, setEditingSplit] = React.useState(false);
   const [splitSaveGuard, setSplitSaveGuard] = React.useState(false);
   const [splitModeNotice, setSplitModeNotice] = React.useState("");
-  const aggregateSelected = aggregateVisible && (geometryProps.effectiveCarriageway === "DIVIDED" || Boolean(aggregateRecord));
+  // A denied/expired split session must not fall through to the legacy submit bar.
+  const aggregateSelected = ownerSelected || (aggregateVisible && (geometryProps.effectiveCarriageway === "DIVIDED" || Boolean(aggregateRecord)));
+  React.useEffect(() => {
+    if (!ownerAvailable || ownerReady) return;
+    setAggregateRecord(null);
+    setEditingSplit(false);
+    setSplitSaveGuard(false);
+  }, [ownerAvailable, ownerReady]);
   const protectSplitExit = aggregateSelected && Boolean(editingSplit || splitSaveGuard || aggregateRecord);
   React.useEffect(() => {
     onProtectSplitExit(protectSplitExit);
@@ -304,7 +318,7 @@ export function MapFormSections({
       return;
     }
     setSplitModeNotice("");
-    geometryProps.onCarriagewayChange(value, aggregateVisible);
+    geometryProps.onCarriagewayChange(value, aggregateVisible || ownerAvailable);
   };
   const newReference = highwayProps.detourRefId;
   const canonicalMatches = new Set(aggregateEventSegments?.filter(segment => segment.flood_id === newReference).map(segment => segment.event_id));
@@ -383,7 +397,7 @@ export function MapFormSections({
           setDetourRefId={value => {
             if (!splitSaveGuard) highwayProps.setDetourRefId(value);
           }}
-          onDetourCarriagewayChange={aggregateVisible ? changeDetourShape : highwayProps.onDetourCarriagewayChange}
+          onDetourCarriagewayChange={aggregateVisible || ownerAvailable ? changeDetourShape : highwayProps.onDetourCarriagewayChange}
           setDetourDirectionMode={value => {
             if (aggregateSelected && (editingSplit || splitSaveGuard)) {
               setSplitModeNotice("ปิดแผงทิศที่กำลังแก้ก่อนเปลี่ยนทิศทางเดินรถ");
@@ -408,7 +422,9 @@ export function MapFormSections({
               <FloodSaveError validation={floodValidation} target="flood-geometry-validation-target" />
             </div>
           )}
+          {ownerSelected && <SplitOwnerSignIn owner={owner} signOutDisabled={editingSplit || splitSaveGuard} />}
           {aggregateVisible && <AggregateDividedDetourDraft
+            requestDraft={ownerReady ? owner.requester : undefined}
             shared={{ name: highwayProps.detourName, mode: highwayProps.detourDirectionMode, eventId: canonicalEventId }}
             referenceResolved={!newReference || Boolean(canonicalEventId)}
             selected={aggregateSelected} record={aggregateRecord}
