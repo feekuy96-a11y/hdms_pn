@@ -1,5 +1,6 @@
 // Private-host runtime entry. Not mounted or deployed by this repository.
 import { createPrivateOwnerSession, createGoTrueOwnerAuth } from "./private-owner-session.mjs";
+import { createOwnerD1SessionStore } from "./owner-d1-session-store.mjs";
 import { createOwnerSessionRpcStore } from "./owner-session-rpc-store.mjs";
 import { b64, digest, hmac, hmacKey, unb64, utf8 } from "./owner-private-web-crypto.mjs";
 
@@ -20,30 +21,38 @@ export function createOwnerPrivateHost(env, { disposable = false, testNoSendOtp,
   if (env?.HDMS_OWNER_PRIVATE_SESSION_ENABLED !== "1" || (testNoSendOtp && !disposable)) throw new Error("private_session_disabled");
   const site = origin(env.HDMS_OWNER_PRIVATE_SITE_ORIGIN, disposable, true);
   const authOrigin = origin(env.HDMS_OWNER_AUTH_ORIGIN, disposable, false);
-  const storeOrigin = origin(env.HDMS_OWNER_STORE_ORIGIN, disposable, false);
-  if (new Set([site,authOrigin,storeOrigin]).size !== 3 || /(^|\.)github\.io$/i.test(new URL(site).hostname) ||
+  if (site===authOrigin || /(^|\.)github\.io$/i.test(new URL(site).hostname) ||
       !safeSiteUid.test(env.HDMS_OWNER_AUTH_UID ?? "") || typeof env.HDMS_OWNER_AUTH_EMAIL !== "string" ||
       !/^[^\s@]+@[^\s@]+$/.test(env.HDMS_OWNER_AUTH_EMAIL) || !env.HDMS_OWNER_AUTH_PUBLIC_KEY ||
-      !env.HDMS_OWNER_STORE_ISSUER || !env.HDMS_OWNER_STORE_AUDIENCE || !scoped(env.HDMS_OWNER_STORE_ROLE))
-    throw new Error("invalid_owner_host_configuration");
+      !env.HDMS_OWNER_STORE_ISSUER) throw new Error("invalid_owner_host_configuration");
   const cookieKey = unb64(env.HDMS_OWNER_SESSION_COOKIE_KEY);
   const encryptionKey = unb64(env.HDMS_OWNER_STORE_ENCRYPTION_KEY);
-  const gatewayKey = unb64(env.HDMS_OWNER_STORE_ASSERTION_KEY);
-  if ([cookieKey,encryptionKey,gatewayKey].some(k => k.length !== 32) ||
-      new Set([b64(cookieKey),b64(encryptionKey),b64(gatewayKey)]).size !== 3)
+  if (cookieKey.length!==32 || encryptionKey.length!==32 || b64(cookieKey)===b64(encryptionKey))
     throw new Error("invalid_owner_host_key_configuration");
-  const signer = hmacKey(gatewayKey);
-  const getServiceAssertion = async raw => {
-    const issued = Math.floor(Date.now()/1000); // Gateway JWT never uses a caller/test operation clock.
-    const signed = b64(utf8(JSON.stringify({ alg:"HS256", typ:"JWT" }))) + "." + b64(utf8(JSON.stringify({
-      iss: env.HDMS_OWNER_STORE_ISSUER, aud: env.HDMS_OWNER_STORE_AUDIENCE, role:"hdms_owner_session_executor",
-      iat: issued, exp: issued+20, bodyHash:await digest(raw),
-    })));
-    return signed + "." + await hmac(signer, signed);
-  };
-  const store = createOwnerSessionRpcStore({ gatewayOrigin:storeOrigin, encryptionKey, getServiceAssertion,
-    expectedNonceIssuer:env.HDMS_OWNER_STORE_ISSUER, allowDisposableLoopback:disposable,
-    transport:env.HDMS_OWNER_STORE_TRANSPORT ?? "POSTGREST" });
+
+  let store;
+  if (env.HDMS_OWNER_STORE_TRANSPORT==="D1_NATIVE") {
+    store=createOwnerD1SessionStore({db:env.DB,encryptionKey,expectedNonceIssuer:env.HDMS_OWNER_STORE_ISSUER});
+  } else {
+    const storeOrigin=origin(env.HDMS_OWNER_STORE_ORIGIN,disposable,false);
+    if (new Set([site,authOrigin,storeOrigin]).size!==3 || !env.HDMS_OWNER_STORE_AUDIENCE || !scoped(env.HDMS_OWNER_STORE_ROLE))
+      throw new Error("invalid_owner_host_configuration");
+    const gatewayKey=unb64(env.HDMS_OWNER_STORE_ASSERTION_KEY);
+    if (gatewayKey.length!==32 || [b64(cookieKey),b64(encryptionKey)].includes(b64(gatewayKey)))
+      throw new Error("invalid_owner_host_key_configuration");
+    const signer=hmacKey(gatewayKey);
+    const getServiceAssertion=async raw=>{
+      const issued=Math.floor(Date.now()/1000);
+      const signed=b64(utf8(JSON.stringify({alg:"HS256",typ:"JWT"})))+"."+b64(utf8(JSON.stringify({
+        iss:env.HDMS_OWNER_STORE_ISSUER,aud:env.HDMS_OWNER_STORE_AUDIENCE,role:"hdms_owner_session_executor",
+        iat:issued,exp:issued+20,bodyHash:await digest(raw),
+      })));
+      return signed+"."+await hmac(signer,signed);
+    };
+    store=createOwnerSessionRpcStore({gatewayOrigin:storeOrigin,encryptionKey,getServiceAssertion,
+      expectedNonceIssuer:env.HDMS_OWNER_STORE_ISSUER,allowDisposableLoopback:disposable,
+      transport:env.HDMS_OWNER_STORE_TRANSPORT ?? "POSTGREST"});
+  }
   const provider = createGoTrueOwnerAuth({ origin:authOrigin, key:env.HDMS_OWNER_AUTH_PUBLIC_KEY,
     sendDisabled:env.HDMS_OWNER_OTP_SEND_ENABLED !== "1", allowDisposableLoopback:disposable });
   const auth = testNoSendOtp ? { ...provider, requestOtp:testNoSendOtp } : provider;
