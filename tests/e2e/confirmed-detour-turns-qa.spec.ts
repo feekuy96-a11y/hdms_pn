@@ -148,7 +148,7 @@ test("private editor binds missing #2 without changing step text, #1/#3 or the r
   });
   await page.goto(pageUrl + "editor/");
   const guidance = page.getByRole("main", { name: "คำแนะนำทางเลี่ยง" });
-  const pin = guidance.locator(".hdms-confirmed-turn-pin");
+  const pin = guidance.locator(".hdms-confirmed-turn-pin:not(.qa-tentative-turn)");
   const draft = page.getByLabel("คำแนะนำเดิมทิศนี้");
   const status = page.getByRole("status");
   const apply = page.getByRole("button", { name: "ยืนยันในร่าง", exact: true });
@@ -191,7 +191,7 @@ test("private editor binds missing #2 without changing step text, #1/#3 or the r
   await expect(page.getByRole("list", { name: "รายการจุดเลี้ยว" }).getByRole("button", { name: "2. เบี่ยงซ้ายหลังป้ายสมมุติ" })).toBeFocused();
   await page.screenshot({ path: info.outputPath("bind-existing-step-2.png"), fullPage: true });
 
-  await click(page.getByRole("button", { name: "เปลี่ยนหมุดกับคำแนะนำข้อ 2", exact: true }));
+  await click(page.getByRole("button", { name: "ย้ายหมุดกับคำแนะนำข้อ 2", exact: true }));
   await place(6.85533, 101.244);
   await expect(pin).toHaveCount(2);
   await expect(forwardPins[1]).toHaveCount(0);
@@ -214,4 +214,91 @@ test("private editor binds missing #2 without changing step text, #1/#3 or the r
   await expect(pin).toHaveCount(2);
   await expect(forwardPins[1]).toHaveCount(0);
   expect(requests).toEqual([]);
+});
+
+test("confirmed and tentative turn positions support native mouse/touch drag, cancel and reconfirm", async ({ page, isMobile }, info) => {
+  await page.goto(pageUrl + "editor/");
+  const map = page.locator("#map");
+  const source = page.locator("#source");
+  const status = page.getByRole("status");
+  const selected = page.getByLabel("คำแนะนำเดิมทิศนี้");
+  const confirmed = map.getByRole("button", { name: /^จุดเลี้ยว 2:/ });
+  const tentative = map.getByRole("button", { name: /^หมุดร่างข้อ 2:/ });
+  const pin3 = map.getByRole("button", { name: /^จุดเลี้ยว 3:/ });
+  const apply = page.getByRole("button", { name: "ยืนยันในร่าง", exact: true });
+  const cancel = page.getByRole("button", { name: "ยกเลิกการย้ายหมุด" });
+  const press = (locator: ReturnType<typeof page.locator>) => isMobile ? locator.tap() : locator.click();
+  const clickMapAtCenter = async () => {
+    const b = (await map.boundingBox())!;
+    const position = { x: b.width / 2 - 35, y: b.height / 2 - 26 };
+    if (isMobile) await map.tap({ position }); else await map.click({ position });
+  };
+  const drag = async (marker: ReturnType<typeof page.locator>, dx: number, dy: number) => {
+    await marker.scrollIntoViewIfNeeded();
+    const box = (await marker.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    if (isMobile) {
+      const cdp = await page.context().newCDPSession(page);
+      try {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+        for (let i = 1; i <= 8; i++) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + dx * i / 8, y: y + dy * i / 8 }] });
+        }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } finally { await cdp.detach(); }
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 8 });
+      await page.mouse.up();
+    }
+  };
+  await press(page.getByRole("button", { name: "ผูกหมุดกับคำแนะนำข้อ 2", exact: true }));
+  await clickMapAtCenter();
+  await expect(tentative).toBeVisible();
+  const initialDraft = await source.textContent();
+  await drag(tentative, 18, -3);
+  await expect(status).toContainText("ก่อนยืนยันหมุด");
+  await expect(source).not.toHaveText(initialDraft!);
+  await expect(selected).toHaveValue("ab-missing");
+  await expect(confirmed).toHaveCount(0);
+  await press(apply);
+  await expect(confirmed).toHaveAttribute("data-turn-id", "ab-missing");
+  const confirmedText = await source.textContent();
+  const oldTransform = await confirmed.locator("..").getAttribute("style");
+  const sibling = await pin3.locator("..").getAttribute("style");
+
+  await drag(confirmed, 0, 45);
+  await expect(status).toContainText("หากจุดจริงอยู่นอกเส้นให้แก้แนวเส้นก่อน");
+  await expect(confirmed.locator("..")).toHaveAttribute("style", oldTransform!);
+  await expect(source).toHaveText(confirmedText!);
+  await expect(tentative).toHaveCount(0);
+
+  await drag(confirmed, 57, -9);
+  await expect(status).toContainText("ผิดลำดับ");
+  await expect(confirmed.locator("..")).toHaveAttribute("style", oldTransform!);
+  await expect(source).toHaveText(confirmedText!);
+
+  await drag(confirmed, -18, 3);
+  await expect(status).toContainText("ก่อนยืนยันหมุด");
+  await expect(page.locator("#map-selection")).toHaveText("ข้อ 2 · เบี่ยงซ้ายหลังป้ายสมมุติ");
+  await expect(tentative).toHaveAttribute("data-turn-id", "ab-missing");
+  await expect(confirmed).toHaveCount(0);
+  await expect(source).not.toHaveText(confirmedText!);
+  await press(cancel);
+  await expect(status).toContainText("คืนตำแหน่งหมุดก่อนย้าย");
+  await expect(confirmed.locator("..")).toHaveAttribute("style", oldTransform!);
+  await expect(source).toHaveText(confirmedText!);
+
+  await drag(confirmed, -18, 3);
+  await expect(tentative).toBeVisible();
+  await press(apply);
+  await expect(confirmed).toHaveAttribute("data-turn-id", "ab-missing");
+  await expect(confirmed.locator("..")).not.toHaveAttribute("style", oldTransform!);
+  await expect(pin3.locator("..")).toHaveAttribute("style", sibling!);
+  await page.screenshot({ path: info.outputPath("drag-review-confirmed.png"), fullPage: true });
+  await press(page.getByRole("button", { name: "B → A", exact: true }));
+  await expect(confirmed).toHaveCount(0);
+  await expect(map.getByRole("button", { name: /^จุดเลี้ยว 1: เบี่ยงซ้ายขากลับ/ })).toBeVisible();
 });
