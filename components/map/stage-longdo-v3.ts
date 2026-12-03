@@ -15,6 +15,21 @@ export const LONGDO_VECTOR_PROFILES = ["osm", "political", "traffic"] as const;
 export type LongdoVectorProfile = typeof LONGDO_VECTOR_PROFILES[number];
 export type LongdoVectorFailurePhase = "handshake-timeout" | "paint-timeout" | "renderer-reported-failure";
 
+type RendererReason = "invalid-init" | "webgl2-unavailable" | "sdk-script-load" | "sdk-unavailable" | "sdk-init" | "paint-check-error" | "paint-unconfirmed" | "webgl-context-lost";
+function boundedRendererReason(value: unknown): RendererReason | undefined {
+  switch (value) {
+    case "invalid-init":
+    case "webgl2-unavailable":
+    case "sdk-script-load":
+    case "sdk-unavailable":
+    case "sdk-init":
+    case "paint-check-error":
+    case "paint-unconfirmed":
+    case "webgl-context-lost":
+      return value;
+  }
+}
+
 export function readCombinedBasemapMode() {
   if (typeof window === "undefined" ||
     process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0" || process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "0" || !longdoVectorKey()) return false;
@@ -36,6 +51,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   const oldIsolation = container.style.isolation;
   delete container.dataset.hdmsLongdoVectorFailurePhase;
   delete container.dataset.hdmsLongdoVectorFailureProfile;
+  delete container.dataset.hdmsLongdoVectorFailureReason;
   const raster = map.getPane("tilePane");
   const oldVisibility = raster?.style.visibility ?? "";
   const iframe = document.createElement("iframe");
@@ -75,7 +91,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   // bounded grace period without extending the higher-cost SDK/paint stage.
   let timeout = setTimeout(() => fail("handshake-timeout"), RENDERER_STARTUP_TIMEOUT_MS);
 
-  function fail(phase: LongdoVectorFailurePhase) {
+  function fail(phase: LongdoVectorFailurePhase, reason?: RendererReason) {
     if (closed || failed) return;
     failed = true;
     clearTimeout(timeout);
@@ -83,6 +99,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     // Do not copy message payloads or infer a particular provider/WebGL cause.
     container.dataset.hdmsLongdoVectorFailurePhase = phase;
     container.dataset.hdmsLongdoVectorFailureProfile = profile;
+    if (reason) container.dataset.hdmsLongdoVectorFailureReason = reason;
     onFailure(phase);
   }
 
@@ -108,7 +125,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
       timeout = setTimeout(() => fail("paint-timeout"), VECTOR_PAINT_TIMEOUT_MS);
       sync("init");
     }
-    if (event.data.type === "failed" && connected) return fail("renderer-reported-failure");
+    if (event.data.type === "failed" && connected) return fail("renderer-reported-failure", boundedRendererReason(event.data.reason));
     if (event.data.type !== "painted" || !connected || ready) return;
     ready = true;
     clearTimeout(timeout);
