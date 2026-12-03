@@ -3,11 +3,11 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { ActionButton } from "@/components/admin/ui";
 import { prepareDraftWrite, privateDraftRequest, uncertainWrite, type PendingDraftWrite, type DraftPage, type DraftRecord, type DraftShared, type DraftRequester } from "@/lib/aggregate-detour-draft-api";
 import { encodeSplitDetourPhoto, SplitDetourApiError, type SplitDetourSavedDirection } from "@/lib/split-detour-api";
-import { DividedDetourLocalEditor } from "./DividedDetourLocalEditor";
+import { DividedDetourLocalEditor, type SplitRouteServices } from "./DividedDetourLocalEditor";
 import type { DividedDetourDirectionDraft, DividedDetourDirectionPersistence } from "./divided-detour-direction-draft";
 
 // Independent opt-in: the older bridge remains usable without these keys.
-const metadataFields = process.env.NEXT_PUBLIC_HDMS_SPLIT_DETOUR_METADATA === "1";
+const loopbackMetadataFields = process.env.NEXT_PUBLIC_HDMS_SPLIT_DETOUR_METADATA === "1";
 const toEditor = (saved?: SplitDetourSavedDirection): DividedDetourDirectionDraft | undefined => saved && ({
   start: saved.start.coord, end: saved.end.coord, line: saved.line,
   routeNote: saved.routeNote, guidance: saved.guidance, roadSide: saved.roadSide,
@@ -16,8 +16,11 @@ const toEditor = (saved?: SplitDetourSavedDirection): DividedDetourDirectionDraf
     end: { url: saved.end.url, caption: saved.end.caption, photoCoord: saved.end.photoCoord, area: saved.end.area } },
 });
 
-export function AggregateDividedDetourDraft({ shared, referenceResolved, selected, record, onRecord, onHydrate, hasUnsavedStandardGeometry, map, editing, onEditingChange, onSaveGuard, requestDraft = privateDraftRequest }: {
+export function AggregateDividedDetourDraft({ shared, referenceResolved, selected, record, onRecord, onHydrate, hasUnsavedStandardGeometry, map, editing, onEditingChange, onSaveGuard, requestDraft = privateDraftRequest, routeServices, metadataFields = loopbackMetadataFields }: {
   shared: DraftShared; referenceResolved: boolean; selected: boolean; requestDraft?: DraftRequester;
+  routeServices?: SplitRouteServices | null;
+  /** The qualified host can explicitly choose the receiver with the side metadata contract. */
+  metadataFields?: boolean;
   editing: boolean; onEditingChange: (editing: boolean) => void; onSaveGuard: (guard: boolean) => void;
   hasUnsavedStandardGeometry: boolean;
   record: DraftRecord | null; onRecord: (next: DraftRecord | null) => void;
@@ -120,7 +123,7 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
     </ul>}
     {record && <p role="status" className="text-sm">เปิดร่าง: {record.shared.name}</p>}
     {selected && <DividedDetourLocalEditor key={resetEditor} map={{ ...map, detourDirectionMode: record?.shared.mode ?? shared.mode }}
-      onEditingChange={onEditingChange}
+      onEditingChange={onEditingChange} routeServices={routeServices}
       persistence={{ metadataFields, drafts: { ab: toEditor(record?.details.ab), ba: toEditor(record?.details.ba) }, saveDirection }} />}
   </section>;
 }

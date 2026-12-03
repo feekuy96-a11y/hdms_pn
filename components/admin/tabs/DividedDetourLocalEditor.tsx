@@ -263,8 +263,15 @@ function LocalEndpointInfo({ label, value, update, controlled, onPickPhoto, pick
   </div>;
 }
 
-async function snapActivePath(start: XY, end: XY, via: XY[]) {
-  const line = await calculateRoadSnappedRoute(start, end, via);
+export type SplitRouteServices = {
+  snap: typeof calculateRoadSnappedRoute;
+  advice: typeof generateAutoDetourAdvice;
+};
+
+const legacyRouteServices: SplitRouteServices = { snap: calculateRoadSnappedRoute, advice: generateAutoDetourAdvice };
+
+async function snapActivePath(services: SplitRouteServices, start: XY, end: XY, via: XY[]) {
+  const line = await services.snap(start, end, via);
   if (line.length < 2 || line.length > 300 || !isAdviceOnDrawnRoute([start, end], [line[0], line.at(-1)!]))
     throw new Error("แนวที่คำนวณไม่ตรงกับหมุดหรือมีจุดเกินกำหนด ไม่ได้แทนแนวเดิม");
   // Same 12 m matching tolerance as the existing route alignment helper.
@@ -284,9 +291,10 @@ function roadVertexVia(line: XY[], event: DraftVertex): XY[] {
     ...selectRouteCornerWaypoints(line.slice(pivot), 8)];
 }
 
-export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: {
+export function DividedDetourLocalEditor({ map, persistence, onEditingChange, routeServices = legacyRouteServices }: {
   map: MapState;
   persistence?: DividedDetourDirectionPersistence;
+  routeServices?: SplitRouteServices | null;
   onEditingChange?: (editing: boolean) => void;
 }) {
   const editorId = useId();
@@ -339,7 +347,8 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
   }, []);
   const persisted = Boolean(persistence);
-  const [roadMode, setRoadMode] = useState(persisted);
+  const [useRoadMode, setRoadMode] = useState(persisted);
+  const roadMode = useRoadMode && Boolean(routeServices);
   const [swapPending, setSwapPending] = useState(false);
   const runDirectionalTool = useCallback(async (
     run: (value: Draft, side: Side) => Promise<Partial<Draft>>,
@@ -383,9 +392,10 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
         throw new Error("ใช้เครื่องมือเลือกหมุดหากต้องการย้ายต้นทางหรือปลายทาง");
       const updated = updateLocalDraftVertex(value,event);
       if (updated.path === value.path) return {};
-      return snapActivePath(draft.start,draft.end,roadVertexVia(validLine(updated),event));
+      if (!routeServices) throw new Error("ยังไม่ได้เปิดบริการคำนวณตามถนน");
+      return snapActivePath(routeServices, draft.start,draft.end,roadVertexVia(validLine(updated),event));
     }, "คำนวณจุดดัดตามถนนให้ทิศนี้แล้ว ตรวจแนวเส้นก่อนบันทึก");
-  }, [editGeometry, roadMode, persisted, runDirectionalTool]);
+  }, [editGeometry, roadMode, persisted, routeServices, runDirectionalTool]);
   const savedPhoto = Boolean(active?.value.endpoints?.start?.url || active?.value.endpoints?.end?.url);
   const canSwap = Boolean(active && readyDirectionGeometry(active.value) && !savedPhoto);
   const swap = () => {
@@ -511,7 +521,8 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     const draft = readyDirectionGeometry(value);
     if (!draft) throw new Error("กรุณาตรวจหมุดและยืนยันแนวเส้นของทิศนี้ก่อนวิเคราะห์คำแนะนำ");
     const reverse = side === "reverse";
-    const description = await generateAutoDetourAdvice(
+    if (!routeServices) throw new Error("ยังไม่ได้เปิดบริการวิเคราะห์คำแนะนำ");
+    const description = await routeServices.advice(
       reverse ? draft.end : draft.start, reverse ? draft.start : draft.end,
       reverse ? [] : draft.line, undefined, [], reverse ? draft.line : undefined,
       reverse ? "REVERSE_ONLY" : "FORWARD_ONLY",
@@ -530,7 +541,8 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     const draft = readyDirectionGeometry(value);
     const via = draft ? draft.line.slice(1, -1) : [];
     if (via.length > 20) throw new Error("แนวเส้นมีจุดมากเกินกว่าที่ส่งคำนวณตามถนนได้โดยไม่ทิ้งจุด");
-    return snapActivePath(start, end, via);
+    if (!routeServices) throw new Error("ยังไม่ได้เปิดบริการคำนวณตามถนน");
+    return snapActivePath(routeServices, start, end, via);
   }, "คำนวณแนวเส้นของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
 
   const importDirection: React.ChangeEventHandler<HTMLInputElement> = event => {
@@ -659,16 +671,17 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
           </section>
           <fieldset className={layout.routeTools}>
             <legend className={layout.legend}>จัดการเส้นบนแผนที่</legend>
+            {persistence && !routeServices && <p className="text-xs">ยังไม่เปิดคำนวณตามถนนและวิเคราะห์คำแนะนำอัตโนมัติ ใช้การดัดเส้นอิสระและกรอกคำแนะนำเองได้</p>}
             {persistence && <fieldset className={layout.card}>
               <legend className={layout.legend}>หาแนวเส้นทางอัตโนมัติ</legend>
-              <ActionButton variant="primary" className="min-h-11 w-full" disabled={lineSize < 2} onClick={()=>void calculateDirection()}>
+              <ActionButton variant="primary" className="min-h-11 w-full" disabled={!routeServices || lineSize < 2} onClick={()=>void calculateDirection()}>
                 <Navigation size={15} aria-hidden="true" /> คำนวณตามถนน
               </ActionButton>
             </fieldset>}
             {persistence && <fieldset className={layout.card}>
               <legend className={layout.legend}>แนวเส้นบนแผนที่</legend>
               <div className="flex flex-wrap gap-2" role="group" aria-label="โหมดแก้แนวเส้นทิศนี้">
-                <ActionButton className="min-h-11" active={roadMode} aria-pressed={roadMode}
+                <ActionButton className="min-h-11" active={roadMode} aria-pressed={roadMode} disabled={!routeServices}
                   onClick={()=>{setRoadMode(true);setDeletingVertices(false);}}>โหมดตามถนน</ActionButton>
                 <ActionButton className="min-h-11" active={!roadMode} aria-pressed={!roadMode}
                   onClick={()=>{setRoadMode(false);setDeletingVertices(false);}}>ดัดเส้นอิสระ</ActionButton>
@@ -715,7 +728,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
           </label>
           <fieldset className={layout.guidance}>
             <legend className={layout.legend}>คำแนะนำสำหรับประชาชน · {desc[0]}</legend>
-            {persistence && <ActionButton className={`min-h-11 ${layout.analyze}`} disabled={!readyDirectionGeometry(active.value)} variant="primary" onClick={() => void analyzeDirection()}>
+            {persistence && <ActionButton className={`min-h-11 ${layout.analyze}`} disabled={!routeServices || !readyDirectionGeometry(active.value)} variant="primary" onClick={() => void analyzeDirection()}>
               <Sparkles size={16} aria-hidden="true" /> วิเคราะห์คำแนะนำ
             </ActionButton>}
             <label className="block">
