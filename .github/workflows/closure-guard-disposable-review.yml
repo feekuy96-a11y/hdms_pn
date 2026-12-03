@@ -1,0 +1,31 @@
+name: One-off closure guard PostgreSQL review
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/closure-guard-disposable-review.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native-review:
+    if: github.head_ref == 'codex/private-closure-guard-review-fixtures'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out the exact hardened fixture revision
+        uses: actions/checkout@v4
+        with:
+          ref: 08c471dbdc2c0fcc424b36f7edee356a2636c526
+          persist-credentials: false
+      - name: Run genuine native PostgreSQL transactions on loopback
+        shell: bash
+        working-directory: docs/qa/private-closure-compatibility
+        run: |
+          set -euo pipefail
+          bin=$(find /usr/lib/postgresql -maxdepth 2 -type d -name bin -print | sort -V | tail -1)
+          test -x "$bin/postgres"
+          "$bin/postgres" --version
+          python3 run.py "$bin" ./fixtures
