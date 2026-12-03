@@ -20,7 +20,7 @@ export default function Fixture(){
   };
   return <main><p>ทดสอบสมมุติเท่านั้น ไม่ส่งข้อมูล</p>
     <ConfirmedTurnPublicationReview enabled scope={{routeId:"DT-test",direction:"FORWARD",draftId:"D2-fixture"}} request={request}/>
-    <output data-testid="qa-command">{last}</output></main>;
+    <pre data-testid="qa-command">{last}</pre></main>;
 }`;
 await mkdir("app/qa-confirmed-turn-review");
 await writeFile("app/qa-confirmed-turn-review/page.tsx",page,{flag:"wx"});
