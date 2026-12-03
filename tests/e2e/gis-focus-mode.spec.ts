@@ -2062,7 +2062,7 @@ test("real citizen Focus shows only current reviewed point #2 through actual map
   await page.route("**/functions/v1/hdms-api", req => req.fulfill({ json: payload }));
   await page.route("**/__synthetic-focus-turn-qa?*", async req => {
     const url = new URL(req.request().url());
-    const direction = url.searchParams.get("direction") === "FORWARD" ? "FORWARD" : "REVERSE";
+    const direction = url.searchParams.get("direction") === "FORWARD" ? "FORWARD" as const : "REVERSE" as const;
     const isForward = direction === "FORWARD";
     const revision = (isForward ? "a" : "b").repeat(64);
     expect(url.searchParams.get("routeId")).toEqual("D-2043");
