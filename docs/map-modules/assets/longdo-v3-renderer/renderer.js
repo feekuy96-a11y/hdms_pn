@@ -7,18 +7,17 @@
   const query = new URLSearchParams(location.search).getAll("profile");
   const profile = query.length === 0 ? "osm" : query.length === 1 ? query[0] : "";
   if (!["osm", "political", "traffic"].includes(profile)) return;
-  const send = (type) => window.parent.postMessage({ channel, type, profile }, origin);
+  const send = (type, reason) => window.parent.postMessage({ channel, type, profile, ...(reason ? { reason } : {}) }, origin);
   let started = false;
   let map;
   let live = false;
   let failed = false;
   let stopTraffic = () => {};
   let trafficIdle = false;
-  const fail = () => {
+  const fail = (reason) => {
     if (failed) return;
     failed = true;
-    stopTraffic();
-    send("failed");
+    try { stopTraffic(); } finally { send("failed", reason); }
   };
   let ready = false;
   let view;
@@ -35,22 +34,24 @@
     camera = next;
   };
   function start(browserKey) {
-    if (!/^[A-Za-z0-9_-]{16,128}$/.test(browserKey)) return fail();
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(browserKey)) return fail("invalid-init");
     const canvas = document.createElement("canvas");
-    const gl = canvas.getContext("webgl2");
-    if (!gl) return fail();
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    try {
+      const gl = canvas.getContext("webgl2");
+      if (!gl) return fail("webgl2-unavailable");
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch { return fail("webgl2-unavailable"); }
 
     const src = new URL("https://api.longdo.com/map3/");
     src.searchParams.set("key", browserKey);
     const script = document.createElement("script");
     script.src = src.href;
-    script.onerror = fail;
+    script.onerror = () => fail("sdk-script-load");
     script.onload = () => {
       try {
         const sdk = window.longdo;
         const base = profile === "political" ? sdk?.Layers?.POLITICAL : sdk?.Layers?.OSM;
-        if (!base || !sdk.EventName?.Ready || !sdk.EventName?.Idle || (profile === "traffic" && !sdk.Layers.TRAFFIC)) return fail();
+        if (!base || !sdk.EventName?.Ready || !sdk.EventName?.Idle || (profile === "traffic" && !sdk.Layers.TRAFFIC)) return fail("sdk-unavailable");
         map = new sdk.Map({ placeholder: host, layer: base,
           zoom: Math.max(0, view.zoom - 1), location: { lon: view.lon, lat: view.lat },
           input: false, lastView: false, language: "th", ui: sdk.UiComponent?.None, canvasContextAttributes: {preserveDrawingBuffer:true} });
@@ -104,7 +105,7 @@
                   !trafficRenderer.getSource("traffic") || !trafficRenderer.isSourceLoaded("traffic") ||
                   trafficRenderer.getLayer("traffic-forward")?.source !== "traffic" ||
                   trafficRenderer.getLayer("traffic-reverse")?.source !== "traffic") return;
-            } catch { return fail(); }
+            } catch { return fail("paint-check-error"); }
           }
           const renderedCanvas = host.querySelector("canvas");
           if (!renderedCanvas) return;
@@ -120,7 +121,7 @@
               if (data[i+3] > 200) distinct.add(`${data[i] >> 4},${data[i+1] >> 4},${data[i+2] >> 4}`);
             }
             if (distinct.size < 4) return;
-          } catch { return fail(); }
+          } catch { return fail("paint-check-error"); }
           const x = host.clientWidth / 2, y = host.clientHeight / 2;
           let lngDelta;
           try {
@@ -139,12 +140,12 @@
           const sampling = setInterval(() => { if (live || failed) clearInterval(sampling); else verifyPaint(); }, 150);
           setTimeout(() => {
             clearInterval(sampling);
-            if (profile === "traffic" && !live) fail();
+            if (profile === "traffic" && !live) fail("paint-unconfirmed");
           }, 20_000);
         });
         map.Event.bind(sdk.EventName.Idle, verifyPaint);
-        host.addEventListener("webglcontextlost", fail, { capture: true });
-      } catch { fail(); }
+        host.addEventListener("webglcontextlost", () => fail("webgl-context-lost"), { capture: true });
+      } catch { fail("sdk-init"); }
     };
     document.head.append(script);
   }

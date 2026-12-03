@@ -23,10 +23,10 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   let backgroundColor = "rgb(220, 232, 225)";
   Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({backgroundColor})});
   let stop: (()=>void) | undefined;
-  function emit(type: string, changes: {origin?: string; source?: object; profile?: string} = {}) {
+  function emit(type: string, changes: {origin?: string; source?: object; profile?: string; reason?: unknown} = {}) {
     const e = new Event("message");
     Object.assign(e,{origin:changes.origin ?? renderer,source:changes.source ?? frame.contentWindow,
-      data:{channel:"hdms-longdo-osm-v3",type,profile:changes.profile ?? "traffic",ignored:"fixture_not_a_diagnostic"}});
+      data:{channel:"hdms-longdo-osm-v3",type,reason:changes.reason,profile:changes.profile ?? "traffic",ignored:"fixture_not_a_diagnostic"}});
     session.dispatchEvent(e);
   }
   try {
@@ -96,6 +96,15 @@ test("renderer startup and vector paint each have their own fallback timeout", (
     expect(fallback.mock.callCount()).toBe(3);
     expect(ready.mock.callCount()).toBe(1);
     expect(raster.style.visibility).toBe("");
+    for (const [payload, accepted] of [["webgl2-unavailable", "webgl2-unavailable"], ["sdk-script-load", "sdk-script-load"], ["sdk-init", "sdk-init"], ["paint-unconfirmed", "paint-unconfirmed"], ["fixture_secret_not_a_reason", undefined], [{ secret: "fixture" }, undefined]] as const) {
+      stop();
+      stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback,"traffic",true);
+      expect(container.dataset.hdmsLongdoVectorFailureReason).toBeUndefined();
+      emit("listen");
+      emit("failed",{reason:payload});
+      expect(container.dataset.hdmsLongdoVectorFailurePhase).toBe("renderer-reported-failure");
+      expect(container.dataset.hdmsLongdoVectorFailureReason).toBe(accepted);
+    }
   } finally {
     stop?.();
     mock.reset();
