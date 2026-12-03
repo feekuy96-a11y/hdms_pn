@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 const base = process.env.BASE_PATH || "";
+const normalCombined = process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_NORMAL === "1" &&
+  process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW !== "0" && process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED !== "0" &&
+  Boolean(process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY || process.env.NEXT_PUBLIC_LONGDO_MAP_KEY);
 const coords = [[101.233, 6.839], [101.241, 6.846]];
 const byProvider = {
   terrain: /^https:\/\/a\.tile\.opentopomap\.org\//,
@@ -74,7 +77,12 @@ test(`${portal} ${terrainEnabled ? "explicit terrain preview" : "standard"} shar
   const camera = await routeState.getAttribute("data-public-layer-opacities");
   await layerButton.click();
   await expect(selector).toHaveValue("longdo");
-  await expect(selector.getByRole("option")).toHaveText(terrainEnabled ? ["Longdo", "ถนน OSM", "ดาวเทียม", "ภูมิประเทศ OpenTopoMap (ทดลอง)"] : ["Longdo", "ถนน OSM", "ดาวเทียม"]);
+  const normalSeven = !terrainEnabled && normalCombined;
+  await expect(selector.getByRole("option")).toHaveText([
+    "Longdo", "ถนน OSM", "ดาวเทียม",
+    ...(terrainEnabled || normalSeven ? ["ภูมิประเทศ OpenTopoMap (ทดลอง)"] : []),
+    ...(normalSeven ? ["Longdo OSM Vector (ทดลอง)", "เขตการปกครอง Longdo (ทดลอง)", "Longdo OSM Vector + จราจร (ทดลอง)"] : []),
+  ]);
   await expect(selector).toBeVisible();
   await selector.focus();
   await expect(selector).toBeFocused();
