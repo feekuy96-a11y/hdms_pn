@@ -268,6 +268,45 @@ test("archive timeout does not auto-fetch backup and closing cancels its pending
   expect(backups).toBe(1);
 });
 
+test("archive body timeout after 200 headers offers only the manual backup", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-12-01T18:15:00Z") });
+  await page.addInitScript(() => {
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (typeof input !== "string" || !input.startsWith("https://archive-api.open-meteo.com/v1/archive?")) {
+        return realFetch(input, init);
+      }
+      const body = new ReadableStream<Uint8Array>({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode('{"daily":'));
+          init?.signal?.addEventListener("abort", () => stream.error(init.signal?.reason), { once: true });
+          document.documentElement.dataset.weatherTestHeadersReceived = "yes";
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 200, headers: { "Content-Type": "application/json" } }));
+    };
+  });
+  let backups = 0;
+  await page.route(backupEndpoint, async route => {
+    backups++;
+    await route.fulfill({ headers: cors, json: backupFixture });
+  });
+  await page.goto(root);
+  await page.getByRole("button", { name: title, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: title });
+  const backup = dialog.getByRole("button", { name: backupName, exact: true });
+  await expect(page.locator("html")).toHaveAttribute("data-weather-test-headers-received", "yes");
+  await expect(dialog.getByRole("status")).toContainText("กำลังโหลดข้อมูลย้อนหลัง");
+  await page.clock.fastForward(23_000);
+  await expect(backup).toBeVisible();
+  expect(backups).toBe(0);
+  await expect(dialog.getByRole("table")).toHaveCount(0);
+  await backup.click();
+  await expect(dialog.getByRole("table")).toBeVisible();
+  await expect(dialog.getByText(/ข้อมูลสำรองจากค่าพยากรณ์ที่เก็บย้อนหลัง/)).toBeVisible();
+  expect(backups).toBe(1);
+});
+
 test("backup reuses only the rounded coordinates after explicit location permission", async ({ page, context }) => {
   await page.clock.setFixedTime(new Date("2026-12-01T18:15:00Z"));
   await context.grantPermissions(["geolocation"]);
