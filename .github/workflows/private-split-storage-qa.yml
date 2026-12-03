@@ -1,0 +1,49 @@
+name: Private split native touch disposable Storage QA
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - '.github/workflows/private-split-storage-qa.yml'
+      - 'scripts/*private-split-storage*'
+      - 'tests/e2e/private-split-real-storage.spec.ts'
+permissions:
+  contents: read
+jobs:
+  disposable-storage:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/private-split-touch-storage-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.8.0
+      - name: Use the exact release candidate plus verified disposable test files
+        run: |
+          set -Eeuo pipefail
+          qa_revision="$(git rev-parse HEAD)"
+          git fetch origin refs/pull/244/head
+          test "$(git rev-parse FETCH_HEAD)" = '23fc32c49b6b86132b6c0a532f3913c53aa9704c'
+          git switch --detach FETCH_HEAD
+          git checkout "$qa_revision" -- scripts/private-split-storage.playwright.cjs scripts/qa-private-split-storage-acl.mjs scripts/qa-private-split-storage-transport.mjs scripts/run-private-split-storage-qa.sh tests/e2e/private-split-real-storage.spec.ts
+          test "$(git rev-parse HEAD)" = '23fc32c49b6b86132b6c0a532f3913c53aa9704c'
+          node --test tests/backend/split-detour-loopback*.test.mjs tests/backend/split-detour-side-fields.test.mjs tests/backend/split-detour-aggregate-contract.test.mjs
+      - name: Install locked app and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run local PostgreSQL, Storage, Edge and browser flow
+        run: bash scripts/run-private-split-storage-qa.sh
