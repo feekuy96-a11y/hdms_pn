@@ -51,10 +51,10 @@ test("divided preview map/touch edits only active local side and dismiss restore
     else await map.click({ position });
     if (isMobile && !await local.isVisible()) await formTab.tap();
   }
-  await pick("เลือก ต้นทาง A บนแผนที่", 0.55);
+  await pick("เลือกจุด A", 0.55);
   await expect(startA).toHaveValue(/^-?\d+\.\d+, -?\d+\.\d+$/);
   await expect(endB).toHaveValue("");
-  await pick("เลือก ปลายทาง B บนแผนที่", 0.69);
+  await pick("เลือกจุด B", 0.69);
   await expect(endB).toHaveValue(/^-?\d+\.\d+, -?\d+\.\d+$/);
   const [start, end] = await Promise.all([startA.inputValue(), endB.inputValue()]);
   expect(start).not.toBe(end);
@@ -113,14 +113,14 @@ test("divided preview map/touch edits only active local side and dismiss restore
   const b = local.getByRole("region", { name: "แผงแก้ร่างทิศ B → A", exact: true });
   const startB = b.getByRole("textbox", { name: /^ต้นทาง B/ });
   await expect(startB).toHaveValue("");
-  await pick("เลือก ต้นทาง B บนแผนที่", 0.74);
+  await pick("เลือกจุด B", 0.74);
   await expect(startB).toHaveValue(/^-?\d+\.\d+, -?\d+\.\d+$/);
   await b.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }).click();
   await local.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
   await expect(startB).toHaveValue("");
   const endA = b.getByRole("textbox", { name: /^ปลายทาง A/ });
-  await pick("เลือก ต้นทาง B บนแผนที่", 0.73);
-  await pick("เลือก ปลายทาง A บนแผนที่", 0.60);
+  await pick("เลือกจุด B", 0.73);
+  await pick("เลือกจุด A", 0.60);
   const reverseStart = await startB.inputValue();
   expect(reverseStart).not.toBe(end);
   await expect(endA).not.toHaveValue(start);
@@ -196,7 +196,15 @@ test("divided local photos and notes remain independent across four endpoint slo
   const liveCount = () => page.evaluate(() =>
     (window as Window & { __hdmsPhotoLive?: Set<string> }).__hdmsPhotoLive?.size);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1cAAAAASUVORK5CYII=", "base64");
+  const showPoint = async (panel: Awaited<ReturnType<typeof open>>, point: string) => {
+    const [role,letter] = point.split(" ");
+    const tab=panel.getByRole("group",{name:"เลือกจุดเพื่อกรอกข้อมูลภาพ",exact:true})
+      .getByRole("button",{name:`จุด ${letter} (${role})`,exact:true});
+    if(isMobile)await tab.tap();else await tab.click();
+    await expect(tab).toHaveAttribute("aria-pressed","true");
+  };
   const attach = async (panel: Awaited<ReturnType<typeof open>>, point: string, filename: string) => {
+    await showPoint(panel,point);
     await panel.getByLabel("รูป" + point, { exact: true }).setInputFiles({ name: filename, mimeType: "image/png", buffer: png });
     const img = panel.getByRole("img", { name: "พรีวิวรูป " + point });
     await expect(img).toHaveAttribute("src", /^blob:/);
@@ -207,10 +215,12 @@ test("divided local photos and notes remain independent across four endpoint slo
   let forward = await a();
   await attach(forward, "ต้นทาง A", "fixture-a-start.png");
   await attach(forward, "ปลายทาง B", "fixture-a-end.png");
+  await showPoint(forward,"ต้นทาง A");
   await forward.getByLabel("คำบรรยายต้นทาง A", { exact: true }).fill("คำบรรยาย A ไป");
+  await showPoint(forward,"ปลายทาง B");
   await forward.getByLabel("คำบรรยายปลายทาง B", { exact: true }).fill("ปลายทางฝั่งไป");
   await forward.getByLabel("หมายเหตุสำหรับทิศนี้").fill("ข้อมูลขาไป");
-  await expect.poll(liveCount).toBe(2);
+  await expect.poll(liveCount).toBe(1);
   await save();
   await expect.poll(liveCount).toBe(0);
 
@@ -218,39 +228,53 @@ test("divided local photos and notes remain independent across four endpoint slo
   await expect(reverse.getByRole("img")).toHaveCount(0);
   await attach(reverse, "ต้นทาง B", "fixture-b-start.png");
   await attach(reverse, "ปลายทาง A", "fixture-b-end.png");
+  await showPoint(reverse,"ต้นทาง B");
   await reverse.getByLabel("คำบรรยายต้นทาง B", { exact: true }).fill("คำบรรยาย B กลับ");
+  await showPoint(reverse,"ปลายทาง A");
   await reverse.getByLabel("คำบรรยายปลายทาง A", { exact: true }).fill("ปลายทางฝั่งกลับ");
   await save();
   await expect.poll(liveCount).toBe(0);
 
   forward = await a();
   await expect(forward.getByText("fixture-a-start.png", { exact: true })).toBeVisible();
+  await showPoint(forward,"ปลายทาง B");
+  await expect(forward.getByText("fixture-a-start.png", { exact: true })).toHaveCount(0);
+  await expect.poll(liveCount).toBe(1);
   await expect(forward.getByText("fixture-a-end.png", { exact: true })).toBeVisible();
+  await showPoint(forward,"ต้นทาง A");
   await forward.getByLabel("รูปต้นทาง A", { exact: true }).setInputFiles({
     name: "fixture-not-an-image.txt", mimeType: "text/plain", buffer: Buffer.from("not an image"),
   });
   await expect(forward.getByText(/เลือกไฟล์ PNG, JPEG หรือ WebP/)).toBeVisible();
   await expect(forward.getByText("fixture-a-start.png", { exact: true })).toBeVisible();
+  await showPoint(forward,"ต้นทาง A");
   await expect(forward.getByLabel("คำบรรยายต้นทาง A", { exact: true })).toHaveValue("คำบรรยาย A ไป");
+  await showPoint(forward,"ปลายทาง B");
   await expect(forward.getByLabel("คำบรรยายปลายทาง B", { exact: true })).toHaveValue("ปลายทางฝั่งไป");
   await expect(forward.getByLabel("หมายเหตุสำหรับทิศนี้")).toHaveValue("ข้อมูลขาไป");
   await attach(forward, "ต้นทาง A", "fixture-replacement.png");
-  await expect.poll(liveCount).toBe(2);
+  await expect.poll(liveCount).toBe(1);
   await cancel();
   await expect.poll(liveCount).toBe(0);
   forward = await a();
   await expect(forward.getByText("fixture-a-start.png", { exact: true })).toBeVisible();
   await expect(forward.getByText("fixture-replacement.png")).toHaveCount(0);
   await forward.getByRole("button", { name: "ลบรูปต้นทาง A", exact: true }).click();
-  await expect.poll(liveCount).toBe(1);
+  await expect.poll(liveCount).toBe(0);
+  await expect(forward.getByText("fixture-a-start.png",{exact:true})).toHaveCount(0);
+  await showPoint(forward,"ปลายทาง B");
   await expect(forward.getByText("fixture-a-end.png", { exact: true })).toBeVisible();
+  await showPoint(forward,"ต้นทาง A");
   await expect(forward.getByLabel("คำบรรยายต้นทาง A", { exact: true })).toHaveValue("คำบรรยาย A ไป");
   await save();
   await expect.poll(liveCount).toBe(0);
   reverse = await b();
   await expect(reverse.getByText("fixture-b-start.png", { exact: true })).toBeVisible();
+  await showPoint(reverse,"ปลายทาง A");
   await expect(reverse.getByText("fixture-b-end.png", { exact: true })).toBeVisible();
+  await showPoint(reverse,"ต้นทาง B");
   await expect(reverse.getByLabel("คำบรรยายต้นทาง B", { exact: true })).toHaveValue("คำบรรยาย B กลับ");
+  await showPoint(reverse,"ปลายทาง A");
   await expect(reverse.getByLabel("คำบรรยายปลายทาง A", { exact: true })).toHaveValue("ปลายทางฝั่งกลับ");
   await cancel();
   await expect.poll(liveCount).toBe(0);

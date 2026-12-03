@@ -1,3 +1,5 @@
+import { ArrowLeftRight, Camera, Clock3, MapPin, Navigation, Plus, Sparkles } from "lucide-react";
+import layout from "./DividedDetourEditor.module.css";
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { calculateRoadSnappedRoute, extractDirectionalAdviceForEdit, generateAutoDetourAdvice, haversineDistanceKm, isAdviceOnDrawnRoute, selectRouteCornerWaypoints } from "@/lib/gis-utils";
 import { matchApprovedNavigationAnchors } from "@/supabase/functions/_shared/google-maps-ordered-anchors";
@@ -16,6 +18,26 @@ type Side = "forward" | "reverse";
 type PhysicalSide = "left" | "right";
 type Point = "" | string;
 type Endpoint = "start" | "end";
+const photoCoordinates = (value?: string) => {
+  const [lat="",lon=""] = (value ?? "").split(",");
+  return [lat.trim(),lon.trim()];
+};
+export function nearestSplitInsertIndex(line: readonly XY[], target: XY): number | undefined {
+  if (line.length < 2 || line.length >= 300) return undefined;
+  const xScale = Math.cos(target[1] * Math.PI / 180);
+  let winner: number | undefined, distance = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i-1], b = line[i];
+    const ax = (a[0]-target[0])*xScale, ay = a[1]-target[1];
+    const dx = (b[0]-a[0])*xScale, dy = b[1]-a[1];
+    const size = dx*dx+dy*dy;
+    if (!size) continue;
+    const scale = Math.max(0,Math.min(1,-(ax*dx+ay*dy)/size));
+    const state = (ax+dx*scale)**2 + (ay+dy*scale)**2;
+    if (state < distance) { distance=state; winner=i; }
+  }
+  return winner;
+}
 type EndpointInfo = { photo?: File; url?: string; note?: string; photoCoord?: string; area?: SplitDetourArea };
 export type LocalDividedDetourDraft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string; durationMinutes?: string; surfaceCondition?: string; googleMapsUrl?: string };
 type Draft = LocalDividedDetourDraft;
@@ -189,6 +211,8 @@ function LocalEndpointInfo({ label, value, update, controlled, onPickPhoto, pick
   label: string; value: EndpointInfo; update: (patch: EndpointInfo) => void; controlled: boolean;
 }) {
   const [error, setError] = useState(false);
+  const [lat,lon] = photoCoordinates(value.photoCoord);
+  const writePhoto = (a: string,b: string) => update({photoCoord:a || b ? `${a}, ${b}` : undefined});
   const pickPhoto: React.ChangeEventHandler<HTMLInputElement> = e => {
     const file = e.currentTarget.files?.[0];
     e.currentTarget.value = "";
@@ -200,45 +224,43 @@ function LocalEndpointInfo({ label, value, update, controlled, onPickPhoto, pick
     setError(false);
     update({ photo: file, url: undefined });
   };
-  return <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
-    <legend className="px-1 text-sm font-bold text-slate-100">ข้อมูล{label}</legend>
-    {controlled
-      ? <DetourPointPhotoInput label={value.photo || value.url ? "เปลี่ยนรูป" : "เพิ่มรูป"} ariaLabel={`รูป${label}`}
-          compact onChange={pickPhoto} />
-      : <label className="block text-sm text-slate-200">รูป{label}
-          <input type="file" accept="image/png,image/jpeg,image/webp" className={inputStyle} onChange={pickPhoto} />
-        </label>}
-    {error && <p role="status" className="text-xs text-amber-200">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน {controlled ? 2 : 5} MB</p>}
-    {(value.photo || value.url) && <div className="space-y-1">
-      {value.photo ? <>
-        <LocalEndpointPhoto file={value.photo} label={label} practice={!controlled} />
-        <p className="break-all text-xs text-slate-300">{value.photo.name}</p>
-      </> : <img src={value.url} referrerPolicy="no-referrer" alt={`รูปที่บันทึกไว้ ${label}`}
-        className="max-h-24 max-w-full rounded object-contain" />}
-      <button type="button" className={buttonStyle} onClick={() => { update({ photo: undefined, url: undefined }); setError(false); }}>ลบรูป{label}</button>
-    </div>}
-    {showMetadata && <details className="space-y-2">
-      <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">พิกัดรูปและพื้นที่{label}</summary>
-      <label className="block text-sm text-slate-200">พิกัดรูป{label} (ละติจูด, ลองจิจูด)
-        <input className={inputStyle} maxLength={80} value={value.photoCoord ?? ""} onChange={e => update({ photoCoord: e.currentTarget.value })} />
-      </label>
+  return <div className="min-w-0 space-y-3">
+    {showMetadata && <fieldset className={layout.card}>
+      <legend className={layout.legend}>พิกัดและพื้นที่{label}</legend>
       <div className="flex flex-wrap gap-2">
-        {onPickPhoto && <ActionButton className="min-h-11" onClick={onPickPhoto}>ปักพิกัดรูปบนแผนที่</ActionButton>}
-        <ActionButton className="min-h-11" disabled={!pickFrom || !coordinates(pickFrom)} onClick={() => update({ photoCoord: pickFrom })}>
-          ใช้พิกัดหมุด{label}
-        </ActionButton>
+        <ActionButton className="min-h-11" disabled={!pickFrom || !coordinates(pickFrom)} onClick={() => update({ photoCoord: pickFrom })}>ดึงพิกัดจากหมุด{label}</ActionButton>
+        {onPickPhoto && <ActionButton className="min-h-11" onClick={onPickPhoto}>ปักหมุดภาพบนแผนที่</ActionButton>}
       </div>
-      {([["subdistrict", "ตำบล"], ["district", "อำเภอ"], ["province", "จังหวัด"]] as const).map(([key, name]) => (
-        <label key={key} className="block text-sm text-slate-200">{name}
-          <input className={inputStyle} maxLength={120} value={value.area?.[key] ?? ""}
-            onChange={e => update({ area: { ...value.area, [key]: e.currentTarget.value } })} />
-        </label>
-      ))}
-    </details>}
-    <label className="block text-sm text-slate-200">คำบรรยาย{label}
-      <input className={inputStyle} maxLength={160} value={value.note ?? ""} onChange={e => update({ note: e.currentTarget.value })} />
-    </label>
-  </fieldset>;
+      <div className="grid grid-cols-2 gap-2">
+        <label>ละติจูด (Lat)<input aria-label={`ละติจูดรูป${label}`} className={inputStyle} inputMode="decimal" maxLength={32} value={lat} onChange={e => writePhoto(e.currentTarget.value,lon)} /></label>
+        <label>ลองจิจูด (Lon)<input aria-label={`ลองจิจูดรูป${label}`} className={inputStyle} inputMode="decimal" maxLength={32} value={lon} onChange={e => writePhoto(lat,e.currentTarget.value)} /></label>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {([["subdistrict", "ตำบล"], ["district", "อำเภอ"], ["province", "จังหวัด"]] as const).map(([key, name]) => (
+          <label key={key}>{name}<input className={inputStyle} maxLength={120} value={value.area?.[key] ?? ""}
+            onChange={e => update({ area: {...value.area,[key]:e.currentTarget.value} })} /></label>
+        ))}
+      </div>
+    </fieldset>}
+    <fieldset className={layout.card}>
+      <legend className={layout.legend}>ภาพถ่ายประกอบและคำอธิบาย · {label}</legend>
+      {controlled ? <DetourPointPhotoInput label={value.photo || value.url ? "เปลี่ยนรูป" : `แนบภาพ${label}`} ariaLabel={`รูป${label}`}
+          compact onChange={pickPhoto} />
+        : <label>รูป{label}<input type="file" accept="image/png,image/jpeg,image/webp" className={inputStyle} onChange={pickPhoto} /></label>}
+      {error && <p role="alert" className="text-xs text-amber-600">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน {controlled ? 2 : 5} MB</p>}
+      {(value.photo || value.url) && <div className="space-y-1">
+        {value.photo ? <>
+          <LocalEndpointPhoto file={value.photo} label={label} practice={!controlled} />
+          <p className="break-all text-xs">{value.photo.name}</p>
+        </>
+          : <img src={value.url} referrerPolicy="no-referrer" alt={`รูปที่บันทึกไว้ ${label}`} className="max-h-24 max-w-full rounded object-contain" />}
+        <button type="button" className={buttonStyle} onClick={() => { update({ photo: undefined, url: undefined }); setError(false); }}>ลบรูป{label}</button>
+      </div>}
+      <label className="block">จุดสังเกตหรือคำอธิบาย
+        <input aria-label={`คำบรรยาย${label}`} className={inputStyle} maxLength={160} value={value.note ?? ""} onChange={e => update({note:e.currentTarget.value})} />
+      </label>
+    </fieldset>
+  </div>;
 }
 
 async function snapActivePath(start: XY, end: XY, via: XY[]) {
@@ -269,6 +291,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
 }) {
   const editorId = useId();
   const [active, setActive] = useState<Active | null>(null);
+  const [photoTab,setPhotoTab] = useState<Endpoint>("start");
   const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>({});
   const [saveState, setSaveState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const editing = active !== null;
@@ -294,7 +317,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
   const bridge = useContext(DividedDraftMapContext);
   const setOverlay = bridge?.setOverlay, setMode = bridge?.setMode;
   const mapMode = bridge?.mode, picked = bridge?.picked;
-  const pending = useRef<{ endpoint: "start" | "end"; before?: DraftPick | null; photo?: boolean } | null>(null);
+  const pending = useRef<{ endpoint: Endpoint | "vertex"; before?: DraftPick | null; photo?: boolean } | null>(null);
   const beginPick = (endpoint: "start" | "end", photo = false) => {
     pending.current = { endpoint, before: picked, photo };
     setMode?.(localDraftPickMode);
@@ -404,13 +427,21 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     if (!request) return;
     if (picked && picked !== request.before && picked.mode === localDraftPickMode) {
       pending.current = null;
+      if (request.endpoint === "vertex") {
+        const coord: XY = [picked.lon,picked.lat];
+        const index = active ? nearestSplitInsertIndex(validLine(active.value),coord) : undefined;
+        if (index !== undefined) onVertex({kind:"insert",index,coord});
+        setMode?.(null);
+        return;
+      }
+      const endpoint = request.endpoint;
       if (request.photo) startTransition(() => setActive(current => current && ({
         ...current, value: { ...current.value, endpoints: { ...current.value.endpoints,
-          [request.endpoint]: { ...current.value.endpoints?.[request.endpoint], photoCoord: anchor(picked.lat, picked.lon) } } },
+          [endpoint]: { ...current.value.endpoints?.[endpoint], photoCoord: anchor(picked.lat, picked.lon) } } },
       })));
-      else startTransition(() => editGeometry(value => updateLocalDraftPin(value, request.endpoint, picked.lat, picked.lon)));
+      else startTransition(() => editGeometry(value => updateLocalDraftPin(value, endpoint, picked.lat, picked.lon)));
     } else if (mapMode !== localDraftPickMode) pending.current = null;
-  }, [picked, mapMode, editGeometry]);
+  }, [picked,mapMode,editGeometry,active,onVertex,setMode]);
 
   useEffect(() => {
     if (!active || !setOverlay || saveState.busy) return;
@@ -430,6 +461,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     if (pending.current) { pending.current = null; setMode?.(null); }
   }, [setMode]);
   const open = (side: Side) => {
+    setPhotoTab("start");
     setLastConfirmed(null);
     setSwapPending(false);
     setRoadMode(Boolean(persistence));
@@ -546,6 +578,12 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     }
   };
   const desc = active ? captions[active.side] : null;
+  const pointLetters = active?.side === "reverse" ? ["B","A"] : ["A","B"];
+  const photoIndex = photoTab === "start" ? 0 : 1;
+  const pickVertex = () => {
+    pending.current={endpoint:"vertex",before:picked};
+    setMode?.(localDraftPickMode);
+  };
   const lineSize = active ? validLine(active.value).length : 0;
   const editorHeading = persistence ? "จัดการทางเลี่ยงแยกฝั่ง" : "แก้ร่างทางเลี่ยงแยกฝั่ง";
   return (
@@ -581,23 +619,13 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
         บันทึกทิศ {captions[lastConfirmed][0]} แล้ว
       </p>}
       {active && desc && (
-        <section id={editorId} aria-label={`${persistence ? "แผงแก้ไขทิศ" : "แผงแก้ร่างทิศ"} ${desc[0]}`} onKeyDown={e => {
+        <section id={editorId} data-split-detour-editor aria-label={`${persistence ? "แผงแก้ไขทิศ" : "แผงแก้ร่างทิศ"} ${desc[0]}`} onKeyDown={e => {
           if (e.key === "Escape") { e.preventDefault(); close(); }
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
           <h4 className="text-sm font-bold text-slate-100">{sideLabel(active.side)} · {desc[0]}</h4>
           <fieldset disabled={saveState.busy || tool.busy} className="min-w-0 space-y-2">
-          <label className="block text-sm text-slate-200">{desc[1]} (ละติจูด, ลองจิจูด)
-            <input className={inputStyle} value={active.value.start} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e => write("start", e.currentTarget.value)} />
-          </label>
-          {bridge && <button type="button" className={buttonStyle} onClick={() => beginPick("start")}>เลือก {desc[1]} บนแผนที่</button>}
-          <label className="block text-sm text-slate-200">{desc[2]} (ละติจูด, ลองจิจูด)
-            <input className={inputStyle} value={active.value.end} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e => write("end", e.currentTarget.value)} />
-          </label>
-          {bridge && <>
-            <button type="button" className={buttonStyle} onClick={() => beginPick("end")}>เลือก {desc[2]} บนแผนที่</button>
-          </>}
           {persistence && <div className="space-y-2">
-            <ActionButton className="min-h-11" disabled={!canSwap} onClick={() => setSwapPending(true)}>สลับหมุด A ↔ B เฉพาะทิศนี้</ActionButton>
+            <ActionButton className="min-h-11" disabled={!canSwap} onClick={() => setSwapPending(true)}><ArrowLeftRight size={16} aria-hidden="true" /> สลับ A ↔ B</ActionButton>
             {savedPhoto && <p className="text-xs text-slate-300">สลับไม่ได้เมื่อมีรูปที่บันทึกไว้ รูปและข้อมูลเดิมยังอยู่ครบ</p>}
             {swapPending && canSwap && <fieldset className="space-y-2 rounded-lg border border-amber-600 p-2">
               <legend className="text-sm font-semibold">ยืนยันสลับเฉพาะทิศ {desc[0]}</legend>
@@ -606,37 +634,68 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
               <ActionButton className="min-h-11" onClick={() => setSwapPending(false)}>ไม่สลับ</ActionButton>
             </fieldset>}
           </div>}
-          <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
-            <legend className="px-1 text-sm font-bold text-slate-100">เครื่องมือปรับจุดดัดเส้น</legend>
-            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ เครื่องมือแก้เฉพาะทิศนี้ ตรวจแนวเส้นก่อนบันทึก</p>
-            {persistence && <div className="flex flex-wrap gap-2" role="group" aria-label="โหมดแก้แนวเส้นทิศนี้">
-              <ActionButton className="min-h-11" active={roadMode} aria-pressed={roadMode}
-                onClick={() => { setRoadMode(true); setDeletingVertices(false); }}>โหมดตามถนน</ActionButton>
-              <ActionButton className="min-h-11" active={!roadMode} aria-pressed={!roadMode}
-                onClick={() => { setRoadMode(false); setDeletingVertices(false); }}>ดัดเส้นอิสระ</ActionButton>
-            </div>}
-            <div className="flex flex-wrap gap-2">
-              {persistence && <ActionButton className="min-h-11" disabled={lineSize < 2}
-                onClick={() => void calculateDirection()}>คำนวณตามถนน</ActionButton>}
-              {bridge && <>
-                <ActionButton className="min-h-11" aria-pressed={!deletingVertices} active={!deletingVertices} disabled={lineSize < 2}
-                  onClick={() => setDeletingVertices(false)}>ลากจุดดัด</ActionButton>
-                <ActionButton className="min-h-11" variant="danger" aria-pressed={deletingVertices} active={deletingVertices} disabled={lineSize < 3}
-                  onClick={() => setDeletingVertices(!deletingVertices)}>ลบจุดดัด</ActionButton>
-              </>}
-              <ActionButton className="min-h-11" disabled={lineSize < 2 || lineSize >= 300} onClick={addMidpoint}>เพิ่มจุดกึ่งกลางอัตโนมัติ</ActionButton>
-              {persistence && lineSize === 2 && !active.value.path.trim() && (
-                <ActionButton className="min-h-11" onClick={() => editGeometry(value => ({ ...value, path: lineText(validLine(value)) }))}>
-                  ใช้เส้นตรงระหว่างหมุด
-                </ActionButton>
-              )}
+          <div className="grid gap-3" aria-label="หมุดต้นทางและปลายทางของฝั่งนี้">
+            {(["start","end"] as const).map((point,i)=><div className={layout.card} key={point}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2 font-bold">
+                  <span className={i===0 ? layout.start : layout.end}>{pointLetters[i]}</span>
+                  {i===0 ? "จุดเริ่มต้น" : "จุดสิ้นสุด"}
+                </span>
+                {bridge && <button type="button" className={buttonStyle} onClick={()=>beginPick(point)}>เลือกจุด {pointLetters[i]}</button>}
+              </div>
+              <input aria-label={`${desc[i+1]} (ละติจูด, ลองจิจูด)`} placeholder="วางพิกัดจาก Google Maps" className={inputStyle}
+                value={active.value[point]} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e=>write(point,e.currentTarget.value)} />
+            </div>)}
+          </div>
+          <section className={layout.card} aria-label="พิกัด พื้นที่ จุดสังเกต และภาพแยกตามจุด">
+            <h5 className={layout.heading}><Camera size={17} aria-hidden="true" /> พิกัด พื้นที่ จุดสังเกต และภาพแยกตามจุด A / B</h5>
+            <div className={layout.pointPicker} role="group" aria-label="เลือกจุดเพื่อกรอกข้อมูลภาพ">
+              {(["start","end"] as const).map((point,i)=><button type="button" key={point} aria-pressed={photoTab===point}
+                className={buttonStyle} onClick={()=>setPhotoTab(point)}>จุด {pointLetters[i]} ({i===0 ? "ต้นทาง" : "ปลายทาง"})</button>)}
             </div>
-            {deletingVertices && <p role="status" className="text-xs text-slate-300">แตะจุดดัดที่ต้องการลบบนแผนที่ โดยไม่ลบหมุดต้นทางหรือปลายทาง</p>}
-            <div className="flex flex-wrap gap-2">
-              <ActionButton className="min-h-11" disabled={!active.past.length} onClick={() => restoreOrHistory("undo")}>ย้อนกลับ</ActionButton>
-              <ActionButton className="min-h-11" disabled={!active.future.length} onClick={() => restoreOrHistory("redo")}>ทำซ้ำ</ActionButton>
-              <ActionButton className="min-h-11" disabled={sameGeometry(active.original, active.value)} onClick={() => restoreOrHistory("restore")}>คืนค่าแนวเดิม</ActionButton>
-            </div>
+            <LocalEndpointInfo key={photoTab} controlled={!!persistence} showMetadata={persistence?.metadataFields}
+              pickFrom={active.value[photoTab]} onPickPhoto={bridge?()=>beginPick(photoTab,true):undefined}
+              label={desc[photoIndex+1]} value={active.value.endpoints?.[photoTab]??{}} update={patch=>updateInfo(photoTab,patch)} />
+          </section>
+          <fieldset className={layout.routeTools}>
+            <legend className={layout.legend}>จัดการเส้นบนแผนที่</legend>
+            {persistence && <fieldset className={layout.card}>
+              <legend className={layout.legend}>หาแนวเส้นทางอัตโนมัติ</legend>
+              <ActionButton variant="primary" className="min-h-11 w-full" disabled={lineSize < 2} onClick={()=>void calculateDirection()}>
+                <Navigation size={15} aria-hidden="true" /> คำนวณตามถนน
+              </ActionButton>
+            </fieldset>}
+            {persistence && <fieldset className={layout.card}>
+              <legend className={layout.legend}>แนวเส้นบนแผนที่</legend>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="โหมดแก้แนวเส้นทิศนี้">
+                <ActionButton className="min-h-11" active={roadMode} aria-pressed={roadMode}
+                  onClick={()=>{setRoadMode(true);setDeletingVertices(false);}}>โหมดตามถนน</ActionButton>
+                <ActionButton className="min-h-11" active={!roadMode} aria-pressed={!roadMode}
+                  onClick={()=>{setRoadMode(false);setDeletingVertices(false);}}>ดัดเส้นอิสระ</ActionButton>
+              </div>
+            </fieldset>}
+            <fieldset className={layout.card}>
+              <legend className={layout.legend}>เครื่องมือปรับจุดดัดเส้น</legend>
+              <div className="flex flex-wrap gap-2">
+                <ActionButton className="min-h-11" disabled={lineSize<2 || lineSize>=300} onClick={addMidpoint}>เพิ่มจุดกึ่งกลางอัตโนมัติ</ActionButton>
+                {bridge && <ActionButton className="min-h-11" disabled={lineSize<2 || lineSize>=300} onClick={pickVertex}>
+                  <Plus size={15} aria-hidden="true" /> เพิ่มจุดดัดเส้น
+                </ActionButton>}
+                {bridge && <ActionButton className="min-h-11" variant="danger" aria-pressed={deletingVertices} active={deletingVertices}
+                  disabled={lineSize<3} onClick={()=>setDeletingVertices(!deletingVertices)}>ลบจุดดัด</ActionButton>}
+                {persistence && lineSize===2 && !active.value.path.trim() && <ActionButton className="min-h-11"
+                  onClick={()=>editGeometry(value=>({...value,path:lineText(validLine(value))}))}>ใช้เส้นตรงระหว่างหมุด</ActionButton>}
+              </div>
+              {deletingVertices && <p role="status" className="text-xs">แตะจุดดัดที่ต้องการลบบนแผนที่ โดยไม่ลบหมุดต้นทางหรือปลายทาง</p>}
+            </fieldset>
+            <fieldset className={layout.card}>
+              <legend className={layout.legend}>ย้อนกลับและคืนแนวเส้น</legend>
+              <div className="flex flex-wrap gap-2">
+                <ActionButton className="min-h-11" disabled={!active.past.length} onClick={()=>restoreOrHistory("undo")}>ย้อนกลับ</ActionButton>
+                <ActionButton className="min-h-11" disabled={!active.future.length} onClick={()=>restoreOrHistory("redo")}>ทำซ้ำ</ActionButton>
+                <ActionButton className="min-h-11" disabled={sameGeometry(active.original,active.value)} onClick={()=>restoreOrHistory("restore")}>คืนค่าแนวเดิม</ActionButton>
+              </div>
+            </fieldset>
           </fieldset>
           {persistence && <RouteImportControl onImportFile={importDirection} />}
           <details className="space-y-2 rounded-lg border border-surface p-2">
@@ -650,51 +709,45 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
                 onChange={e => write("path", e.currentTarget.value)} />
             </label>
           </details>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <LocalEndpointInfo controlled={!!persistence} showMetadata={persistence?.metadataFields} pickFrom={active.value.start}
-              onPickPhoto={bridge ? () => beginPick("start", true) : undefined} label={desc[1]} value={active.value.endpoints?.start ?? {}} update={patch => updateInfo("start", patch)} />
-            <LocalEndpointInfo controlled={!!persistence} showMetadata={persistence?.metadataFields} pickFrom={active.value.end}
-              onPickPhoto={bridge ? () => beginPick("end", true) : undefined} label={desc[2]} value={active.value.endpoints?.end ?? {}} update={patch => updateInfo("end", patch)} />
-          </div>
           <label className="block text-sm text-slate-200">หมายเหตุสำหรับทิศนี้
             <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
               onChange={e => write("routeNote", e.currentTarget.value)} />
           </label>
-          <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
-            <legend className="px-1 text-sm font-bold text-slate-100">คำแนะนำสำหรับประชาชน · {desc[0]}</legend>
-            {persistence && <ActionButton className="min-h-11" disabled={!readyDirectionGeometry(active.value)} onClick={() => void analyzeDirection()}>
-              วิเคราะห์คำแนะนำ
+          <fieldset className={layout.guidance}>
+            <legend className={layout.legend}>คำแนะนำสำหรับประชาชน · {desc[0]}</legend>
+            {persistence && <ActionButton className={`min-h-11 ${layout.analyze}`} disabled={!readyDirectionGeometry(active.value)} variant="primary" onClick={() => void analyzeDirection()}>
+              <Sparkles size={16} aria-hidden="true" /> วิเคราะห์คำแนะนำ
             </ActionButton>}
             <label className="block">
               <span className="sr-only">{persistence ? "คำแนะนำการเดินทางทิศนี้" : "คำแนะนำการเดินทางทิศนี้ (ร่าง)"}</span>
-              <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
+              <textarea className={inputStyle} rows={6} maxLength={2000} value={active.value.guidance ?? ""}
                 onChange={e => write("guidance", e.currentTarget.value)} />
             </label>
           </fieldset>
-          {persistence?.metadataFields && <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
-            <legend className="px-1 text-sm font-bold text-slate-100">ข้อมูลเดินทางทิศ {desc[0]}</legend>
-            <label className="block text-sm text-slate-200">เวลาเดินทาง (นาที)
+          {persistence?.metadataFields && <fieldset className={layout.guidance}>
+            <legend className={layout.legend}>เวลา สภาพทาง และลิงก์นำทาง · {desc[0]}</legend>
+            <div className={layout.card}><label className={layout.heading}><Clock3 size={16} aria-hidden="true" /> เวลาเดินทาง (นาที)
               <input className={inputStyle} inputMode="numeric" maxLength={4} value={active.value.durationMinutes ?? ""}
                 onChange={e => write("durationMinutes", e.currentTarget.value)} />
-            </label>
-            <label className="block text-sm text-slate-200">สภาพผิวทาง
+            </label></div>
+            <label className="block">สภาพผิวทาง
               <input className={inputStyle} maxLength={500} value={active.value.surfaceCondition ?? ""}
                 onChange={e => write("surfaceCondition", e.currentTarget.value)} />
             </label>
-            <label className="block text-sm text-slate-200">Google Maps URL ที่เจ้าหน้าที่อนุมัติ
+            <div className={layout.card}><label className={layout.heading}><MapPin size={16} aria-hidden="true" /> Google Maps URL ที่เจ้าหน้าที่อนุมัติ
               <input className={inputStyle} type="url" maxLength={4096} value={active.value.googleMapsUrl ?? ""}
                 onChange={e => write("googleMapsUrl", e.currentTarget.value)} />
-            </label>
-            <p className="text-xs text-slate-300">ไม่บังคับกรอก ใช้ลิงก์แบบเต็มที่ใส่พิกัดต้นทาง–ปลายทางของทิศนี้</p>
+            </label><p className="text-xs">ไม่บังคับกรอก ใช้ลิงก์แบบเต็มที่ใส่พิกัดต้นทาง–ปลายทางของทิศนี้</p></div>
           </fieldset>}
+
           {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
           {persistence && !completeDraft && <p className="text-xs text-slate-300">
             ก่อนบันทึกต้องมีหมุดต้นทางและปลายทางคนละจุด มีแนวเส้นที่ยืนยัน และปลายแนวเส้นตรงกับหมุดทั้งสอง{persistence.metadataFields ? " หากกรอกข้อมูลเสริม ให้ตรวจพิกัดรูป เวลา 1–1440 นาที และลิงก์ตามทิศนี้ด้วย" : ""}
           </p>}
           {saveState.error && <p role="alert" className="text-xs text-amber-200">{saveState.error}</p>}
           {saveState.busy && <p role="status" className="text-xs text-slate-300">กำลังบันทึกเฉพาะทิศนี้…</p>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonStyle}
+          <div className={layout.actions} role="group" aria-label="บันทึกและยกเลิกฝั่งนี้">
+            <button type="button" className={`${buttonStyle} ${layout.save}`}
               disabled={persistence ? !completeDraft : !draftIsValid(active.value)}
               onClick={saveCurrent}>{persistence ? `บันทึกทิศ ${desc[0]}` : "เก็บร่างทิศนี้ในหน้านี้"}</button>
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
