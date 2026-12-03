@@ -85,10 +85,13 @@ export function usePublicDashboardData({
       return payload;
     },
     staleTime: 0,
+    retry: false, // A failed public read must not start another expensive display RPC right away.
     refetchOnMount: "always",
     refetchInterval: isPollingActive ? 30 * 60 * 1000 : false,
     refetchIntervalInBackground: false,
   });
+
+  const retryPublicRead = useCallback(() => refetch({ cancelRefetch: false }), [refetch]);
 
   const systemData = snapshot ?? diskSnapshot?.data ?? INITIAL_SYSTEM_DATA;
   useSystemFavicon(
@@ -292,7 +295,7 @@ export function usePublicDashboardData({
     dataUpdatedAt: snapshot !== undefined ? dataUpdatedAt : diskSnapshot?.fetchedAt ?? 0,
     showingSavedDisplay,
     latestReportMs: reports?.latestReportMs ?? null,
-    refetch,
+    refetch: retryPublicRead,
     floodAlbums,
     loadFloodPhotosOnDemand,
     selectedFlood,
