@@ -1,0 +1,29 @@
+name: Focus eligibility epoch reference
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - tools/focus-turn-epoch-reference/**
+      - .github/workflows/qa-focus-turn-epoch-reference.yml
+permissions:
+  contents: read
+jobs:
+  disposable-pg:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-turn-epoch-reference'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run synthetic SQL only on disposable PostgreSQL 16
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-focus-epoch >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-focus-epoch --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-focus-epoch pg_isready -q -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec -i hdms-focus-epoch psql -X -U postgres -v ON_ERROR_STOP=1 -q < tools/focus-turn-epoch-reference/fixture.sql
