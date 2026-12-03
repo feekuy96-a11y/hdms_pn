@@ -21,27 +21,12 @@ unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
 (
   cd "$temp/project"
   supabase init >/dev/null
-  # Synthetic local GoTrue and Mailpit only (no external delivery).
-  mkdir -p supabase/templates
-  printf '<html><body><p>HDMS_OWNER_TEST_CODE: {{ .Token }}</p></body></html>\n' >supabase/templates/split-owner-otp.html
-  python3 - <<'PYCONF'
-from pathlib import Path
-import re
-p=Path("supabase/config.toml")
-s=p.read_text()
-s=re.sub(r'(?m)^site_url\s*=.*$', 'site_url = "https://127.0.0.1:54391"', s, count=1)
-s=re.sub(r'(?m)^email_sent\s*=.*$', 'email_sent = 30', s, count=1)
-a,b=s.split("[auth.email]",1)
-first,sep,rest=b.partition("\n[")
-first=re.sub(r'(?m)^max_frequency\s*=.*$', 'max_frequency = "1s"', first,count=1)
-p.write_text(a+"[auth.email]"+first+sep+rest+'\n[auth.email.template.magic_link]\nsubject = "HDMS disposable OTP"\ncontent_path = "./supabase/templates/split-owner-otp.html"\n')
-PYCONF
   mkdir -p supabase/migrations
   printf 'create table public.doh_flood_events(id text primary key);\n' >supabase/migrations/20260101000000_synthetic_event_fixture.sql
   for f in 20261202142500_private_split_detour_tables.sql 20261202142600_private_split_detour_rpc.sql 20261202143100_private_split_detour_draft_storage.sql; do
     cp "$repo/supabase/migrations/$f" supabase/migrations/
   done
-  supabase start -x studio,imgproxy,realtime,logflare,vector,supavisor,postgres-meta,edge-runtime
+  supabase start -x studio,mailpit,imgproxy,realtime,logflare,vector,supavisor,postgres-meta,edge-runtime
   supabase status -o env >"$temp/project.env"
 ) >/dev/null
 env_read(){ sed -nE 's/^'"$1"'="?([^"]+)"?$/\1/p' "$temp/project.env"; }
@@ -51,6 +36,8 @@ export QA_LOCAL_SERVICE_ROLE_KEY="$(env_read SERVICE_ROLE_KEY)"
 [[ -n "$QA_LOCAL_ANON_KEY" && -n "$QA_LOCAL_SERVICE_ROLE_KEY" ]] || { echo "Local API keys missing"; exit 1; }
 export HDMS_QA_INTEGRATED_OWNER=1
 export HDMS_QA_AUDIT_FILE="$temp/private-request-counts"
+export HDMS_QA_OTP_SINK="$temp/local-otp-delivery.json"
+printf '{}' >"$HDMS_QA_OTP_SINK"
 : >"$HDMS_QA_AUDIT_FILE"
 node --input-type=module - "$temp/synthetic-identities.json" <<'SEED'
 import {writeFileSync} from "node:fs";
@@ -81,7 +68,7 @@ printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSig
   'extendedKeyUsage=serverAuth' 'subjectAltName=IP:127.0.0.1' > "$temp/leaf.ext"
 openssl x509 -req -in "$temp/leaf.csr" -CA "$temp/local-ca.pem" -CAkey "$temp/ca-key.pem" \
   -CAcreateserial -out "$temp/local-leaf.pem" -days 1 -extfile "$temp/leaf.ext" >/dev/null 2>&1
-node scripts/qa-private-split-owner-web-transport.mjs "$temp/local-key.pem" "$temp/local-leaf.pem" "$HDMS_QA_AUDIT_FILE" >"$temp/tls.log" 2>&1 &
+node scripts/qa-private-split-owner-web-transport.mjs "$temp/local-key.pem" "$temp/local-leaf.pem" "$HDMS_QA_AUDIT_FILE" "$HDMS_QA_OTP_SINK" >"$temp/tls.log" 2>&1 &
 tls_pid=$!
 entry="$repo/supabase/functions/hdms-split-detour-drafts/index.ts"
 grep -Fq 'Deno.serve(makeDraftHandler' "$entry"

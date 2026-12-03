@@ -40,41 +40,15 @@ test("actual disposable owner Auth and private Storage across two devices", asyn
   async function signIn(p:Page,email:string, expectOwner:boolean){
     await configure(p);
     const signin=await chooseSplit(p);
-    let id:string|undefined;
-    const mailbox="http://127.0.0.1:54324";
-    const newest=async()=>{
-      const response=await fetch(mailbox+"/api/v1/search?query="+encodeURIComponent("to:"+email),{signal:AbortSignal.timeout(2_000)});
-      if(!response.ok)return;
-      const contents=await response.json();
-      return (contents.messages as Array<{ID:string}>|undefined)?.[0]?.ID;
-    };
-    const previous=await newest();
+    const sink=process.env.HDMS_QA_OTP_SINK!;
+    type Issuance={seq:number;code:string};
+    const newest=():Issuance|undefined=>JSON.parse(readFileSync(sink,"utf8"))[email];
+    const previous=newest()?.seq;
     await signin.getByLabel("อีเมลบัญชีเจ้าของ").fill(email);
     await signin.getByRole("button",{name:"ขอรหัสยืนยัน",exact:true}).click();
-    await expect.poll(async()=>{
-      const candidate=await newest();
-      if(candidate && candidate!==previous){id=candidate;return true;}
-      return false;
-    },{timeout:20_000}).toBe(true);
-    const mail=await fetch(mailbox+"/api/v1/message/"+encodeURIComponent(id!));
-    expect(mail.ok).toBe(true);
-    const message=await mail.json();
-    const variants=[message.Text,message.HTML,message.text,message.html].filter(v=>typeof v==="string");
-    const normalize=(value:string) => value.replace(/=\r?\n/g,"").replace(/=([0-9a-f]{2})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)))
-      .replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi," ").replace(/&#x([0-9a-f]+);/gi,(_,hex)=>String.fromCodePoint(parseInt(hex,16)));
-    const parseCode=(value:string) => normalize(value).match(/HDMS[_ ]OWNER[_ ]TEST[_ ]CODE\s*[:=]?\s*(\d{6,10})|verification code\s*:\s*(\d{6,10})/i)?.slice(1).find(Boolean);
-    let code=variants.map(parseCode).find(Boolean);
-    if(!code){
-      const raw=await fetch(mailbox+"/api/v1/message/"+encodeURIComponent(id!)+"/raw");
-      if(raw.ok)code=parseCode(await raw.text());
-    }
-    if(!code) {
-      const joined=variants.join("\n");
-      const diagnostic={customSubject:(message.Subject??message.subject)==="HDMS disposable OTP",
-        parts:variants.length,hasMarker:/HDMS[_ ]OWNER|HDMS disposable verification code/i.test(joined),
-        hasEmailLink:/\/verify\?|confirm your|log in/i.test(joined)};
-      throw new Error("No numeric code in disposable Mailpit message: "+JSON.stringify(diagnostic));
-    }
+    await expect.poll(()=>{const issuance=newest();return Boolean(issuance&&issuance.seq!==previous);},{timeout:20_000}).toBe(true);
+    const code=newest()?.code;
+    if(!code || !/^\d{6,10}$/.test(code)) throw new Error("Missing actual GoTrue code in disposable fixture sink");
     await signin.getByLabel("รหัสจากอีเมล",{exact:true}).fill(code);
     await signin.getByRole("button",{name:"ยืนยันรหัส",exact:true}).click();
     const side=p.getByRole("button",{name:"ขวาทาง · B → A",exact:true});

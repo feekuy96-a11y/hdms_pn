@@ -45,5 +45,5 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Real disposable GoTrue, Mailpit, PostgreSQL and private Storage
+      - name: Disposable GoTrue verification, PostgreSQL and private Storage
         run: bash scripts/run-private-split-owner-web-qa.sh
