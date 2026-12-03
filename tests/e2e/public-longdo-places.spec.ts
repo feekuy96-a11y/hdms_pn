@@ -1,9 +1,12 @@
+import { mockHdmsRead } from "./hdms-read-fixture";
 import { expect, test } from "@playwright/test";
 
 const root = `${process.env.BASE_PATH ?? ""}/`;
 const enabled = Boolean(process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY?.trim());
 const popupName = "ค้นหาสถานที่และดูชื่อพื้นที่";
 const region = "ต.บาราเฮาะ อ.เมืองปัตตานี จ.ปัตตานี";
+
+test.beforeEach(async ({ page }) => { await mockHdmsRead(page); });
 
 test("public map keeps Longdo place lookup opt-in at build time",async ({page})=>{
   test.skip(enabled,"Build without the browser key");

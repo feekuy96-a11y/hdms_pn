@@ -1,3 +1,4 @@
+import { mockHdmsRead } from "./hdms-read-fixture";
 import { expect, test } from "@playwright/test";
 
 const base = process.env.BASE_PATH || "";
@@ -9,6 +10,8 @@ const fixtureHeaders = { "access-control-allow-origin": "*", "access-control-exp
 const forecast = () => ({
   current: { time: Math.floor(Date.now() / 900_000) * 900, interval: 900, precipitation: 2.5, temperature_2m: 29.1, relative_humidity_2m: 60, wind_speed_10m: 11, weather_code: 61 },
 });
+
+test.beforeEach(async ({ page }) => { await mockHdmsRead(page); });
 
 test("forecast is default-off and never calls the provider in the default build", async ({ page }) => {
   test.skip(enabled || publicEnabled, "Default-off build only");
