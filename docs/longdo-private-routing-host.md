@@ -1,0 +1,7 @@
+# Private Longdo routing host adapter (not mounted)
+
+This draft adds a same-origin HTTP transport guard above the isolated routing contract, not an Edge Function or public admin endpoint. Production may only compose it in an explicitly approved HTTPS owner host. The host must inject an authenticated verified-owner session and a server-only credential supplier. Exact Origin checks protect browser transport; they cannot replace session verification. Missing origin, missing explicit enablement/entitlement/imagery, or non-owner must not reach the provider. No CORS opt-in, close-road adoption, payment change, persistence, or private-provider URL logging.
+
+The fixture serves a real loopback HTTP endpoint and the actual static /admin UI through one origin. Its HttpOnly cookie and provider are synthetic and do not configure production authentication. Separately entered A/B for each direction format distinct requests, staff selects only within the preview, and no saved draft/published record is replaced. Both directions are read-only; availability of provider Routing for HDMS Plan and permitted map imagery remains unverified. This does not authorize storage.
+
+Fixture test uses the existing loopback compile flag + exact query, real browser click, and no production endpoint. Before hosted activation confirm the actual verified-owner adapter on the accepted owner site, Longdo Routing entitlement and provider hard quotas/no charges as applicable, exact origin/imagery rights, and one approved A→B read-only Pattani sample. Keep off if any gate is absent.

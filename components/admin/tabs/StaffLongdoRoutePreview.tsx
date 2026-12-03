@@ -60,7 +60,7 @@ export function staffLongdoFixtureCapability(scenario: StaffLongdoFixture): Staf
       if (readStaffLongdoFixture() !== "transport") throw Error("fixture unavailable");
       const target = new URL("./__fixture-longdo-route", window.location.href);
       const response = await fetch(target, {
-        method: "POST", credentials: "omit", cache: "no-store", redirect: "error", signal,
+        method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error", signal,
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
       });
       if (!response.ok) throw Error("fixture unavailable");
