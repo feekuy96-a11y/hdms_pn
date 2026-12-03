@@ -249,7 +249,10 @@ function LocalEndpointInfo({ label, value, update, controlled, onPickPhoto, pick
         : <label>รูป{label}<input type="file" accept="image/png,image/jpeg,image/webp" className={inputStyle} onChange={pickPhoto} /></label>}
       {error && <p role="alert" className="text-xs text-amber-600">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน {controlled ? 2 : 5} MB</p>}
       {(value.photo || value.url) && <div className="space-y-1">
-        {value.photo ? <LocalEndpointPhoto file={value.photo} label={label} practice={!controlled} />
+        {value.photo ? <>
+          <LocalEndpointPhoto file={value.photo} label={label} practice={!controlled} />
+          <p className="break-all text-xs">{value.photo.name}</p>
+        </>
           : <img src={value.url} referrerPolicy="no-referrer" alt={`รูปที่บันทึกไว้ ${label}`} className="max-h-24 max-w-full rounded object-contain" />}
         <button type="button" className={buttonStyle} onClick={() => { update({ photo: undefined, url: undefined }); setError(false); }}>ลบรูป{label}</button>
       </div>}
