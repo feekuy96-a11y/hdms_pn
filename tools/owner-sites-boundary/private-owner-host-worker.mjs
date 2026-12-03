@@ -1,7 +1,7 @@
 // Private-host runtime entry. Not mounted or deployed by this repository.
 import { createPrivateOwnerSession, createGoTrueOwnerAuth } from "./private-owner-session.mjs";
 import { createOwnerSessionRpcStore } from "./owner-session-rpc-store.mjs";
-import { b64, hmac, hmacKey, unb64, utf8 } from "./owner-private-web-crypto.mjs";
+import { b64, digest, hmac, hmacKey, unb64, utf8 } from "./owner-private-web-crypto.mjs";
 
 const loopback = host => ["localhost", "127.0.0.1", "[::1]"].includes(host);
 const scoped = role => role === "hdms_owner_session_executor";
@@ -33,16 +33,17 @@ export function createOwnerPrivateHost(env, { disposable = false, testNoSendOtp,
       new Set([b64(cookieKey),b64(encryptionKey),b64(gatewayKey)]).size !== 3)
     throw new Error("invalid_owner_host_key_configuration");
   const signer = hmacKey(gatewayKey);
-  const getServiceAssertion = async () => {
+  const getServiceAssertion = async raw => {
     const issued = Math.floor(Date.now()/1000); // Gateway JWT never uses a caller/test operation clock.
     const signed = b64(utf8(JSON.stringify({ alg:"HS256", typ:"JWT" }))) + "." + b64(utf8(JSON.stringify({
       iss: env.HDMS_OWNER_STORE_ISSUER, aud: env.HDMS_OWNER_STORE_AUDIENCE, role:"hdms_owner_session_executor",
-      iat: issued, exp: issued+20,
+      iat: issued, exp: issued+20, bodyHash:await digest(raw),
     })));
     return signed + "." + await hmac(signer, signed);
   };
   const store = createOwnerSessionRpcStore({ gatewayOrigin:storeOrigin, encryptionKey, getServiceAssertion,
-    expectedNonceIssuer:env.HDMS_OWNER_STORE_ISSUER, allowDisposableLoopback:disposable });
+    expectedNonceIssuer:env.HDMS_OWNER_STORE_ISSUER, allowDisposableLoopback:disposable,
+    transport:env.HDMS_OWNER_STORE_TRANSPORT ?? "POSTGREST" });
   const provider = createGoTrueOwnerAuth({ origin:authOrigin, key:env.HDMS_OWNER_AUTH_PUBLIC_KEY,
     sendDisabled:env.HDMS_OWNER_OTP_SEND_ENABLED !== "1", allowDisposableLoopback:disposable });
   const auth = testNoSendOtp ? { ...provider, requestOtp:testNoSendOtp } : provider;

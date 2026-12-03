@@ -7,11 +7,13 @@ const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 export function createOwnerSessionRpcStore({
   gatewayOrigin, getServiceAssertion, encryptionKey, expectedNonceIssuer,
-  allowDisposableLoopback = false, fetchImpl = fetch,
+  allowDisposableLoopback = false, transport = "POSTGREST", fetchImpl = fetch,
 }) {
   const url = new URL(gatewayOrigin);
+  const rpcPath = transport === "POSTGREST" ? "/rpc/hdms_owner_session_store" :
+    transport === "SUPABASE_EDGE" ? "/functions/v1/hdms-owner-session-gateway" : null;
   const disposable = allowDisposableLoopback && url.protocol === "http:" && url.hostname === "127.0.0.1";
-  if ((!disposable && url.protocol !== "https:") || url.origin !== gatewayOrigin ||
+  if (!rpcPath || (!disposable && url.protocol !== "https:") || url.origin !== gatewayOrigin ||
       !(encryptionKey instanceof Uint8Array) || encryptionKey.length !== 32 ||
       typeof getServiceAssertion !== "function" || !expectedNonceIssuer)
     throw new Error("invalid_owner_store_configuration");
@@ -36,13 +38,14 @@ export function createOwnerSessionRpcStore({
     if (!keyPattern.test(key) || (expiry !== null && !Number.isSafeInteger(expiry)))
       throw new Error("owner_store_invalid_input");
     try {
-      const token = await getServiceAssertion();
+      const body = JSON.stringify({ p_op: op, p_key: key, p_exp: expiry, p_sealed: sealed });
+      const token = await getServiceAssertion(body);
       if (typeof token !== "string" || !token) throw new Error();
-      const result = await fetchImpl(gatewayOrigin + "/rpc/hdms_owner_session_store", {
+      const result = await fetchImpl(gatewayOrigin + rpcPath, {
         method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
         headers: { authorization: "Bearer " + token, "content-type": "application/json",
           "accept": "application/json" },
-        body: JSON.stringify({ p_op: op, p_key: key, p_exp: expiry, p_sealed: sealed }),
+        body,
       });
       if (!result.ok) throw new Error();
       return await result.json();

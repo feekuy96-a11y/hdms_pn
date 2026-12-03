@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createServer } from "node:http";
+import { createOwnerSessionGateway } from "../../supabase/functions/hdms-owner-session-gateway/handler.mjs";
 import worker, { createOwnerPrivateHost } from "./private-owner-host-worker.mjs";
-import { b64, utf8 } from "./owner-private-web-crypto.mjs";
+import { b64, digest, hmac, hmacKey, utf8 } from "./owner-private-web-crypto.mjs";
 
 const hostname = "https://127.0.0.1:54391";
 const authOrigin = "http://127.0.0.1:54321";
@@ -30,7 +32,34 @@ test("unconfigured Worker cannot serve the session path or enable send, and moun
   assert.throws(() => createOwnerPrivateHost({ HDMS_OWNER_PRIVATE_SESSION_ENABLED:"1" }, { testNoSendOtp() {} }), /private_session_disabled/);
 });
 
-test("composed private Worker: disposable GoTrue + scoped PostgREST, one owner across two independent client sessions", { skip: !enabled }, async () => {
+test("Edge gateway accepts only server-scoped exact-body assertions", async () => {
+  const key = new Uint8Array(32).fill(5);
+  const now = Math.floor(Date.now()/1000);
+  let invoked = 0;
+  const gateway = createOwnerSessionGateway({ expectedIssuer:"i", expectedAudience:"a", assertionKey:key, now:()=>now,
+    rpc:args=> { invoked++; return args.p_op === "read_session"; } });
+  const url = hostname+"/functions/v1/hdms-owner-session-gateway";
+  const body = JSON.stringify({ p_op:"read_session",p_key:"A".repeat(43),p_exp:null,p_sealed:null });
+  const send = (bearer, rawBody, extras={}) => gateway(new Request(url,{method:"POST",body:rawBody,
+    headers:{ Authorization:"Bearer "+bearer, "Content-Type":"application/json", ...extras }}));
+  async function signed(fields = {}) {
+    const head = b64(utf8(JSON.stringify({alg:"HS256",typ:"JWT"})));
+    const payload = b64(utf8(JSON.stringify({iss:"i",aud:"a",role:"hdms_owner_session_executor",
+      iat:now, exp:now+20, bodyHash:await digest(body), ...fields})));
+    const front = head+"."+payload;
+    return front+"."+await hmac(hmacKey(key),front);
+  }
+  const valid = await signed();
+  assert.equal((await send(valid,body+" ")).status,401);
+  assert.equal((await send(await signed({aud:"foreign"}),body)).status,401);
+  assert.equal((await send(await signed({exp:now}),body)).status,401);
+  assert.equal((await send(valid,body,{Origin:hostname})).status,403);
+  assert.equal(invoked,0);
+  assert.equal((await send(valid,body)).status,200);
+  assert.equal(invoked,1);
+});
+
+test("composed private Worker: disposable GoTrue + scoped PostgREST, one owner across two independent client sessions", { skip: !enabled }, async t => {
   const service = process.env.QA_LOCAL_SERVICE_ROLE_KEY, authKey = process.env.QA_LOCAL_ANON_KEY;
   assert.ok(service && authKey && service !== authKey);
   async function admin(path, body, method = "POST") {
@@ -56,9 +85,38 @@ test("composed private Worker: disposable GoTrue + scoped PostgREST, one owner a
     code = (await admin("generate_link", { type:"magiclink", email })).email_otp;
     sends++;
   } };
-  const a = createOwnerPrivateHost(env, opts);
-  const b = createOwnerPrivateHost(env, opts); // Separate Worker instances; share only the SQL gateway.
+  let edgeCalls = 0;
+  const edge = createServer(async (incoming, outgoing) => {
+    const chunks = [];
+    for await (const chunk of incoming) chunks.push(chunk);
+    const bearer = incoming.headers.authorization;
+    const invoke = createOwnerSessionGateway({ expectedIssuer:env.HDMS_OWNER_STORE_ISSUER,
+      expectedAudience:env.HDMS_OWNER_STORE_AUDIENCE, assertionKey:utf8(process.env.HDMS_PGRST_FIXTURE_KEY),
+      async rpc(args) {
+        edgeCalls++;
+        const saved = await fetch(gatewayOrigin + "/rpc/hdms_owner_session_store", {
+          method:"POST", redirect:"error", headers:{ Authorization:bearer, "Content-Type":"application/json" },
+          body:JSON.stringify(args),
+        });
+        if (!saved.ok) throw new Error("disposable database RPC failed");
+        return saved.json();
+      } });
+    const response = await invoke(new Request(hostname + incoming.url, { method:"POST",
+      headers:incoming.headers, body:Buffer.concat(chunks) }));
+    outgoing.writeHead(response.status, { "Content-Type":"application/json" });
+    outgoing.end(await response.text());
+  });
+  await new Promise(resolve => edge.listen(0,"127.0.0.1",resolve));
+  t.after(() => new Promise(resolve => edge.close(resolve)));
+  const exactEdgeOrigin = "http://127.0.0.1:" + edge.address().port;
+  const viaEdge = { ...env, HDMS_OWNER_STORE_ORIGIN:exactEdgeOrigin, HDMS_OWNER_STORE_TRANSPORT:"SUPABASE_EDGE" };
+  const a = createOwnerPrivateHost(viaEdge, opts);
+  const b = createOwnerPrivateHost(viaEdge, opts); // Separate Worker instances; share only the SQL gateway.
   const status = async (instance, value) => (await instance.handleOwnerSession(request("status", null, value))).json();
+  const untrusted = await fetch(exactEdgeOrigin + "/functions/v1/hdms-owner-session-gateway", { method:"POST",
+    headers:{ "Content-Type":"application/json" }, body:"{}" });
+  assert.equal(untrusted.status,401);
+  assert.equal(edgeCalls,0);
   assert.deepEqual(await status(a), { authenticated:false });
   assert.equal((await a.handleOwnerSession(request("request"))).status, 401);
   assert.equal(sends, 0);
@@ -88,4 +146,5 @@ test("composed private Worker: disposable GoTrue + scoped PostgREST, one owner a
   assert.deepEqual(await status(a, second), { authenticated:true });
   await admin("users/" + owner.id, { ban_duration:"24h" }, "PUT");
   assert.deepEqual(await status(b, second), { authenticated:false });
+  assert.ok(edgeCalls >= 12);
 });

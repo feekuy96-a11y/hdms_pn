@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/owner-private-host-composed-qa.yml
       - tools/owner-sites-boundary/private-owner-host-*
+      - supabase/functions/hdms-owner-session-gateway/**
 permissions:
   contents: read
 jobs:
@@ -37,6 +38,10 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.122.1
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.8.0
+      - run: deno check supabase/functions/hdms-owner-session-gateway/index.ts
       - name: Exercise composed Worker with two isolated data services
         env:
           HDMS_QA_PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -51,7 +56,10 @@ jobs:
           create role hdms_fixture_anon nologin noinherit;
           create role hdms_fixture_gateway login noinherit password 'local-only-fixture';
           grant hdms_fixture_anon, hdms_owner_session_executor to hdms_fixture_gateway;
+          create role hdms_owner_gateway_login login inherit;
+          grant hdms_owner_session_executor to hdms_owner_gateway_login;
           SQL
+          test -z "$(pg -qAt < tools/owner-sites-boundary/owner-session-gateway-acl-review.sql)"
           network="$(docker inspect "$HDMS_QA_PG_CONTAINER" --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}}{{end}}')"
           test -n "$network"
           gateway="$(docker run --rm -d --network "$network" -p 127.0.0.1:45821:3000 \
