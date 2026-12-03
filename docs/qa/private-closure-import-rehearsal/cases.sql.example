@@ -464,7 +464,8 @@ BEGIN
   IF EXISTS (SELECT event_id FROM public.doh_road_closure_records) THEN RAISE EXCEPTION 'non-staff private read'; END IF;
   BEGIN
     INSERT INTO public.doh_road_closure_records(event_id,payload)
-    VALUES ('EV-QA-PUBLISH','{}');
+    VALUES ('EV-QA-PUBLISH',
+      '{"version":1,"eventId":"EV-QA-PUBLISH","roadMode":"MAP_AB","route":"QA route","section":"","reason":"QA reason","note":"","a":{"position":[101,6],"km":"","area":"A","landmark":"A","photo":""},"b":{"position":[101.1,6],"km":"","area":"B","landmark":"B","photo":""},"line":[[101,6],[101.1,6]],"detourIds":[]}');
     RAISE EXCEPTION 'non-staff private write';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
