@@ -133,8 +133,12 @@ begin
     raise exception 'owner_gateway_inherited_legacy_schema_usage';
   end if;
   if not has_schema_privilege('hdms_owner_gateway_login','hdms_owner_gateway','USAGE') or
-     not has_function_privilege('hdms_owner_gateway_login',
-       'hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text)','EXECUTE') or
+     not coalesce(has_function_privilege('hdms_owner_gateway_login',(
+       select p.oid from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='hdms_owner_gateway' and p.proname='hdms_owner_session_store' and p.pronargs=4
+         and p.proargtypes[0]='text'::regtype and p.proargtypes[1]='text'::regtype
+         and p.proargtypes[2]='bigint'::regtype and p.proargtypes[3]='text'::regtype
+     ),'EXECUTE'),false) or
      (select rolcanlogin from pg_roles where rolname='hdms_owner_gateway_login') then
     raise exception 'owner_gateway_inert_scope_invariant_failed';
   end if;
