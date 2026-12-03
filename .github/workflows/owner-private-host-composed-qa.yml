@@ -71,8 +71,8 @@ jobs:
           create table public.legacy_public_fixture(i int);
           create table hdms_private.legacy_private_fixture(i int);
           grant select, insert on public.legacy_public_fixture, hdms_private.legacy_private_fixture to public;
-          create function public.legacy_public_fixture() returns int sql security definer as $$select 1$$;
-          create function hdms_private.legacy_private_fixture() returns int sql security definer as $$select 1$$;
+          create function public.legacy_public_fixture() returns int language sql security definer as $$select 1$$;
+          create function hdms_private.legacy_private_fixture() returns int language sql security definer as $$select 1$$;
           grant execute on function public.legacy_public_fixture(), hdms_private.legacy_private_fixture() to public;
           SQL
           pg < tools/owner-sites-boundary/owner-session-rpc-store.sql
