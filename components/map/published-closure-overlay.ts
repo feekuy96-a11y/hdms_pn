@@ -7,7 +7,7 @@ export interface PublishedClosureOverlay {
 }
 
 export const PUBLISHED_CLOSURE_ORANGE = "#c2410c";
-const iconHtml = '<span aria-hidden="true" style="position:absolute;inset:6px;display:grid;place-items:center;border:2px solid white;border-radius:9999px;background:#c2410c;color:white;box-shadow:0 1px 5px #0008"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v8H3zM6 15v5m12-5v5M5 14l6-6m3 6 6-6"/></svg></span>';
+const iconHtml = '<button type="button" style="position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:transparent;pointer-events:auto;touch-action:manipulation;cursor:pointer"><span aria-hidden="true" style="position:absolute;inset:6px;display:grid;place-items:center;border:2px solid white;border-radius:9999px;background:#c2410c;color:white;box-shadow:0 1px 5px #0008"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18v8H3zM6 15v5m12-5v5M5 14l6-6m3 6 6-6"/></svg></span></button>';
 
 function validPoint(point: unknown): point is [number, number] {
   if (!Array.isArray(point) || point.length !== 2) return false;
@@ -35,9 +35,16 @@ export function mountPublishedClosureOverlay(
     const popup = document.createElement("span");
     popup.textContent = label;
     const icon = L.divIcon({ className: "hdms-published-closure-endpoint", html: iconHtml, iconSize: [44, 44], iconAnchor: [22, 22] });
-    const marker = L.marker(coordinate, { icon, title: label, alt: label, keyboard: true, draggable: false, zIndexOffset: 900 })
+    const marker = L.marker(coordinate, { icon, interactive: false, keyboard: false, draggable: false, zIndexOffset: 900 })
       .bindPopup(popup).addTo(group);
-    marker.getElement()?.setAttribute("aria-label", label);
+    const button = marker.getElement()?.querySelector("button");
+    if (!button) return;
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    // A native hit target receives enter/space and touch-generated clicks without
+    // relying on the nested map's delegated Leaflet marker click.
+    L.DomEvent.disableClickPropagation(button);
+    button.addEventListener("click", () => marker.openPopup());
   }
   const a = coordinates[0], b = coordinates[coordinates.length - 1];
   // Coincident confirmed endpoints share one marker; never nudge operational geometry.
