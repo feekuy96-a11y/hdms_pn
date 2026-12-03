@@ -3,6 +3,11 @@
 begin;
 create role hdms_owner_session_executor nologin noinherit;
 create role hdms_owner_session_owner nologin noinherit;
+create role hdms_owner_gateway_login nologin inherit;
+grant hdms_owner_session_executor to hdms_owner_gateway_login;
+create schema hdms_owner_gateway authorization hdms_owner_session_owner;
+revoke all on schema hdms_owner_gateway from public;
+grant usage on schema hdms_owner_gateway to hdms_owner_session_executor;
 create schema owner_session_private authorization hdms_owner_session_owner;
 revoke all on schema owner_session_private from public;
 
@@ -20,7 +25,7 @@ revoke all on owner_session_private.entries from public;
 alter table owner_session_private.entries enable row level security;
 create index owner_session_expiry_idx on owner_session_private.entries(expires_at);
 
-create function public.hdms_owner_session_store(p_op text, p_key text, p_exp bigint default null, p_sealed text default null)
+create function hdms_owner_gateway.hdms_owner_session_store(p_op text, p_key text, p_exp bigint default null, p_sealed text default null)
 returns jsonb language plpgsql security definer set search_path = pg_catalog
 as $$
 declare
@@ -75,17 +80,32 @@ begin
   raise exception 'invalid_store_request' using errcode = '22023';
 end;
 $$;
-alter function public.hdms_owner_session_store(text,text,bigint,text) owner to hdms_owner_session_owner;
-revoke all on function public.hdms_owner_session_store(text,text,bigint,text) from public;
+alter function hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text) owner to hdms_owner_session_owner;
+revoke all on function hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text) from public;
 -- Deny explicit default privileges on Supabase-style databases where these roles exist.
 do $$
 declare r text;
 begin
   foreach r in array array['anon','authenticated','service_role'] loop
     if exists (select from pg_roles where rolname=r) then
-      execute format('revoke all on function public.hdms_owner_session_store(text,text,bigint,text) from %I',r);
+      execute format('revoke all on function hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text) from %I',r);
     end if;
   end loop;
 end $$;
-grant execute on function public.hdms_owner_session_store(text,text,bigint,text) to hdms_owner_session_executor;
+grant execute on function hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text) to hdms_owner_session_executor;
+-- Abort rather than extend the existing legacy schemas' reach.
+do $$
+begin
+  if has_schema_privilege('hdms_owner_gateway_login','public','USAGE') or
+     (to_regnamespace('hdms_private') is not null and
+       has_schema_privilege('hdms_owner_gateway_login',to_regnamespace('hdms_private'),'USAGE')) then
+    raise exception 'owner_gateway_inherited_legacy_schema_usage';
+  end if;
+  if not has_schema_privilege('hdms_owner_gateway_login','hdms_owner_gateway','USAGE') or
+     not has_function_privilege('hdms_owner_gateway_login',
+       'hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text)','EXECUTE') or
+     (select rolcanlogin from pg_roles where rolname='hdms_owner_gateway_login') then
+    raise exception 'owner_gateway_inert_scope_invariant_failed';
+  end if;
+end $$;
 commit;

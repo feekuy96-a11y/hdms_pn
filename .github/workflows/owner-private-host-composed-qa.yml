@@ -57,20 +57,36 @@ jobs:
           set -euo pipefail
           export HDMS_PGRST_FIXTURE_KEY='hdms-qa-aaaaaaaaaaaaaaaaaaaaaaaa'
           pg() { docker exec -i "$HDMS_QA_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_owner_qa "$@"; }
+          reject_log="$(mktemp)"
+          if pg < tools/owner-sites-boundary/owner-session-rpc-store.sql >"$reject_log" 2>&1; then
+            echo "Inert migration accepted legacy PUBLIC schema usage"; exit 1
+          fi
+          grep -q owner_gateway_inherited_legacy_schema_usage "$reject_log"
+          rm -f "$reject_log"
+          test "$(pg -qAt -c "select count(*) from pg_roles where rolname like 'hdms_owner_%'")" = 0
+          pg <<'SQL'
+          revoke usage on schema public from public;
+          create schema hdms_private;
+          revoke usage on schema hdms_private from public;
+          create table public.legacy_public_fixture(i int);
+          create table hdms_private.legacy_private_fixture(i int);
+          grant select, insert on public.legacy_public_fixture, hdms_private.legacy_private_fixture to public;
+          create function public.legacy_public_fixture() returns int sql security definer as $$select 1$$;
+          create function hdms_private.legacy_private_fixture() returns int sql security definer as $$select 1$$;
+          grant execute on function public.legacy_public_fixture(), hdms_private.legacy_private_fixture() to public;
+          SQL
           pg < tools/owner-sites-boundary/owner-session-rpc-store.sql
           pg <<'SQL'
           create role hdms_fixture_anon nologin noinherit;
           create role hdms_fixture_gateway login noinherit password 'local-only-fixture';
           grant hdms_fixture_anon, hdms_owner_session_executor to hdms_fixture_gateway;
-          create role hdms_owner_gateway_login login inherit;
-          grant hdms_owner_session_executor to hdms_owner_gateway_login;
           SQL
           test -z "$(pg -qAt < tools/owner-sites-boundary/owner-session-gateway-acl-review.sql)"
           network="$(docker inspect "$HDMS_QA_PG_CONTAINER" --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}}{{end}}')"
           test -n "$network"
           gateway="$(docker run --rm -d --network "$network" -p 127.0.0.1:45821:3000 \
             -e PGRST_DB_URI=postgres://hdms_fixture_gateway:local-only-fixture@postgres:5432/hdms_owner_qa \
-            -e PGRST_DB_SCHEMAS=public -e PGRST_DB_ANON_ROLE=hdms_fixture_anon \
+            -e PGRST_DB_SCHEMAS=hdms_owner_gateway -e PGRST_DB_ANON_ROLE=hdms_fixture_anon \
             -e PGRST_JWT_SECRET="$HDMS_PGRST_FIXTURE_KEY" -e PGRST_JWT_AUD=hdms-owner-storage-qa \
             postgrest/postgrest:v12.2.3)"
           qa_root="$(mktemp -d)"
@@ -78,7 +94,7 @@ jobs:
           cleanup() { docker stop "$gateway" >/dev/null 2>&1 || true; (cd "$qa_root"; supabase stop --no-backup >/dev/null 2>&1) || true; rm -rf "$qa_root"; }
           trap cleanup EXIT
           for attempt in {1..20}; do
-            if curl -fsS --max-time 1 http://127.0.0.1:45821/ >/dev/null; then break; fi
+            if curl -sS --max-time 1 http://127.0.0.1:45821/ >/dev/null; then break; fi
             if (( attempt == 20 )); then docker logs "$gateway"; exit 1; fi
             sleep 1
           done

@@ -18,7 +18,7 @@ function bootstrap() {
   return createOwnerSessionGateway({ expectedIssuer:Deno.env.get("HDMS_OWNER_STORE_ISSUER"),
     expectedAudience:Deno.env.get("HDMS_OWNER_STORE_AUDIENCE"), assertionKey,
     rpc: async ({p_op,p_key,p_exp,p_sealed}:RpcArgs) => {
-      const [row] = await sql`select public.hdms_owner_session_store(${p_op}::text,${p_key}::text,
+      const [row] = await sql`select hdms_owner_gateway.hdms_owner_session_store(${p_op}::text,${p_key}::text,
         ${p_exp}::bigint,${p_sealed}::text) as result`;
       return row?.result;
     } });
