@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 8e30b628c9fbe4cc5ebad33dc22b7ef3160e92fb
+          ref: dd155345fb1012846110262d1f46a0b230ed2c16
           persist-credentials: false
       - name: Rehearse valid and rejected import inside a fresh synthetic PostgreSQL cluster
         shell: bash
