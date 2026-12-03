@@ -132,3 +132,67 @@ test("split guidance exposes one focused, editable field for the selected direct
   await expect(panel).toHaveCount(0);
   expect(writeCalls).toEqual([]);
 });
+
+test("manual map click inserts a vertex only in A → B and preserves native undo/redo", async ({page,baseURL,isMobile})=>{
+  test.skip(process.env.NEXT_PUBLIC_HDMS_DIVIDED_DETOUR_AGGREGATE!=="1");
+  const origin=new URL(baseURL!).origin;
+  const activate=async(loc:import("@playwright/test").Locator)=>isMobile?loc.tap():loc.click();
+  const id="D2-0ab3e928-882a-4fc7-974c-083889c26bd6";
+  const shared={name:"ทดสอบเพิ่มจุดเฉพาะฝั่ง",mode:"TWO_WAY",status:"DRAFT"};
+  const ab={start:{coord:[101.30,6.90]},end:{coord:[101.32,6.92]},line:[[101.3,6.9],[101.32,6.92]],roadSide:"left"};
+  const ba={start:{coord:[101.33,6.93]},end:{coord:[101.31,6.91]},line:[[101.33,6.93],[101.31,6.91]],roadSide:"right"};
+  const writes:string[]=[];
+  await page.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+  await page.route(/\/functions\/v1\/hdms-api\/?$/,r=>r.fulfill({json:{
+    updatedAt:"2026-11-26T07:00:00.000Z",floodRoutes:[],detourRoutes:[],highwayLayers:[],offices:[],timelineUpdates:[],
+    mitigationProjects:[],systemSettings:{name:"ทดสอบแผนที่",org:"ทดสอบ",phone:"1586"},
+  }}));
+  await page.route("**/api/local-split-detour-drafts/",r=>{
+    const a=r.request().postDataJSON().action;
+    if(a==="listDrafts")return r.fulfill({json:{items:[{detourId:id,revision:3,shared}]}});
+    if(a==="readDraft")return r.fulfill({json:{detourId:id,revision:3,shared,details:{ab,ba}}});
+    writes.push(a);return r.abort();
+  });
+  await page.goto(`${process.env.BASE_PATH??""}/admin/`);
+  await activate(page.getByRole("button",{name:"ทางเลี่ยง",exact:true}));
+  await selectValue(page,{name:"รูปแบบเส้นทางเลี่ยง",exact:true}).selectOption("DIVIDED");
+  const form=page.getByRole("region",{name:"ทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่",exact:true});
+  await activate(form.getByRole("button",{name:"เปิดรายการร่างแยกฝั่ง",exact:true}));
+  await activate(form.getByRole("button",{name:shared.name,exact:true}));
+  const edit=async(forward:boolean)=>{
+    const dir=forward?"A → B":"B → A";
+    await activate(form.getByRole("button",{name:`${forward?"ซ้ายทาง":"ขวาทาง"} · ${dir}`,exact:true}));
+    return page.getByRole("region",{name:`แผงแก้ไขทิศ ${dir}`,exact:true});
+  };
+  const path=async(panel:import("@playwright/test").Locator)=>{
+    const field=panel.getByRole("textbox",{name:/^พิกัดแนวเส้น/});
+    if(!await field.isVisible())await activate(panel.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม",{exact:true}));
+    return field;
+  };
+  const reverse=await edit(false), untouched=await (await path(reverse)).inputValue();
+  await activate(reverse.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}));
+  const forward=await edit(true), coordinates=await path(forward), original=await coordinates.inputValue();
+  await expect.poll(()=>original.split("\n").length).toBe(2);
+  await activate(forward.getByRole("button",{name:"ดัดเส้นอิสระ",exact:true}));
+  await activate(forward.getByRole("button",{name:"เพิ่มจุดดัดเส้น",exact:true}));
+  const nav=page.getByRole("group",{name:"สลับมุมมองฟอร์มและแผนที่บนมือถือ",exact:true});
+  if(isMobile)await activate(nav.getByRole("button",{name:"แผนที่ GIS",exact:true}));
+  await expect(page.getByRole("button",{name:"เสร็จสิ้น / ปิดโหมด",exact:true})).toBeVisible();
+  const map=page.locator(".leaflet-container:visible").first();
+  await expect(map).toBeVisible();
+  const box=await map.boundingBox();
+  if(!box)throw Error("synthetic editing map missing");
+  const position={x:Math.round(box.width*.55),y:Math.round(box.height*.68)};
+  if(isMobile)await map.tap({position});else await map.click({position});
+  if(isMobile)await activate(nav.getByRole("button",{name:"ฟอร์มข้อมูล",exact:true}));
+  await expect.poll(async()=> (await coordinates.inputValue()).split("\n").length).toBe(3);
+  const inserted=await coordinates.inputValue(), [start,,end]=inserted.split("\n");
+  expect([start,end]).toEqual(original.split("\n"));
+  await activate(forward.getByRole("button",{name:"ย้อนกลับ",exact:true}));
+  await expect(coordinates).toHaveValue(original);
+  await activate(forward.getByRole("button",{name:"ทำซ้ำ",exact:true}));
+  await expect(coordinates).toHaveValue(inserted);
+  await activate(forward.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}));
+  await expect(await path(await edit(false))).toHaveValue(untouched);
+  expect(writes).toEqual([]);
+});
