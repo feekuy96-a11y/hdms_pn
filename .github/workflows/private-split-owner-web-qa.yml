@@ -1,0 +1,49 @@
+name: Private split owner web disposable Auth and Storage QA
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - '.github/workflows/private-split-owner-web-qa.yml'
+      - 'scripts/*private-split-owner-web*'
+      - 'tests/e2e/private-split-owner-web-integration.spec.ts'
+permissions:
+  contents: read
+jobs:
+  disposable-owner:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/private-split-owner-web-qa'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.122.1
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.8.0
+      - name: Checkout exact composed client, Edge and private Storage candidate
+        run: |
+          set -euo pipefail
+          qa_revision="$(git rev-parse HEAD)"
+          git fetch origin refs/heads/dot/private-split-owner-web-composed
+          test "$(git rev-parse FETCH_HEAD)" = '0601ff69ff79d3f7069187bdcf9acd3ce2ef524d'
+          git switch --detach FETCH_HEAD
+          git checkout "$qa_revision" -- scripts/private-split-owner-web.playwright.cjs scripts/qa-private-split-owner-web-transport.mjs scripts/run-private-split-owner-web-qa.sh tests/e2e/private-split-owner-web-integration.spec.ts
+          test "$(git rev-parse HEAD)" = '0601ff69ff79d3f7069187bdcf9acd3ce2ef524d'
+          bash -n scripts/run-private-split-owner-web-qa.sh
+      - name: Install locked app and Chromium
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Real disposable GoTrue, Mailpit, PostgreSQL and private Storage
+        run: bash scripts/run-private-split-owner-web-qa.sh
