@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/owner-inert-nonsuperuser-qa.yml
       - tools/owner-sites-boundary/owner-session-rpc-store.sql
+      - tools/owner-sites-boundary/owner-session-gateway-acl-review.sql
 permissions:
   contents: read
 jobs:
@@ -59,6 +60,7 @@ jobs:
           grant select on public.legacy_fixture, hdms_private.legacy_fixture to public;
           SQL
           pg hdms_fixture_migrator < "$candidate"
+          test -z "$(pg hdms_fixture_migrator -qAt < tools/owner-sites-boundary/owner-session-gateway-acl-review.sql)"
           test -z "$(pg postgres -qAt < tools/owner-sites-boundary/owner-session-gateway-acl-review.sql)"
           test "$(pg postgres -qAt -c "select count(*) from pg_auth_members m join pg_roles child on child.oid=m.member join pg_roles ow on ow.oid=m.roleid where child.rolname='hdms_fixture_migrator' and ow.rolname='hdms_owner_session_owner' and admin_option and not set_option and not inherit_option")" = 1
           test "$(pg postgres -qAt -c "select count(*) from pg_auth_members m join pg_roles child on child.oid=m.member join pg_roles ow on ow.oid=m.roleid where child.rolname='hdms_fixture_migrator' and ow.rolname='hdms_owner_session_owner'")" = 1
