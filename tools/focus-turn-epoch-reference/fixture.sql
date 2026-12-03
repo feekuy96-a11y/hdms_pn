@@ -35,7 +35,7 @@ create trigger link_epoch before update on event_link for each row execute funct
 
 -- Membership tombstone: current dependency rows alone cannot witness
 -- absent -> added -> absent. Parent row updates commit with the association.
-create function pg_temp.advance_membership_epoch() returns trigger language plpgsql as $
+create function pg_temp.advance_membership_epoch() returns trigger language plpgsql as $membership$
 declare old_parent text; new_parent text;
 begin
   if tg_op <> 'INSERT' then old_parent := old.detour_id; end if;
@@ -45,7 +45,7 @@ begin
   end if;
   update pg_temp.detour set association_epoch=nextval('pg_temp.focus_epoch') where id in (old_parent,new_parent);
   return null;
-end $;
+end $membership$;
 create trigger link_membership_epoch after insert or delete or update of detour_id,flood_id on event_link
 for each row execute function pg_temp.advance_membership_epoch();
 
