@@ -10,14 +10,16 @@ import { compressImageToAdaptiveBase64 } from "@/lib/gis/image-compress";
 import { parseRouteCoordinates } from "@/components/public/public-route-helpers";
 import { readLocalClosure, safeLocalPhoto, saveLocalClosure, type ClosureCoordinate, type ClosureStop, type LocalClosureRecord } from "@/lib/closure-local-record";
 import { LocalClosureMap } from "./LocalClosureMap";
+import { PrivateClosureImportActions } from "./PrivateClosureImportActions";
+import { snapshotPrivateClosureDraft } from "@/lib/private-closure-admin-adapter";
 
 const field="min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)]";
 const button="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-subtle)] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60";
 const newStop=(): ClosureStop=>({position:null,km:"",area:"",landmark:"",photo:""});
 const kmValue=(value:string)=>{const m=value.match(/^(\d{1,4})\+(\d{3})$/);return m ? +m[1]*1000 + +m[2] : -1;};
 
-export function AdminLocalClosureForm({ incident, data, eventId }: {
-  incident: FloodRoute; data: SystemDataPayload; eventId: string;
+export function AdminLocalClosureForm({ incident, data, eventId, confirmedImportEventId = null }: {
+  incident: FloodRoute; data: SystemDataPayload; eventId: string; confirmedImportEventId?: string | null;
 }) {
   const [open,setOpen]=useState(false);
   const [record,setRecord]=useState<LocalClosureRecord>(()=>readLocalClosure(eventId)??{
@@ -147,6 +149,8 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
         <button type="button" className={button} disabled={busy} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
       </div>
       {feedback&&<p role="status" className="text-sm">{feedback}</p>}
+      {confirmedImportEventId&&<PrivateClosureImportActions key={confirmedImportEventId} eventId={confirmedImportEventId}
+        draftJson={snapshotPrivateClosureDraft(record,confirmedImportEventId,saved)} disabled={busy||Boolean(pick)}/>}
     </form>}
   </section>;
 }
