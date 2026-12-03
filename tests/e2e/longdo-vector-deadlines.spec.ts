@@ -11,7 +11,7 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   const shield = { style: {}, dataset: {}, setAttribute() {}, remove: mock.fn() };
   const raster = { style: {visibility: ""} };
   const prepend = mock.fn();
-  const container = { style: { isolation: "auto" }, prepend };
+  const container = { style: { isolation: "auto" }, dataset: {} as DOMStringMap, prepend };
   const map = { getContainer: () => container, getPane: () => raster,
     getCenter: () => ({lat: 6, lng: 101}), getZoom: () => 11, on() {}, off() {} } as unknown as Parameters<typeof stageLongdoVector>[0];
   const ready = mock.fn();
@@ -23,9 +23,10 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   let backgroundColor = "rgb(220, 232, 225)";
   Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({backgroundColor})});
   let stop: (()=>void) | undefined;
-  function emit(type: string) {
+  function emit(type: string, changes: {origin?: string; source?: object; profile?: string} = {}) {
     const e = new Event("message");
-    Object.assign(e,{origin:renderer,source:frame.contentWindow,data:{channel:"hdms-longdo-osm-v3",type,profile:"traffic"}});
+    Object.assign(e,{origin:changes.origin ?? renderer,source:changes.source ?? frame.contentWindow,
+      data:{channel:"hdms-longdo-osm-v3",type,profile:changes.profile ?? "traffic",ignored:"fixture_not_a_diagnostic"}});
     session.dispatchEvent(e);
   }
   try {
@@ -62,14 +63,39 @@ test("renderer startup and vector paint each have their own fallback timeout", (
     expect(fallback.mock.callCount()).toBe(0);
     mock.timers.tick(1);
     expect(fallback.mock.callCount()).toBe(1);
+    expect(fallback.mock.calls[0]?.arguments).toEqual(["handshake-timeout"]);
+    expect(container.dataset.hdmsLongdoVectorFailurePhase).toBe("handshake-timeout");
+    expect(container.dataset.hdmsLongdoVectorFailureProfile).toBe("traffic");
     stop();
     stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback,"traffic",true);
+    expect(container.dataset.hdmsLongdoVectorFailurePhase).toBeUndefined();
     emit("listen");
     mock.timers.tick(23_999);
     expect(fallback.mock.callCount()).toBe(1);
     expect(raster.style.visibility).toBe("");
     mock.timers.tick(1);
     expect(fallback.mock.callCount()).toBe(2);
+    expect(fallback.mock.calls[1]?.arguments).toEqual(["paint-timeout"]);
+    expect(container.dataset.hdmsLongdoVectorFailurePhase).toBe("paint-timeout");
+    emit("painted");
+    expect(ready.mock.callCount()).toBe(1);
+    stop();
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback,"traffic",true);
+    emit("failed");
+    emit("listen",{origin:"https://fixture.invalid"});
+    emit("listen");
+    emit("failed",{source:{}});
+    emit("failed",{profile:"osm"});
+    emit("failed",{origin:"https://fixture.invalid"});
+    expect(fallback.mock.callCount()).toBe(2);
+    emit("failed");
+    expect(fallback.mock.calls[2]?.arguments).toEqual(["renderer-reported-failure"]);
+    expect(container.dataset).toEqual({hdmsLongdoVectorFailurePhase:"renderer-reported-failure",hdmsLongdoVectorFailureProfile:"traffic"});
+    mock.timers.tick(36_001);
+    emit("painted");
+    expect(fallback.mock.callCount()).toBe(3);
+    expect(ready.mock.callCount()).toBe(1);
+    expect(raster.style.visibility).toBe("");
   } finally {
     stop?.();
     mock.reset();
