@@ -63,8 +63,8 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   await enter(true);
   await selectValue(page,{name:"รูปแบบเส้นทางเลี่ยง",exact:true}).selectOption("DIVIDED");
   await page.locator("#detour-route-name-input").fill(title);
-  const form=page.getByRole("region",{name:"ร่างทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่"});
-  const editor=form.getByRole("region",{name:"แก้ร่างทางเลี่ยงแยกฝั่ง",exact:true});
+  const form=page.getByRole("region",{name:"ทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่"});
+  const editor=form.getByRole("region",{name:"จัดการทางเลี่ยงแยกฝั่ง",exact:true});
   const sideName={"A → B":"ซ้ายทาง · A → B","B → A":"ขวาทาง · B → A"};
   await expect(editor.getByRole("button",{name:sideName["A → B"],exact:true})).toBeEnabled();
   await expect(editor.getByRole("button",{name:sideName["B → A"],exact:true})).toBeEnabled();
@@ -72,17 +72,21 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   await expect(form.getByRole("button",{name:"สร้างร่างทางเลี่ยงแยกฝั่ง",exact:true})).toHaveCount(0);
   await expect(page.getByRole("button",{name:/บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/})).toHaveCount(0);
   await expect(page.getByRole("textbox",{name:"พิกัดจุด A",exact:true})).toHaveCount(0);
+  await expect(form.getByRole("heading",{name:"ทางเลี่ยงแยกฝั่ง",exact:true})).toBeVisible();
+  await expect(editor.getByRole("heading",{name:"จัดการทางเลี่ยงแยกฝั่ง",exact:true})).toBeVisible();
+  await expect(form.getByRole("heading",{name:/ร่าง|พรีวิว|ทดลอง/})).toHaveCount(0);
+  await expect(form.getByRole("button",{name:"เปิดรายการร่างแยกฝั่ง",exact:true})).toBeVisible();
   expect(writes).toHaveLength(0);
   async function save(side:"A → B"|"B → A",start:string,end:string){
     await editor.getByRole("button",{name:sideName[side],exact:true}).click();
-    const panel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ "+side,exact:true});
+    const panel=editor.getByRole("region",{name:"แผงแก้ไขทิศ "+side,exact:true});
     await panel.getByRole("textbox",{name:/^ต้นทาง/}).fill(start);
     await panel.getByRole("textbox",{name:/^ปลายทาง/}).fill(end);
-    await panel.getByRole("button",{name:"ใช้เส้นตรงระหว่างหมุดเป็นแนวร่าง"}).click();
+    await panel.getByRole("button",{name:"ใช้เส้นตรงระหว่างหมุด"}).click();
     const adviceGroup=panel.getByRole("group",{name:"คำแนะนำสำหรับประชาชน · "+side,exact:true});
     await expect(adviceGroup.getByRole("textbox")).toHaveCount(1);
     await adviceGroup.getByRole("button",{name:"วิเคราะห์คำแนะนำ",exact:true}).click();
-    const guidance=panel.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้ (ร่าง)"});
+    const guidance=panel.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้"});
     await expect(guidance).toHaveValue(/ขับไปตามทางเลี่ยง/);
     await guidance.fill((await guidance.inputValue())+"\nตรวจทิศ "+side);
     await panel.getByLabel("สภาพผิวทาง").fill(side==="B → A"?"คอนกรีต":"ลาดยาง");
@@ -129,14 +133,14 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   // Both signed pairs must download from Storage after reopen, not from file previews.
   for(const side of ["B → A","A → B"] as const){
     await editor.getByRole("button",{name:sideName[side],exact:true}).click();
-    const panel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ "+side,exact:true});
+    const panel=editor.getByRole("region",{name:"แผงแก้ไขทิศ "+side,exact:true});
     await expect(panel.getByRole("img",{name:/รูปที่บันทึกไว้/})).toHaveCount(2);
     const reverse=side==="B → A";
     await expect(panel.getByLabel("สภาพผิวทาง")).toHaveValue(reverse?"คอนกรีต":"ลาดยาง");
     await expect(panel.getByLabel("เวลาเดินทาง (นาที)")).toHaveValue(reverse?"9":"12");
     await expect(panel.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ")).toHaveValue(reverse
       ?approved("6.9000, 101.3000","6.9100, 101.3100"):approved("6.9200, 101.3200","6.9300, 101.3300"));
-    await expect(panel.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้ (ร่าง)"})).toHaveValue(new RegExp("ตรวจทิศ "+side));
+    await expect(panel.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้"})).toHaveValue(new RegExp("ตรวจทิศ "+side));
     await panel.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
     const startInfo=panel.getByRole("group",{name:/ข้อมูลต้นทาง/});
     await expect(startInfo.getByLabel("ตำบล")).toHaveValue("ตำบล "+side);
@@ -148,7 +152,7 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   await expect.poll(()=>hashes.size).toBe(4);
   // Clearing optional fields must not delete signed photos or touch the other direction.
   await editor.getByRole("button",{name:sideName["B → A"],exact:true}).click();
-  const reversePanel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ B → A",exact:true});
+  const reversePanel=editor.getByRole("region",{name:"แผงแก้ไขทิศ B → A",exact:true});
   for(const name of ["เวลาเดินทาง (นาที)","สภาพผิวทาง","Google Maps URL ที่เจ้าหน้าที่อนุมัติ"])
     await reversePanel.getByLabel(name,{exact:true}).fill("");
   await reversePanel.getByText(/พิกัดรูปและพื้นที่ต้นทาง/).click();
@@ -167,7 +171,7 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   await expect(reversePanel.getByRole("group",{name:/ข้อมูลต้นทาง/}).getByLabel("ตำบล",{exact:true})).toHaveValue("");
   await reversePanel.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
   await editor.getByRole("button",{name:sideName["A → B"],exact:true}).click();
-  const forwardPanel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ A → B",exact:true});
+  const forwardPanel=editor.getByRole("region",{name:"แผงแก้ไขทิศ A → B",exact:true});
   await expect(forwardPanel.getByLabel("เวลาเดินทาง (นาที)",{exact:true})).toHaveValue("12");
   await expect(forwardPanel.getByRole("img",{name:/รูปที่บันทึกไว้/})).toHaveCount(2);
   expect(routeCalls).toEqual(expect.arrayContaining(["101.3,6.9;101.31,6.91","101.32,6.92;101.33,6.93"]));
