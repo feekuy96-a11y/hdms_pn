@@ -37,9 +37,11 @@ async function refresh(page: Page) {
 test("pending and failed public reads never present a confirmed empty list; retry can confirm zero reports", async ({ page, isMobile }) => {
   test.setTimeout(40_000);
   let mode: "held" | "fail" | "empty" = "held";
+  let calls = 0;
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/functions/v1/hdms-api", async route => {
+    calls++;
     if (mode === "held") await gate;
     if (mode === "fail") await route.fulfill({ status: 503, json: { error: "fixture read unavailable" } });
     else await route.fulfill({ json: empty });
@@ -57,6 +59,7 @@ test("pending and failed public reads never present a confirmed empty list; retr
   }
   await expect(panel.getByText(messages.unavailable, { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText(messages.empty, { exact: true })).toHaveCount(0);
+  expect(calls).toBe(1); // No immediate scheduled retry of a failed public query.
   mode = "empty";
   const retry = isMobile
     ? panel.getByRole("button", { name: /โหลดข้อมูลล่าสุดไม่สำเร็จ/ })
@@ -73,9 +76,11 @@ test("identical and reordered reports stay quiet; failed refresh preserves recor
   const second = { ...row, id: "F-2", section_name: "ช่วงประกอบ" };
   let payload = { ...empty, floodRoutes: [row, second] };
   let fail = false;
+  let heldRetry: Promise<void> | undefined;
   let calls = 0;
   await page.route("**/functions/v1/hdms-api", async route => {
     calls++;
+    if (heldRetry) await heldRetry;
     if (fail) await route.fulfill({ status: 503, json: { error: "fixture refresh unavailable" } });
     else await route.fulfill({ json: payload });
   });
@@ -104,8 +109,23 @@ test("identical and reordered reports stay quiet; failed refresh preserves recor
   fail = false;
   payload = { ...payload, floodRoutes: [second, { ...row, water_level_cm: 32 }] };
   if (isMobile) await panel.getByRole("button", { name: "ปิดรายการสายทาง" }).click();
-  await page.getByRole("alert").getByRole("button", { name: "ลองอีกครั้ง" }).click();
+  const retry = page.getByRole("alert").getByRole("button", { name: "ลองอีกครั้ง" });
+  let releaseRetry!: () => void;
+  heldRetry = new Promise(resolve => { releaseRetry = resolve; });
+  const beforeRetry = calls;
+  try {
+    await retry.click();
+    await expect.poll(() => calls).toBe(beforeRetry + 1);
+    // Consecutive retry taps on a warm snapshot must share the current attempt.
+    await retry.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+    // Wait for the UI request to have passed the browser task queue before releasing.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(calls).toBe(beforeRetry + 1);
+  } finally {
+    releaseRetry();
+  }
   await expect(page.getByText(messages.fresh)).toBeVisible();
+  expect(calls).toBe(beforeRetry + 1);
   await expect(page.getByText(messages.stale, { exact: true })).toHaveCount(0);
 });
 
@@ -142,3 +162,39 @@ test("unknown flood water is not treated as a confirmed zero on the public map",
     await page.unroute("**/functions/v1/hdms-api");
   }
 });
+
+for (const scenario of ["deadline", "network"] as const) {
+  test(`public display RPC fallback is bounded to genuine no-response transport failure: ${scenario}`, async ({ page, isMobile }) => {
+    let edgeCalls = 0;
+    let directCalls = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    if (scenario === "deadline") {
+      await page.addInitScript(() => {
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = (ms: number) => timeout(ms === 20_000 ? 1200 : ms);
+      });
+    }
+    await page.route("**/rest/v1/rpc/doh_get_public_system_data_display_rpc", async route => {
+      directCalls++;
+      await route.fulfill({ json: empty });
+    });
+    await page.route("**/functions/v1/hdms-api", async route => {
+      edgeCalls++;
+      if (scenario === "deadline") {
+        await gate;
+        await route.fulfill({ json: empty }).catch(() => {});
+      } else await route.abort("failed");
+    });
+    try {
+      await page.goto(base + "/");
+      const panel = await resultsPanel(page, isMobile);
+      const expected = scenario === "deadline" ? messages.unavailable : messages.empty;
+      await expect(panel.getByText(expected, { exact: true })).toBeVisible();
+      expect(edgeCalls).toBe(1);
+      expect(directCalls).toBe(scenario === "deadline" ? 0 : 1);
+    } finally {
+      release();
+    }
+  });
+}
