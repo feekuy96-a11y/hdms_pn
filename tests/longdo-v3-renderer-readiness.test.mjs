@@ -11,14 +11,15 @@ function renderer(profile = "traffic") {
   const callbacks = {}, signals = [], timers = new Map();
   const native = new Map();
   const state = { layers: {}, colors: new Uint8ClampedArray(16), delta: 0, add: null, adds: 0,
-    throwAdd: false, styleLoaded: false, source: false, sourceLoaded: false };
+    throwAdd: false, styleLoaded: false, source: false, sourceLoaded: false,
+    rendererAvailable: false, rendererReads: 0 };
   let interval = 0, deadline;
   const parent = { postMessage(data, target) { assert.equal(target, origin); signals.push(data.type); } };
   const sdk = {
     EventName: { Ready: "ready", Idle: "idle" },
     Layers: { OSM: "base", POLITICAL: "political", TRAFFIC: preset },
     Map: function () {
-      if (profile !== "incompatible") this.Renderer = {
+      const nativeRenderer = {
         on(name, cb) { native.set(name, cb); },
         off(name, cb) { assert.equal(native.get(name), cb); native.delete(name); },
         isStyleLoaded() { return state.styleLoaded; },
@@ -26,10 +27,15 @@ function renderer(profile = "traffic") {
         isSourceLoaded(id) { assert.equal(id, "traffic"); return state.sourceLoaded; },
         getLayer(id) { return state.layers[id]; },
       };
+      Object.defineProperty(this, "Renderer", { get() {
+        state.rendererReads++;
+        return state.rendererAvailable && profile !== "incompatible" ? nativeRenderer : undefined;
+      } });
       this.Event = { bind(name, cb) { callbacks[name] = cb; } };
       this.Layers = {
         add(value) {
           if (state.throwAdd) throw Error("add failed");
+          assert.equal(native.has("sourcedata") && native.has("idle"), true, "listeners already bound before add");
           state.add = value;
           state.adds++;
         }, list() { return state.layers; },
@@ -72,9 +78,16 @@ test("traffic requires base style, traffic tile data, both correctly sourced IDs
   const check = renderer();
   check.state.colors = colorData;
   check.state.delta = delta;
+  assert.equal(check.state.rendererReads, 0, "constructor must not read the early wrapper getter");
   check.callbacks.ready();
   check.callbacks.idle();
-  assert.equal(check.state.add, null, "SDK Ready/Idle and renderable base alone cannot add traffic");
+  check.tick();
+  assert.deepEqual(check.signals, ["listen"], "missing native renderer at Ready remains pending");
+  assert.equal(check.state.add, null);
+  assert.equal(check.native.size, 0);
+  check.state.rendererAvailable = true;
+  check.tick();
+  assert.equal(check.state.add, null, "SDK Ready/Idle and valid renderer alone cannot add traffic");
   check.state.styleLoaded = true;
   check.tick();
   check.tick();
@@ -127,6 +140,7 @@ test("traffic requires base style, traffic tile data, both correctly sourced IDs
 test("no verified traffic tile times out once; late data and lost context cannot promote the cancelled preview", () => {
   const check = renderer();
   check.state.styleLoaded = true;
+  check.state.rendererAvailable = true;
   check.callbacks.ready();
   check.tick();
   check.state.colors = colorData;
@@ -147,16 +161,24 @@ test("provider add failure and incompatible MapLibre SDK retain fallback; OSM do
   const failure = renderer();
   failure.state.throwAdd = true;
   failure.state.styleLoaded = true;
+  failure.state.rendererAvailable = true;
   failure.callbacks.ready();
   failure.tick();
   assert.deepEqual(failure.signals, ["listen", "failed"]);
   assert.equal(failure.native.size, 0);
-  assert.deepEqual(renderer("incompatible").signals, ["listen", "failed"]);
+  const unsupported = renderer("incompatible");
+  unsupported.state.rendererAvailable = true;
+  unsupported.callbacks.ready();
+  unsupported.tick();
+  assert.deepEqual(unsupported.signals, ["listen"]);
+  unsupported.deadline();
+  assert.deepEqual(unsupported.signals, ["listen", "failed"]);
   const osm = renderer("osm");
   osm.callbacks.ready();
   osm.state.colors = colorData;
   osm.state.delta = delta;
   osm.callbacks.idle();
   assert.equal(osm.state.add, null);
+  assert.equal(osm.state.rendererReads, 0);
   assert.deepEqual(osm.signals, ["listen", "painted"]);
 });

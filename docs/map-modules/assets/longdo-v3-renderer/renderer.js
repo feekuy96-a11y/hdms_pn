@@ -54,12 +54,9 @@
         map = new sdk.Map({ placeholder: host, layer: base,
           zoom: Math.max(0, view.zoom - 1), location: { lon: view.lon, lat: view.lat },
           input: false, lastView: false, language: "th", ui: sdk.UiComponent?.None, canvasContextAttributes: {preserveDrawingBuffer:true} });
-        const trafficRenderer = profile === "traffic" ? map.Renderer : null;
+        let trafficRenderer;
         let trafficAdded = false;
         let trafficTile = false;
-        if (profile === "traffic" && (!trafficRenderer ||
-            ["on", "off", "isStyleLoaded", "isSourceLoaded", "getSource", "getLayer"].some(
-              method => typeof trafficRenderer[method] !== "function"))) return fail();
         // A usable tile can legitimately contain no traffic lines in this viewport.
         // Metadata/visibility events, layer IDs or a base-only canvas alone cannot prove the traffic source loaded.
         const onTrafficSource = (event) => {
@@ -74,19 +71,28 @@
           trafficIdle = true;
           verifyPaint();
         };
-        if (trafficRenderer) {
-          trafficRenderer.on("sourcedata", onTrafficSource);
-          trafficRenderer.on("idle", onTrafficRendererIdle);
+        const connectTrafficRenderer = () => {
+          if (trafficRenderer) return true;
+          let renderer;
+          // Longdo may expose MapLibre only after Ready, during the existing window.
+          try { renderer = map.Renderer; } catch { return false; }
+          if (!renderer || ["on", "off", "isStyleLoaded", "isSourceLoaded", "getSource", "getLayer"].some(
+            method => typeof renderer[method] !== "function")) return false;
+          trafficRenderer = renderer;
           stopTraffic = () => {
-            trafficRenderer.off("sourcedata", onTrafficSource);
-            trafficRenderer.off("idle", onTrafficRendererIdle);
+            renderer.off("sourcedata", onTrafficSource);
+            renderer.off("idle", onTrafficRendererIdle);
             stopTraffic = () => {};
           };
-        }
+          renderer.on("sourcedata", onTrafficSource);
+          renderer.on("idle", onTrafficRendererIdle);
+          return true;
+        };
         const verifyPaint = () => {
           if (!ready || failed || live) return;
-          if (trafficRenderer) {
+          if (profile === "traffic") {
             try {
+              if (!connectTrafficRenderer()) return;
               // SDK Ready is not MapLibre style readiness. Add only after genuine base style readiness.
               if (!trafficAdded) {
                 if (!trafficRenderer.isStyleLoaded()) return;
