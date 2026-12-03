@@ -1,6 +1,5 @@
 import { readPublicConfirmedTurns, type PublishedTurnContext } from "../../lib/public-confirmed-turn-projection";
 import type { DetourRoute } from "../../db/default-data";
-import type { Map as LeafletMap } from "leaflet";
 
 type Scope = Pick<PublishedTurnContext, "routeId" | "direction" | "revision">;
 type Batch = NonNullable<ReturnType<typeof readPublicConfirmedTurns>>;
@@ -10,8 +9,6 @@ export type PublicFocusTurnsSource = {
   scopeFor: (detour: DetourRoute, direction: Scope["direction"]) => PublishedTurnContext | null;
   /** No cache/offline fallback. Must surface unavailability, non-current or revoked data as null. */
   readFresh: (scope: Scope, signal: AbortSignal) => Promise<unknown>;
-  /** The renderer owns only its own read-only layer/rows and returns synchronous teardown. */
-  mount: (map: LeafletMap, batch: Batch) => () => void;
 };
 
 export type FocusTurnLifecycle = {
