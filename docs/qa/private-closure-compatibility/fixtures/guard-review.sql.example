@@ -1,0 +1,72 @@
+-- Keep private history linked when the final flood segment is soft-deleted.
+-- REVIEW FIXTURE ONLY: not a migration. No new grants or policies.
+-- Rollback after use: revert/disable the import UI, but keep this guard while
+-- any closure records reference events. Removing it would break soft-deletion.
+BEGIN;
+
+DO $migration$
+DECLARE
+  target_oid regprocedure := pg_catalog.to_regprocedure('public.doh_sync_flood_event_segment()');
+  expected_old constant text := '42e142d0eca4a3b9eb420093e4aae0b0ac6aa49b4d9133c5be966f1a934cddc1';
+  expected_fixed constant text := '07033600563eed93c3c28e9864861065df417b46be0398f8f6dd5eab8cf93be0';
+  current_def text;
+  current_hash text;
+  before_catalog jsonb;
+  original_fragment constant text := $before$
+      DELETE FROM public.doh_flood_events e
+      WHERE e.id = v_event_id
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_event_detour_operations op WHERE op.event_id = e.id
+        );$before$;
+  guarded_fragment constant text := $after$
+      -- Serialize this final cleanup with the FK key lock used by closure imports.
+      PERFORM 1 FROM public.doh_flood_events e WHERE e.id = v_event_id FOR UPDATE;
+      DELETE FROM public.doh_flood_events e
+      WHERE e.id = v_event_id
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_event_detour_operations op WHERE op.event_id = e.id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_road_closure_records closure WHERE closure.event_id = e.id
+        );$after$;
+  remainder text;
+BEGIN
+  IF pg_catalog.to_regclass('public.doh_road_closure_records') IS NULL THEN
+    RAISE EXCEPTION 'The private road closure table must exist before patching flood cleanup';
+  END IF;
+  SELECT pg_catalog.pg_get_functiondef(p.oid),
+         pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex'),
+         pg_catalog.to_jsonb(p) - 'prosrc'
+  INTO current_def, current_hash, before_catalog
+  FROM pg_catalog.pg_proc p
+  WHERE p.oid = target_oid AND NOT p.prosecdef
+    AND p.prorettype = 'pg_catalog.trigger'::regtype
+    AND p.prolang = (SELECT oid FROM pg_catalog.pg_language WHERE lanname = 'plpgsql')
+    AND p.proconfig = ARRAY['search_path=public, pg_temp'];
+  IF current_def IS NULL THEN
+    RAISE EXCEPTION 'Unexpected trigger signature, invoker mode or search path';
+  END IF;
+  IF current_hash = expected_fixed THEN
+    RETURN;
+  END IF;
+  IF current_hash IS DISTINCT FROM expected_old OR pg_catalog.strpos(current_def, original_fragment) = 0 THEN
+    RAISE EXCEPTION 'Unknown trigger body fingerprint; refusing to patch';
+  END IF;
+  remainder := pg_catalog.replace(current_def, original_fragment, '');
+  IF pg_catalog.length(current_def) - pg_catalog.length(remainder) <> pg_catalog.length(original_fragment) THEN
+    RAISE EXCEPTION 'More than one matching flood cleanup fragment; refusing to change the trigger';
+  END IF;
+  EXECUTE pg_catalog.replace(current_def, original_fragment, guarded_fragment);
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    WHERE p.oid = target_oid
+      AND pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex') = expected_fixed
+      AND pg_catalog.to_jsonb(p) - 'prosrc' = before_catalog
+  ) THEN
+    RAISE EXCEPTION 'Unexpected guarded fingerprint or catalog change; rolling back';
+  END IF;
+END;
+$migration$;
+
+COMMIT;
+
