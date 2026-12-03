@@ -56,7 +56,7 @@ type Draft = { detourId:string; revision:number; shared:Shared & {status:"DRAFT"
 type Rpc = { error?:string; snapshot?:Draft; applied?:boolean; pending?:boolean; previous?:SavedDirection } & Partial<Draft>;
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const draftIdPattern = new RegExp("^D2-" + UUID + "$");
-function trustedPath(path:string,id:string,dir:string,slot:string) {
+export function trustedPath(path:string,id:string,dir:string,slot:string) {
   return draftIdPattern.test(id) && (dir === "ab" || dir === "ba") && (slot === "start" || slot === "end") &&
     new RegExp("^" + id + "/" + UUID + "/" + dir + "/" + slot + "$").test(path) && !path.endsWith("\n");
 }
@@ -72,6 +72,21 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
       let input: ReturnType<typeof parseDraftInput>;
       try { input = parseDraftInput(await readJson(req)); }
       catch(e) { return failed(e instanceof Error && e.message === "too_large" ? "too_large" : "invalid"); }
+      return await executeDraft(input, createBackend, false);
+    } catch { return failed("unavailable"); }
+  };
+}
+
+// This is a module-local trust seam, not an HTTP handler. The owner request
+// guard has already verified signature, origin, exact bytes, actor and nonce.
+export async function executeVerifiedDraftRequest(rawBody: string, createBackend: () => Backend) {
+  try {
+    return await executeDraft(parseDraftInput(JSON.parse(rawBody)), createBackend, true);
+  } catch { return failed("invalid"); }
+}
+
+async function executeDraft(input: ReturnType<typeof parseDraftInput>, createBackend: () => Backend, hideProviderUrls: boolean) {
+  try {
       const backend = createBackend();
       const load = async (args: Record<string,unknown>) => {
         const payload = await backend.rpc(args);
@@ -91,6 +106,7 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
             const {photoPath,coord,caption,photoCoord,area} = detail[slot];
             if (!photoPath) return [slot,{coord,caption,photoCoord,area}];
             if (!trustedPath(photoPath,row.detourId,dir,slot)) throw new Error("unexpected_media_path");
+            if (hideProviderUrls) return [slot,{coord,caption,photoCoord,area,hasPhoto:true}];
             const url = await backend.photos.sign(photoPath,300);
             const parsed = new URL(url);
             if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error("unexpected_signed_url");
@@ -176,6 +192,5 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
       // Old photos are intentionally left for independently reviewed reconciliation.
       // A still-live signed URL and reader snapshot may legitimately reference them.
       return await presentCommitted(result.snapshot);
-    } catch { return failed("unavailable"); }
-  };
+  } catch { return failed("unavailable"); }
 }
