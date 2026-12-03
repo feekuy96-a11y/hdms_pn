@@ -82,11 +82,14 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     // Keep a real native mouse/touch check in front of the disposable API/Storage Save.
     await panel.getByRole("button",{name:"คำนวณตามถนน",exact:true}).click();
     await expect(panel.getByRole("status")).toHaveText(/คำนวณแนวเส้นของทิศนี้แล้ว/);
+    const beforeMidpointRoutes=routeCalls.length;
     await panel.getByRole("button",{name:"เพิ่มจุดกึ่งกลางอัตโนมัติ",exact:true}).click();
     await panel.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม",{exact:true}).click();
     const path=panel.getByRole("textbox",{name:/^พิกัดแนวเส้น/});
+    // Road mode seeds a verified interior point asynchronously, not on click.
+    await expect.poll(()=>routeCalls.length).toBe(beforeMidpointRoutes+1);
+    await expect.poll(async()=>(await path.inputValue()).trim().split("\n").length).toBe(3);
     const before=await path.inputValue();
-    expect(before.trim().split("\n")).toHaveLength(3);
     const beforeRoutes=routeCalls.length;
     const mapTab=page.getByRole("button",{name:"แผนที่ GIS",exact:true});
     if(isMobile) await mapTab.tap();
