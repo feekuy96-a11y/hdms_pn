@@ -2,6 +2,8 @@
 import postgres from "npm:postgres@3.4.7";
 import { createOwnerSessionGateway } from "./handler.mjs";
 
+type RpcArgs = { p_op:string; p_key:string; p_exp:number|null; p_sealed:string|null };
+
 function bootstrap() {
   const url = new URL(Deno.env.get("HDMS_OWNER_GATEWAY_DATABASE_URL") ?? "");
   if (url.protocol !== "postgresql:" || !url.hostname.endsWith(".pooler.supabase.com") ||
@@ -15,7 +17,7 @@ function bootstrap() {
     connect_timeout:5, idle_timeout:5 });
   return createOwnerSessionGateway({ expectedIssuer:Deno.env.get("HDMS_OWNER_STORE_ISSUER"),
     expectedAudience:Deno.env.get("HDMS_OWNER_STORE_AUDIENCE"), assertionKey,
-    rpc: async ({p_op,p_key,p_exp,p_sealed}) => {
+    rpc: async ({p_op,p_key,p_exp,p_sealed}:RpcArgs) => {
       const [row] = await sql`select public.hdms_owner_session_store(${p_op}::text,${p_key}::text,
         ${p_exp}::bigint,${p_sealed}::text) as result`;
       return row?.result;
