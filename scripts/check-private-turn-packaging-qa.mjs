@@ -58,7 +58,10 @@ if(mode==="dormant"){
   assert.equal(normal.details.ab.confirmedTurns,undefined,"generic staff read does not project turn envelope");
   assert.equal(normal.details.ab.turnContextRevision,undefined);
   const markStale = () => save("ab",ab,guide.replace("เลี้ยวซ้าย","เบี่ยงซ้าย"),after.revision);
-  if (process.env.QA_PUBLIC_PROJECTION_PATH) {
+  if (process.env.QA_TURN_DURABLE_REVIEW === "1") {
+    const { checkDurableReview } = await import("../tools/confirmed-turn-publication/check-durable.mjs");
+    await checkDurableReview({ before, after: await view("ab"), reverse, view, stale: markStale });
+  } else if (process.env.QA_PUBLIC_PROJECTION_PATH) {
     const { checkReviewedTurnPublication } = await import("./check-confirmed-turn-publication-qa.mjs");
     await checkReviewedTurnPublication({ before, after: await view("ab"), reverse, view, stale: markStale });
   } else {
