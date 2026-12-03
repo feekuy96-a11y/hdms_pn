@@ -62,14 +62,19 @@ test("private split Add creates one header and independently saves and reopens b
   await singleA.blur();
   await expect(singleA).toHaveValue("6.88, 101.3");
   await shape.selectOption("DIVIDED");
-  const form = page.getByRole("region", { name: "ร่างทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่" });
-  const editor = form.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
+  const form = page.getByRole("region", { name: "ทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่" });
+  const editor = form.getByRole("region", { name: "จัดการทางเลี่ยงแยกฝั่ง", exact: true });
   const left=editor.getByRole("button",{name:"ซ้ายทาง · A → B",exact:true});
   const right=editor.getByRole("button",{name:"ขวาทาง · B → A",exact:true});
   for(const button of [left,right]) await expect(button).toBeEnabled();
+  await expect(form.getByRole("heading",{name:"ทางเลี่ยงแยกฝั่ง",exact:true})).toBeVisible();
+  await expect(editor.getByRole("heading",{name:"จัดการทางเลี่ยงแยกฝั่ง",exact:true})).toBeVisible();
+  await expect(form.getByRole("heading",{name:/ร่าง|พรีวิว|ทดลอง/})).toHaveCount(0);
   await expect(page.getByRole("complementary",{name:"พรีวิวร่างทางเลี่ยง"})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"ทดลองแบบฟอร์มแยกฝั่ง"})).toHaveCount(0);
   await expect(page.getByRole("button",{name:"สร้างร่างทางเลี่ยงแยกฝั่ง"})).toHaveCount(0);
+  await expect(form.getByRole("button",{name:"เปิดรายการร่างแยกฝั่ง",exact:true})).toBeVisible();
+  await expect(page.getByText("บันทึกข้อมูลแยกตามทิศ ข้อมูลที่บันทึกจะไม่เผยแพร่หน้าประชาชน",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/})).toHaveCount(0);
   await expect(page.getByRole("textbox",{name:"พิกัดจุด A",exact:true})).toHaveCount(0);
   await expect(page.getByRole("region",{name:"คำแนะนำเส้นทางเลี่ยง",exact:true})).toHaveCount(0);
@@ -139,12 +144,12 @@ test("private split Add creates one header and independently saves and reopens b
   }
   async function save(side: "A → B" | "B → A", start: string, end: string) {
     await editor.getByRole("button", { name: side === "A → B" ? "ซ้ายทาง · A → B" : "ขวาทาง · B → A", exact: true }).click();
-    const sideForm = editor.getByRole("region", { name: `แผงแก้ร่างทิศ ${side}`, exact: true });
+    const sideForm = editor.getByRole("region", { name: `แผงแก้ไขทิศ ${side}`, exact: true });
     await sideForm.getByRole("textbox", { name: /^ต้นทาง/ }).fill(start);
     await sideForm.getByRole("textbox", { name: /^ปลายทาง/ }).fill(end);
     if (side === "B → A") {
       await sideForm.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
-      await expect(sideForm.getByRole("status")).toHaveText("คำนวณแนวร่างของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+      await expect(sideForm.getByRole("status")).toHaveText("คำนวณแนวเส้นของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
       const modes=sideForm.getByRole("group",{name:"โหมดแก้แนวเส้นทิศนี้"});
       const road=modes.getByRole("button",{name:"โหมดตามถนน",exact:true});
       await expect(road).toHaveAttribute("aria-pressed","true");
@@ -156,7 +161,7 @@ test("private split Add creates one header and independently saves and reopens b
       await sideForm.getByRole("button",{name:"ย้อนกลับ",exact:true}).click();
       await road.click();
       await sideForm.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม",{exact:true}).click();
-      const path=sideForm.getByRole("textbox",{name:/^แนวเส้นร่าง/});
+      const path=sideForm.getByRole("textbox",{name:/^พิกัดแนวเส้น/});
       const existing=await path.inputValue();
       badRoad=true;
       await midpoint.click();
@@ -223,10 +228,10 @@ test("private split Add creates one header and independently saves and reopens b
           type: "LineString", coordinates: [[101.32, 6.92], [101.33, 6.93]],
         } })),
       });
-      await expect(sideForm.getByRole("status")).toHaveText("นำเข้าเฉพาะแนวร่างทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+      await expect(sideForm.getByRole("status")).toHaveText("นำเข้าเฉพาะแนวเส้นทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
     }
     await sideForm.getByRole("button", { name: "วิเคราะห์คำแนะนำ", exact: true }).click();
-    const advice = sideForm.getByRole("textbox", { name: "คำแนะนำการเดินทางทิศนี้ (ร่าง)" });
+    const advice = sideForm.getByRole("textbox", { name: "คำแนะนำการเดินทางทิศนี้" });
     await expect(advice).toHaveValue(/ขับไปตามทางเลี่ยง/);
     expect(await advice.inputValue()).not.toContain("เปิดใช้งานเฉพาะ");
     await advice.fill((await advice.inputValue()) + "\nตรวจทิศ " + side);
@@ -301,7 +306,7 @@ test("private split Add creates one header and independently saves and reopens b
   expect(writes.map(x => x.action)).toEqual(["createDraft", "createDraft", "saveDraftDirection", "saveDraftDirection"]);
   const sisterBefore=structuredClone(record?.details.ab);
   await editor.getByRole("button",{name:"ขวาทาง · B → A",exact:true}).click();
-  const pendingPanel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ B → A",exact:true});
+  const pendingPanel=editor.getByRole("region",{name:"แผงแก้ไขทิศ B → A",exact:true});
   const beforeLate=routed.length;
   const postponed=Promise.withResolvers<void>();
   holdRoute=postponed.promise;
@@ -312,7 +317,7 @@ test("private split Add creates one header and independently saves and reopens b
     await pendingPanel.getByRole("button",{name:"ปิดแผงและยกเลิกการแก้ที่ยังไม่บันทึก",exact:true}).click();
     await expect(pendingPanel).toHaveCount(0);
     await editor.getByRole("button",{name:"ซ้ายทาง · A → B",exact:true}).click();
-    const other=editor.getByRole("region",{name:"แผงแก้ร่างทิศ A → B",exact:true});
+    const other=editor.getByRole("region",{name:"แผงแก้ไขทิศ A → B",exact:true});
     const late=page.waitForResponse(r=>decodeURIComponent(new URL(r.url()).pathname).endsWith(lateUrl));
     postponed.resolve();
     await (await late).finished();
@@ -329,7 +334,7 @@ test("private split Add creates one header and independently saves and reopens b
     expect(reverse?.start.area).toEqual({ subdistrict: "ตำบลทดสอบกลับ", district: "อำเภอทดสอบ", province: "ปัตตานี" });
     expect(record?.details.ab).toMatchObject({ durationMinutes: 12, surfaceCondition: "ลาดยาง", googleMapsUrl: approvedUrl("6.9200, 101.3200","6.9300, 101.3300") });
     await editor.getByRole("button", { name: "ขวาทาง · B → A", exact: true }).click();
-    const reverseForm = editor.getByRole("region", { name: "แผงแก้ร่างทิศ B → A", exact: true });
+    const reverseForm = editor.getByRole("region", { name: "แผงแก้ไขทิศ B → A", exact: true });
     await expect(reverseForm.getByRole("button",{name:"สลับหมุด A ↔ B เฉพาะทิศนี้",exact:true})).toBeDisabled();
     await expect(reverseForm.getByText("สลับไม่ได้เมื่อมีรูปที่บันทึกไว้ รูปและข้อมูลเดิมยังอยู่ครบ",{exact:true})).toBeVisible();
     await expect(reverseForm.getByLabel("เวลาเดินทาง (นาที)")).toHaveValue("9");
