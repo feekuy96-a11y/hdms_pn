@@ -59,3 +59,18 @@ test("owner preview alone exposes selected known coordinates; public path does n
   assert.doesNotMatch(JSON.stringify(data),/D2-|priv-two/);
   assert.equal(await (await owner.publicRead(new Request(endpoint))).json(),null);
 });
+
+
+test("only the exact approved citizen origin can receive the public no-store response",async()=>{
+  let reads=0;
+  const routes=createConfirmedTurnPublicationRoutes({publicEnabled:true,approvedPublicOrigin:"https://approved-public.invalid",
+    store:{currentRead:async()=>{reads++;return null;}}});
+  const url=endpoint+"?"+new URLSearchParams({...scope,revision:"a".repeat(64)});
+  const foreign=await routes.publicRead(new Request(url,{headers:{Origin:"https://foreign.invalid"}}));
+  assert.equal(foreign.status,403);assert.equal(reads,0);
+  assert.equal(foreign.headers.get("Access-Control-Allow-Origin"),null);
+  const allowed=await routes.publicRead(new Request(url,{headers:{Origin:"https://approved-public.invalid"}}));
+  assert.equal(allowed.status,200);assert.equal(reads,1);
+  assert.equal(allowed.headers.get("Access-Control-Allow-Origin"),"https://approved-public.invalid");
+  assert.match(allowed.headers.get("Cache-Control"),/^no-store/);
+});
