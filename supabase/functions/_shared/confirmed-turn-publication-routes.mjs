@@ -45,7 +45,7 @@ function parseReview(body) {
 }
 
 // The real editor verifier is an injected authenticated service; no identity header/raw cookie is interpreted here.
-export function createConfirmedTurnPublicationRoutes({ ownerEnabled, publicEnabled, ownerOrigin, verifyReviewer, store }) {
+export function createConfirmedTurnPublicationRoutes({ ownerEnabled, publicEnabled, ownerOrigin, approvedPublicOrigin, verifyReviewer, store }) {
   return {
     async owner(request) {
       if (ownerEnabled !== true) return json({error:"unavailable"},503);
@@ -101,19 +101,29 @@ export function createConfirmedTurnPublicationRoutes({ ownerEnabled, publicEnabl
       }
     },
     async publicRead(request) {
-      if (publicEnabled !== true) return json(null);
-      if (request.method !== "GET") return json(null,405);
+      const requestOrigin=request.headers.get("Origin");
+      let cors={};
+      if (requestOrigin!==null) {
+        try {
+          if(new URL(approvedPublicOrigin).origin!==approvedPublicOrigin||!approvedPublicOrigin.startsWith("https://")||
+             requestOrigin!==approvedPublicOrigin)return json(null,403);
+          cors={"Access-Control-Allow-Origin":approvedPublicOrigin,Vary:"Origin"};
+        } catch { return json(null,403); }
+      }
+      const result=(body,status=200)=>Response.json(body,{status,headers:{...noStore,...cors}});
+      if (publicEnabled !== true) return result(null);
+      if (request.method !== "GET") return result(null,405);
       const params = new URL(request.url).searchParams;
-      if ([...params].length !== 3) return json(null,400);
+      if ([...params].length !== 3) return result(null,400);
       const key = { routeId:params.get("routeId"),direction:params.get("direction") };
       const revision = params.get("revision");
-      if (!key.routeId || !id.test(key.routeId) || !dir(key.direction) || !revision || !hash.test(revision)) return json(null,400);
+      if (!key.routeId || !id.test(key.routeId) || !dir(key.direction) || !revision || !hash.test(revision)) return result(null,400);
       try {
         const current = await store.currentRead(key);
-        if (!current?.receipt || !inScope(current.snapshot,key) || current.snapshot.context.revision !== revision) return json(null);
-        return json(projectPublicConfirmedTurns(current.snapshot.context,current.snapshot.staff,current.receipt));
+        if (!current?.receipt || !inScope(current.snapshot,key) || current.snapshot.context.revision !== revision) return result(null);
+        return result(projectPublicConfirmedTurns(current.snapshot.context,current.snapshot.staff,current.receipt));
       } catch {
-        return json(null,503);
+        return result(null,503);
       }
     },
   };
