@@ -1,0 +1,27 @@
+-- Unversioned review fixture only. Not a production migration or policy.
+-- No foreign key from transient staging: preparation must not block event cleanup.
+CREATE SCHEMA hdms_private;
+REVOKE ALL ON SCHEMA hdms_private FROM PUBLIC, anon, authenticated;
+CREATE TABLE hdms_private.closure_preparations (
+  token_hash text PRIMARY KEY CHECK (token_hash ~ '^[a-f0-9]{64}$'),
+  actor_hash text NOT NULL CHECK (actor_hash ~ '^[a-f0-9]{64}$'),
+  event_id text NOT NULL CHECK (char_length(event_id) BETWEEN 1 AND 128),
+  payload jsonb CHECK (octet_length(payload::text) <= 1100000),
+  expires_at timestamptz NOT NULL DEFAULT (statement_timestamp() + interval '2 minutes'),
+  outcome text NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending','inserted','exists','blocked','aborted')),
+  receipt uuid,
+  CHECK ((outcome='pending') = (payload IS NOT NULL)),
+  CHECK ((outcome='inserted') = (receipt IS NOT NULL))
+);
+ALTER TABLE hdms_private.closure_preparations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON hdms_private.closure_preparations FROM PUBLIC, anon, authenticated;
+-- The exact throwaway writer role is created by the disposable fixture only.
+GRANT USAGE ON SCHEMA hdms_private TO qa_closure_insert;
+GRANT SELECT ON hdms_private.closure_preparations TO qa_closure_insert;
+GRANT INSERT(token_hash,actor_hash,event_id,payload), UPDATE(payload,outcome,receipt)
+  ON hdms_private.closure_preparations TO qa_closure_insert;
+CREATE POLICY qa_preparations_read ON hdms_private.closure_preparations FOR SELECT TO qa_closure_insert USING (true);
+CREATE POLICY qa_preparations_new ON hdms_private.closure_preparations FOR INSERT TO qa_closure_insert WITH CHECK (outcome='pending');
+CREATE POLICY qa_preparations_finish ON hdms_private.closure_preparations FOR UPDATE TO qa_closure_insert
+  USING (outcome='pending') WITH CHECK (outcome<>'pending' AND payload IS NULL);
+CREATE INDEX closure_preparation_expiry ON hdms_private.closure_preparations(expires_at);
