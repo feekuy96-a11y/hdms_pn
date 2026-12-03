@@ -23,7 +23,7 @@ unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
   supabase init >/dev/null
   # Synthetic local GoTrue and Mailpit only (no external delivery).
   mkdir -p supabase/templates
-  printf '<p>HDMS disposable verification code: {{ .Token }}</p>\n' >supabase/templates/split-owner-otp.html
+  printf '<html><body><p>HDMS_OWNER_TEST_CODE: {{ .Token }}</p></body></html>\n' >supabase/templates/split-owner-otp.html
   python3 - <<'PYCONF'
 from pathlib import Path
 import re

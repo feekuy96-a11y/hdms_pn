@@ -59,9 +59,22 @@ test("actual disposable owner Auth and private Storage across two devices", asyn
     const mail=await fetch(mailbox+"/api/v1/message/"+encodeURIComponent(id!));
     expect(mail.ok).toBe(true);
     const message=await mail.json();
-    const code=String(message.Text??"").match(/verification code:\s*(\d{6,10})/)?.[1] ??
-      String(message.HTML??"").match(/verification code:\s*(\d{6,10})/)?.[1];
-    if(!code) throw new Error("No numeric code in the disposable local Mailpit message");
+    const variants=[message.Text,message.HTML,message.text,message.html].filter(v=>typeof v==="string");
+    const normalize=(value:string) => value.replace(/=\r?\n/g,"").replace(/=([0-9a-f]{2})/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)))
+      .replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi," ").replace(/&#x([0-9a-f]+);/gi,(_,hex)=>String.fromCodePoint(parseInt(hex,16)));
+    const parseCode=(value:string) => normalize(value).match(/HDMS[_ ]OWNER[_ ]TEST[_ ]CODE\s*[:=]?\s*(\d{6,10})|verification code\s*:\s*(\d{6,10})/i)?.slice(1).find(Boolean);
+    let code=variants.map(parseCode).find(Boolean);
+    if(!code){
+      const raw=await fetch(mailbox+"/api/v1/message/"+encodeURIComponent(id!)+"/raw");
+      if(raw.ok)code=parseCode(await raw.text());
+    }
+    if(!code) {
+      const joined=variants.join("\n");
+      const diagnostic={customSubject:(message.Subject??message.subject)==="HDMS disposable OTP",
+        parts:variants.length,hasMarker:/HDMS[_ ]OWNER|HDMS disposable verification code/i.test(joined),
+        hasEmailLink:/\/verify\?|confirm your|log in/i.test(joined)};
+      throw new Error("No numeric code in disposable Mailpit message: "+JSON.stringify(diagnostic));
+    }
     await signin.getByLabel("รหัสจากอีเมล",{exact:true}).fill(code);
     await signin.getByRole("button",{name:"ยืนยันรหัส",exact:true}).click();
     const side=p.getByRole("button",{name:"ขวาทาง · B → A",exact:true});
