@@ -1,8 +1,10 @@
+import { mockHdmsRead } from "./hdms-read-fixture";
 import { expect, test } from "@playwright/test";
 
 const base = process.env.BASE_PATH || "";
 
 test("KML import previews a valid route without reloading or crashing", async ({ page }, testInfo) => {
+  await mockHdmsRead(page, "admin");
   await page.goto(`${base}/admin/`);
   const sidebar = page.getByRole("complementary");
   const desktopLayout = (await sidebar.count()) > 0;
