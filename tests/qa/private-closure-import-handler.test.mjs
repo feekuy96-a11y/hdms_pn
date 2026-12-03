@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createPrivateClosureImportHandler} from '../../lib/private-closure-import.server.mjs';
 
 const eventId='EV-QA-DUMMY';
-const fixture={version:1,eventId,roadMode:'MAP_AB',route:'test',section:'',reason:'test',note:'',begins:'',savedAt:'',
+const fixture={version:1,eventId,roadMode:'MAP_AB',direction:'BOTH',route:'test',section:'',reason:'test',note:'',begins:'',savedAt:'',
   detourIds:[],a:{position:[101,6],km:'',area:'A',landmark:'A',photo:''},
   b:{position:[101.1,6],km:'',area:'B',landmark:'B',photo:''},line:[[101,6],[101.1,6]]};
 const draftJson=JSON.stringify(fixture);
@@ -35,6 +35,7 @@ parent=false;
 assert.equal((await handler(owner,'lookup',eventId)).status,'missing');
 parent=true;
 assert.equal((await handler(owner,'validate',{eventId,draftJson:JSON.stringify({...fixture,line:[...fixture.line].reverse()})})).status,'rejected');
+assert.equal((await handler(owner,'validate',{eventId,draftJson:JSON.stringify({...fixture,direction:'B_TO_A'})})).status,'rejected');
 let prep=await handler(owner,'validate',{eventId,draftJson});
 assert.equal(prep.status,'ready');
 assert.equal((await handler(other,'commit',prep)).status,'expired');
