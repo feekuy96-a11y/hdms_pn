@@ -2,6 +2,7 @@ import type { Map as LeafletMap } from "leaflet";
 
 const CHANNEL = "hdms-longdo-osm-v3";
 const RENDERER_ORIGIN = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site";
+const COMBINED_RENDERER_PATH = "/hdms-v3/combined-b50db168/index.html";
 const RENDERER_STARTUP_TIMEOUT_MS = 36_000;
 const VECTOR_PAINT_TIMEOUT_MS = 24_000;
 const CREDIT = '© <a href="https://map.longdo.com/" target="_blank" rel="noopener noreferrer">Longdo Map</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
@@ -14,10 +15,10 @@ export const LONGDO_VECTOR_PROFILES = ["osm", "political", "traffic"] as const;
 export type LongdoVectorProfile = typeof LONGDO_VECTOR_PROFILES[number];
 
 export function readCombinedBasemapPreview() {
-  if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW === "0" ||
+  if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW !== "1" ||
     process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0" || process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "0" || !longdoVectorKey()) return false;
-  const values = new URLSearchParams(window.location.search).getAll("preview");
-  return values.length === 1 && values[0] === "basemaps";
+  const query = new URLSearchParams(window.location.search);
+  return query.size === 1 && query.get("preview") === "basemaps";
 }
 
 export function readLongdoVectorPreview() {
@@ -27,7 +28,7 @@ export function readLongdoVectorPreview() {
 }
 
 /** The SDK runs in one disposable frame, behind Leaflet's unchanged event panes. */
-export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: () => void, profile: LongdoVectorProfile = "osm") {
+export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: () => void, profile: LongdoVectorProfile = "osm", combined = false) {
   const container = map.getContainer();
   const oldIsolation = container.style.isolation;
   const raster = map.getPane("tilePane");
@@ -44,7 +45,11 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   // The provider needs a renderable frame. An opaque shield above the frame
   // covers unpainted/transparent raster pixels without blocking interaction.
   iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;visibility:visible;";
-  iframe.src = profile === "osm" ? RENDERER_ORIGIN + "/" : `${RENDERER_ORIGIN}/?profile=${profile}`;
+  const entry = new URL(combined ? COMBINED_RENDERER_PATH : "/", RENDERER_ORIGIN);
+  // Keep the approved legacy endpoint exactly at /. Only the combined opt-in
+  // may use the additive versioned asset, including its OSM profile.
+  if (combined) entry.searchParams.set("profile", profile);
+  iframe.src = entry.href;
   const shield = document.createElement("div");
   shield.setAttribute("aria-hidden", "true");
   shield.dataset.hdmsLongdoVectorShield = "";
@@ -77,7 +82,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   }
   function receive(event: MessageEvent) {
     if (closed || event.origin !== RENDERER_ORIGIN || event.source !== iframe.contentWindow || event.data?.channel !== CHANNEL) return;
-    if (profile !== "osm" && event.data.profile !== profile) return;
+    if (combined && event.data.profile !== profile) return;
     if (event.data.type === "listen" && !connected) {
       connected = true;
       clearTimeout(timeout);

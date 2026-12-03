@@ -632,7 +632,8 @@ export function LongdoGisMap({
     const layers = baseLayersRef.current;
     if (!map) return;
     if (key === "longdo-osm" || key === "longdo-political" || key === "longdo-traffic") {
-      if (key === "longdo-osm" ? !readLongdoVectorPreview() : !readCombinedBasemapPreview()) return;
+      const combined = readCombinedBasemapPreview();
+      if (!combined && (key !== "longdo-osm" || !readLongdoVectorPreview())) return;
       const profile: LongdoVectorProfile = key === "longdo-osm" ? "osm" : key === "longdo-political" ? "political" : "traffic";
       stopLongdoVectorRef.current?.();
       stopLongdoVectorRef.current = null;
@@ -650,7 +651,7 @@ export function LongdoGisMap({
         setActiveBaseMap(currentBaseKeyRef.current);
         setPendingBaseMap(null);
         setBaseMapStatus(`โหลด ${MAP_BASE_LABELS[key]} ไม่สำเร็จ ยังแสดง ${MAP_BASE_LABELS[currentBaseKeyRef.current]}`);
-      }, profile);
+      }, profile, combined);
       return;
     }
     if (stopLongdoVectorRef.current) {

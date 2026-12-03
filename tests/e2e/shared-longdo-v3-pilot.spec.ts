@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 const base = process.env.BASE_PATH || "";
+const keyConfigured = Boolean(process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY || process.env.NEXT_PUBLIC_LONGDO_MAP_KEY);
+const combinedEnabled = keyConfigured && process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW === "1";
+const legacyDisabled = process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0";
 const coords = [[101.233, 6.839], [101.241, 6.846]];
 const byProvider = {
   terrain: /^https:\/\/a\.tile\.opentopomap\.org\//,
@@ -31,6 +34,8 @@ for (const portal of ["public", "admin"] as const) {
     await page.route(byProvider.longdo, route => route.fulfill({contentType:"image/svg+xml",body:mockTile}));
     await page.route("https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site/", route => {
       requests++;
+      expect(new URL(route.request().url()).pathname).toBe("/");
+      expect(new URL(route.request().url()).search).toBe("");
       return route.fulfill({contentType:"text/html",body:`<script>
       const channel="hdms-longdo-osm-v3";
       const exact=${JSON.stringify(origin)};
@@ -57,7 +62,7 @@ for (const portal of ["public", "admin"] as const) {
     select=chosen.select;
     await expect(select).toHaveValue("longdo");
     expect(requests).toBe(0);
-    if (!process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY && !process.env.NEXT_PUBLIC_LONGDO_MAP_KEY) {
+    if (!keyConfigured || legacyDisabled) {
       await expect(select.locator('option[value="longdo-osm"]')).toHaveCount(0);
       return;
     }
@@ -85,7 +90,7 @@ for (const portal of ["public", "admin"] as const) {
 
 for (const portal of ["public", "admin"] as const) {
   test(`${portal}: all basemaps share one dropdown, and switching preserves map overlays`, async ({ page, baseURL, isMobile }) => {
-    test.skip(!process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY && !process.env.NEXT_PUBLIC_LONGDO_MAP_KEY,
+    test.skip(!combinedEnabled,
       "The combined preview uses the same browser key gate as the existing Longdo Vector preview");
     const origin = new URL(baseURL!).origin;
     const selectedProfiles: string[] = [];
@@ -94,7 +99,10 @@ for (const portal of ["public", "admin"] as const) {
     await page.route("**/functions/v1/hdms-api", route => route.fulfill({json:payload}));
     for (const provider of Object.values(byProvider)) await page.route(provider, route => route.fulfill({contentType:"image/svg+xml",body:mockTile}));
     await page.route(/^https:\/\/hdms-pattani-longdo-renderer\.gentlesparrow16\.chatgpt\.site\//, route => {
-      const profile = new URL(route.request().url()).searchParams.get("profile") || "osm";
+      const url = new URL(route.request().url());
+      expect(url.pathname).toBe("/hdms-v3/combined-b50db168/index.html");
+      const profile = url.searchParams.get("profile")!;
+      expect(["osm", "political", "traffic"]).toContain(profile);
       selectedProfiles.push(profile);
       const command = profile === "traffic" && trafficFail ? "failed" : "painted";
       return route.fulfill({contentType:"text/html",body:`<script>
@@ -147,7 +155,7 @@ for (const portal of ["public", "admin"] as const) {
 
 for (const portal of ["public", "admin"] as const) {
   test(portal + ": renderable staging conceals raster holes, preserves pointer targets and cleans up", async ({ page, baseURL, isMobile }) => {
-    test.skip(!process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY && !process.env.NEXT_PUBLIC_LONGDO_MAP_KEY, "Browser-key fixture required.");
+    test.skip(!combinedEnabled, "Browser-key fixture required.");
     const origin = new URL(baseURL!).origin;
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
@@ -233,3 +241,27 @@ for (const portal of ["public", "admin"] as const) {
     await expect(marker).toBeVisible();
   });
 }
+
+test("combined basemap link requires one exact query and the explicit build opt-in", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  let providerRequests = 0;
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === "hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site") providerRequests++;
+    return url.origin === origin ? route.continue() : route.abort();
+  });
+  await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
+  await page.route(byProvider.longdo, route => route.fulfill({ contentType: "image/svg+xml", body: mockTile }));
+  for (const suffix of ["", "?preview=basemap", "?preview=basemaps&preview=basemaps", "?preview=basemaps&preview=longdo-osm",
+      "?preview=basemaps&other=1", "?preview=basemaps"]) {
+    await page.goto(base + "/" + suffix);
+    const map = page.locator("[data-hdms-map]");
+    const layers = map.getByRole("button", { name: "เลเยอร์", exact: true });
+    if (await layers.getAttribute("aria-expanded") !== "true") await layers.click();
+    const selector = map.getByRole("combobox", { name: "เลือกแผนที่ฐาน" });
+    await expect(selector.getByRole("option")).toHaveCount(suffix === "?preview=basemaps" && combinedEnabled ? 7 : 3);
+    await expect(selector).toHaveValue("longdo");
+    await expect(map.locator("iframe[data-hdms-longdo-vector]")).toHaveCount(0);
+  }
+  expect(providerRequests).toBe(0);
+});
