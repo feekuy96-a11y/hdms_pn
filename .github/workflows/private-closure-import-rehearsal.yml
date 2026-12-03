@@ -1,0 +1,33 @@
+name: One-off private closure import rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/private-closure-import-rehearsal.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native-review:
+    if: github.head_ref == 'codex/private-closure-import-rehearsal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8e30b628c9fbe4cc5ebad33dc22b7ef3160e92fb
+          persist-credentials: false
+      - name: Rehearse valid and rejected import inside a fresh synthetic PostgreSQL cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=$(find /usr/lib/postgresql -maxdepth 2 -type d -name bin -print | sort -V | tail -1)
+          test -x "$bin/postgres"
+          "$bin/postgres" --version
+          tmp=$(mktemp -d /tmp/hdms-closure-rehearsal.XXXXXX)
+          trap '"$bin/pg_ctl" -D "$tmp/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          env -i HOME="$tmp" PATH=/usr/bin:/bin LC_ALL=C "$bin/initdb" -D "$tmp/data" -A trust --no-locale -E UTF8 > /dev/null
+          env -i HOME="$tmp" PATH=/usr/bin:/bin LC_ALL=C "$bin/pg_ctl" -D "$tmp/data" -l "$tmp/postgres.log" -o "-k $tmp -c listen_addresses='' -p 55943" -w start
+          env -i HOME="$tmp" PATH=/usr/bin:/bin LC_ALL=C "$bin/psql" -X -v ON_ERROR_STOP=1 -h "$tmp" -p 55943 -d postgres -f docs/qa/private-closure-import-rehearsal/cases.sql.example
