@@ -1,0 +1,14 @@
+# Private confirmed detour turn writer (test candidate)
+
+This candidate stacks on the private aggregate and localhost base-path work only. The private listener and the authenticated Edge must **each** explicitly turn on HDMS_ENABLE_PRIVATE_CONFIRMED_TURNS=1. No public projection, Focus UI changes, legacy detour fields, hosted rollout or relaxed permissions. The five ordinary operations and response fields remain compatible.
+
+- readTurnDraft accepts a D2 draft ID and direction ab or ba. Returns current verified coordinates, exact numbered actionable guidance steps, aggregate revision, independent directional route-context revision and fingerprint.
+- confirmTurnDraft additionally requires expectedRevision, contextFingerprint, operationId (UUID), one exact stepId, coordinate [longitude, latitude] and confirmation: VERIFIED.
+- clearTurnDraft accepts the same scope and expected values, one stepId, no coordinate and explicit confirmation: CLEAR. It removes only that marker; clearing the final marker keeps a tombstone. Older save calls omitting the field do not remove it.
+- For an ambiguous result, retry the same UUID and payload. A different concurrent change requires reopening. A changed direction's exact geometry or text invalidates its current pins, retaining the stale batch in private JSONB. Reverting old advice does not reactivate stale markers. Changing an opposite direction or title does not change this direction's route context.
+
+The server derives ordinal and maneuver from the saved direction's exact canonical advice parser and presenter, before filtering actionable turns. The client never submits route context, instruction text, maneuver, or line geometry with a confirmation; it submits only the confirmed location. The server rejects foreign, stale, unknown, unordered and out-of-corridor coordinates, including ambiguous projections. It never snaps or creates them.
+
+The service-only RPC locks the same draft parent as the old writer. It compares the current aggregate revision for atomicity and that direction's route-context revision for identity. The old writer's exact JSONB replacement expression is guarded via a migration: preserve private turn state on omission and ignore client-owned turn/revision keys. The migration refuses an unknown upstream function shape. Dedicated writes merge only the turn key and retain all current fields and the opposite row.
+
+Run synthetic tests with Node and PGlite; this is not deployment proof. Verify all prerequisite private stages and the Supabase Edge packager resolving the shared root guidance parser in a disposable platform run before any hosted change. Do not connect production Focus or expose held/draft data. Rollback is to disable the private actions and revoke the dedicated new RPC, while keeping the legacy omission guard and any existing data.

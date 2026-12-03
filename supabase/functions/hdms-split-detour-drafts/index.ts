@@ -8,6 +8,11 @@ Deno.serve(makeDraftHandler(Deno.env.get("HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE"
   const db = createClient(base,service,{auth:{persistSession:false,autoRefreshToken:false}});
   const bucket = db.storage.from(BUCKET);
   return {
+    async turnRpc(args) {
+      const {data,error} = await db.rpc("doh_staff_split_confirmed_turn_write",args);
+      if (error) throw new Error("private_turn_rpc_failure");
+      return data;
+    },
     async rpc(args) {
       const {data,error} = await db.rpc("doh_staff_split_detour_draft",args);
       if (error) throw new Error("private_rpc_failure");
@@ -30,4 +35,4 @@ Deno.serve(makeDraftHandler(Deno.env.get("HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE"
       },
     },
   };
-}));
+}, Deno.env.get("HDMS_ENABLE_PRIVATE_CONFIRMED_TURNS") === "1"));
