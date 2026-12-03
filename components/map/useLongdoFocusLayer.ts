@@ -26,6 +26,7 @@ import {
   toLeafletLatLng,
 } from "./longdo-map-popups";
 import { resolveMapDetourDash } from "./useLongdoRouteLayers";
+import { mountPublicFocusTurns } from "./mount-public-focus-turns";
 import { attachPublicFocusTurnLifecycle, PUBLIC_FOCUS_TURN_LEASE_MS, type PublicFocusTurnsSource } from "./public-focus-turn-lifecycle";
 import type { MapVisibleIncidentSummary } from "./LongdoGisMap";
 
@@ -91,8 +92,9 @@ export function useLongdoFocusLayer({
     if (process.env.NEXT_PUBLIC_HDMS_CONFIRMED_FOCUS_TURNS !== "1" || !publicFocusTurns ||
         !mapReady || !publicMode || !gisFocus || gisFocus.status !== "focused" || gisFocus.targetType !== "DETOUR") return;
     const map = leafletMapRef.current;
+    const L = leafletRef.current;
     const detour = systemData.detourRoutes?.find(d => d.id === gisFocus.targetId);
-    if (!map || !detour || !isDetourDirectionAllowed(detour.direction_mode, gisFocus.direction)) return;
+    if (!L || !map || !detour?.is_active || !isDetourDirectionAllowed(detour.direction_mode, gisFocus.direction)) return;
     const geom = resolveDetourFocusGeometry(detour, gisFocus.direction);
     if (geom.coords.length < 2 || geom.usedFallbackReverse) return;
     let current: ReturnType<PublicFocusTurnsSource["scopeFor"]>;
@@ -102,7 +104,7 @@ export function useLongdoFocusLayer({
       enabled: true,
       current,
       readFresh: (scope, signal) => publicFocusTurns.readFresh(scope, signal),
-      mount: batch => publicFocusTurns.mount(map, batch),
+      mount: batch => mountPublicFocusTurns(L, map, batch),
       online: () => navigator.onLine && document.visibilityState === "visible",
       onInvalidate: clear => {
         const visible = () => { if (document.visibilityState !== "visible") clear(); };
@@ -118,7 +120,7 @@ export function useLongdoFocusLayer({
         return () => window.clearTimeout(timer);
       },
     });
-  }, [gisFocus, leafletMapRef, mapReady, publicFocusTurns, publicMode, systemData.detourRoutes]);
+  }, [gisFocus, leafletMapRef, leafletRef, mapReady, publicFocusTurns, publicMode, systemData.detourRoutes]);
 
   useEffect(() => {
     const L = leafletRef.current;
