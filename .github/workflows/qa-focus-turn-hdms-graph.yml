@@ -1,0 +1,29 @@
+name: Focus exact HDMS source graph
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - tools/focus-turn-hdms-graph/**
+      - .github/workflows/qa-focus-turn-hdms-graph.yml
+permissions:
+  contents: read
+jobs:
+  disposable-pg:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-turn-hdms-graph'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test checkout's source units on disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-focus-graph >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-focus-graph --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-focus-graph pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          python3 tools/focus-turn-hdms-graph/run.py
