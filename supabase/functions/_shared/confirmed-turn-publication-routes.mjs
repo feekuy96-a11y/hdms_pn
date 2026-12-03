@@ -29,8 +29,10 @@ function resolveReview(snapshot, key, input) {
 }
 
 function parseReview(body) {
-  if (!body || typeof body !== "object" || typeof body.routeId !== "string" || !id.test(body.routeId) ||
-      !dir(body.direction) || !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) return;
+  if (!body || typeof body !== "object" || typeof body.routeId !== "string" || !id.test(body.routeId) || !dir(body.direction)) return;
+  if (body.action === "PREVIEW" && keys(body,["action","routeId","direction","draftId"]) &&
+      typeof body.draftId === "string" && draft.test(body.draftId)) return body;
+  if (!Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) return;
   const scope = ["action","routeId","direction","expectedVersion"];
   if (body.action === "WITHDRAW" && keys(body,scope)) return body;
   if (body.action !== "REVIEW" || !keys(body,[...scope,"publicRevision","draftId","staffFingerprint","stepIds"]) ||
@@ -73,6 +75,22 @@ export function createConfirmedTurnPublicationRoutes({ ownerEnabled, publicEnabl
         catch { return json({error:"invalid"},400); }
         if (!input) return json({error:"invalid"},400);
         const key = { routeId:input.routeId, direction:input.direction };
+        if (input.action === "PREVIEW") {
+          const result=await store.reviewPreview(reviewer,key,input.draftId);
+          if(!result)return json({error:"conflict_or_denied"},409);
+          const {snapshot,receipt,version}=result;
+          const current=!!snapshot?.staff && inScope(snapshot,key);
+          const active=current&&receipt ? projectPublicConfirmedTurns(snapshot.context,snapshot.staff,receipt) : null;
+          const included=new Set(active?.turns.map(p=>p.id)??[]);
+          return json({version,state:receipt?"REVIEWED":version?"WITHDRAWN":"NONE",current:!!current,
+            publicRevision:current?snapshot.context.revision:null,staffFingerprint:current?snapshot.staff.contextFingerprint:null,
+            steps:current?snapshot.context.guidance.map(step=>{
+              const matched=snapshot.staff.guidance.find(s=>s.number===step.number&&s.maneuver===step.maneuver&&s.instruction===step.instruction);
+              const confirmed=matched&&snapshot.staff.turns.find(t=>t.id===matched.id&&t.number===matched.number);
+              return {id:step.id,number:step.number,instruction:step.instruction,
+                selectable:!!confirmed,coordinate:confirmed?.coordinate??null,selected:included.has(step.id)};
+            }):[]});
+        }
         // store.review authorizes this exact resource in the same transaction, independent of identity verification.
         const result = await store.review(reviewer,key,input.expectedVersion,input.action === "REVIEW" ? input.draftId : null,
           snapshot => input.action === "WITHDRAW" ? null : resolveReview(snapshot,key,input));
