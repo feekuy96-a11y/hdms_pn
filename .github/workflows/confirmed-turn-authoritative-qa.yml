@@ -1,0 +1,24 @@
+name: Confirmed turn narrow runtime contract QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['supabase/functions/_shared/confirmed-turn-publication-*', 'tests/backend/confirmed-turn-authoritative-runtime.test.mjs', '.github/workflows/confirmed-turn-authoritative-qa.yml']
+permissions:
+  contents: read
+jobs:
+  boundary:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/confirmed-turn-authoritative-runtime'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/backend/confirmed-turn-authoritative-runtime.test.mjs
