@@ -7,6 +7,7 @@ const NO_TURNS: DetourTurnPoint[] = [];
 import { Clock, Navigation, Route, Sparkles } from "lucide-react";
 import { FormSection } from "@/components/admin/ui";
 import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
+import { noStaffLongdoFixture, readStaffLongdoFixture, staffLongdoFixtureCapability, StaffLongdoRoutePreview, subscribeStaffLongdoFixture } from "./StaffLongdoRoutePreview";
 import { buildGoogleMapsDirectionsUrl } from "@/lib/advice-format";
 import { calculatePolylineRoadDistanceKm } from "@/lib/detour-presentation";
 import {
@@ -35,6 +36,10 @@ interface DetourAdviceSectionProps {
   onGenerateAdvice: () => Promise<{ advice: string; turnPreviews: DetourTurnPreview[] } | undefined>;
   turnPreviewBoundaryKey?: string;
   dividedTurnPreview?: boolean;
+  staffEndpointPairs?: Readonly<{
+    forward: readonly ([number, number] | null)[];
+    reverse: readonly ([number, number] | null)[];
+  }>;
   canInspectTurnPoints?: boolean;
   onDetourTurnMarkersChange?: (points: DetourTurnPoint[]) => void;
   onInspectDetourTurn?: (coordinate: [number, number]) => void;
@@ -59,8 +64,11 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
   draftCoordinates,
   draftReverseCoordinates = [],
   onGenerateAdvice,
-  turnPreviewBoundaryKey, dividedTurnPreview, canInspectTurnPoints, onDetourTurnMarkersChange, onInspectDetourTurn,
+  turnPreviewBoundaryKey, dividedTurnPreview, staffEndpointPairs, canInspectTurnPoints, onDetourTurnMarkersChange, onInspectDetourTurn,
 }: DetourAdviceSectionProps) {
+  const staffFixture = React.useSyncExternalStore(subscribeStaffLongdoFixture, readStaffLongdoFixture, noStaffLongdoFixture);
+  const staffCapability = React.useMemo(() => staffFixture ? staffLongdoFixtureCapability(staffFixture) : null, [staffFixture]);
+  const [staffPreviewOpen, setStaffPreviewOpen] = React.useState(false);
   const geometryKey = React.useMemo(() => JSON.stringify([
     draftCoordinates, draftReverseCoordinates, detourDirectionMode, dividedTurnPreview, turnPreviewBoundaryKey,
   ]), [draftCoordinates, draftReverseCoordinates, detourDirectionMode, dividedTurnPreview, turnPreviewBoundaryKey]);
@@ -179,19 +187,24 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
         className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white font-mono leading-relaxed"
       />
 
-      {googleCompareLinks && (
-        <details className="rounded-lg border border-surface px-2 pb-2">
+      {(googleCompareLinks || staffCapability) && (
+        <details className="rounded-lg border border-surface px-2 pb-2"
+          onToggle={staffCapability ? (event) => setStaffPreviewOpen(event.currentTarget.open) : undefined}>
           <summary className="min-h-11 cursor-pointer py-2 text-xs font-semibold">ตรวจเส้นทาง</summary>
           <div className="flex flex-wrap gap-2">
-            {detourDirectionMode !== "REVERSE_ONLY" && <a href={googleCompareLinks.forward} target="_blank" rel="noopener noreferrer"
+            {googleCompareLinks && detourDirectionMode !== "REVERSE_ONLY" && <a href={googleCompareLinks.forward} target="_blank" rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-sky-300">
               เทียบ Google Maps ขาไป A → B
             </a>}
-            {detourDirectionMode !== "FORWARD_ONLY" && <a href={googleCompareLinks.reverse} target="_blank" rel="noopener noreferrer"
+            {googleCompareLinks && detourDirectionMode !== "FORWARD_ONLY" && <a href={googleCompareLinks.reverse} target="_blank" rel="noopener noreferrer"
               className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-bold text-sky-300">
               เทียบ Google Maps ขากลับ B → A
             </a>}
           </div>
+          {staffCapability && staffPreviewOpen && <StaffLongdoRoutePreview key={JSON.stringify([geometryKey, staffEndpointPairs])}
+            forward={staffEndpointPairs?.forward.filter(point => point !== null) ?? []}
+            reverse={staffEndpointPairs?.reverse.filter(point => point !== null) ?? []} directionMode={detourDirectionMode}
+            capability={staffCapability} />}
         </details>
       )}
 
