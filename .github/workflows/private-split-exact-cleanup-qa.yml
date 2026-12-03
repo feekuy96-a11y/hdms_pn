@@ -1,0 +1,37 @@
+name: Private split exact fixture cleanup QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['tools/private-split-exact-cleanup/**', '.github/workflows/private-split-exact-cleanup-qa.yml']
+permissions:
+  contents: read
+jobs:
+  exact-fixture-cleanup:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/private-split-exact-fixture-cleanup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-only
+          POSTGRES_DB: hdms_exact_cleanup_qa
+        options: --health-cmd "pg_isready -d hdms_exact_cleanup_qa" --health-interval 2s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply the existing private schema and verify exact disposable teardown
+        env:
+          QA_CONTAINER_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;\n'
+            cat supabase/migrations/20261202142500_private_split_detour_tables.sql
+            sed '/^\\ir exact-split-cleanup.sql$/r tools/private-split-exact-cleanup/exact-split-cleanup.sql' tools/private-split-exact-cleanup/fixture.sql | sed '/^\\ir exact-split-cleanup.sql$/d'
+          } | docker exec -i "$QA_CONTAINER_ID" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_exact_cleanup_qa
