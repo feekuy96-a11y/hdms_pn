@@ -12,7 +12,7 @@ const root=await realpath(resolve("out"));
 const types={".html":"text/html",".js":"text/javascript",".css":"text/css",".json":"application/json",
   ".svg":"image/svg+xml",".png":"image/png",".webp":"image/webp",".woff2":"font/woff2",".ico":"image/x-icon",
   ".jpg":"image/jpeg",".txt":"text/plain"};
-const proxy=createLocalSplitDraftProxy({port,basePath:base,projectUrl:process.env.HDMS_LOCAL_SUPABASE_URL,
+const proxy=createLocalSplitDraftProxy({port,basePath:base,enableTurns:process.env.HDMS_ENABLE_PRIVATE_CONFIRMED_TURNS==="1",projectUrl:process.env.HDMS_LOCAL_SUPABASE_URL,
   publishableKey:process.env.HDMS_LOCAL_SUPABASE_PUBLISHABLE_KEY,machineCode:process.env.HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE});
 const server=createServer(async (req,res)=>{
   if (req.headers.host!==host || req.socket.remoteAddress!=="127.0.0.1") {res.writeHead(403);res.end();return;}

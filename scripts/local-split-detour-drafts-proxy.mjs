@@ -5,9 +5,10 @@ export function localSplitDraftApiPath(basePath = "") {
 }
 export const DRAFT_BODY_LIMIT = 6 * 1024 * 1024;
 const allowed = new Set(["createDraft","readDraft","listDrafts","updateDraftShared","saveDraftDirection"]);
-const readActions = new Set(["readDraft","listDrafts"]);
+const turnActions = new Set(["readTurnDraft","confirmTurnDraft","clearTurnDraft"]);
+const readActions = new Set(["readDraft","listDrafts","readTurnDraft"]);
 const upstreamErrors = new Set(["invalid","too_large","not_found","conflict","direction_exists","event_not_found",
-  "direction_not_allowed","operation_reused","duplicate_road_side","unavailable","saved_reopen",
+  "direction_not_allowed","guidance_unavailable","invalid_turn","operation_reused","duplicate_road_side","unavailable","saved_reopen",
   "save_status_unknown_reopen","photo_upload_failed"]);
 const draftId = /^D2-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -51,7 +52,7 @@ function send(res,status,data) {
   res.end(JSON.stringify(data));
 }
 
-export function createLocalSplitDraftProxy({port,basePath="",projectUrl,publishableKey,machineCode,fetcher=fetch}) {
+export function createLocalSplitDraftProxy({port,basePath="",enableTurns=false,projectUrl,publishableKey,machineCode,fetcher=fetch}) {
   const apiPath = localSplitDraftApiPath(basePath);
   const project = new URL(projectUrl);
   if (!Number.isInteger(port) || port<1 || port>65535 ||
@@ -83,18 +84,30 @@ export function createLocalSplitDraftProxy({port,basePath="",projectUrl,publisha
       let input;
       try { input=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks,count))); }
       catch { return send(res,400,{error:"invalid"}); }
-      if (!allowed.has(input?.action)) return send(res,400,{error:"invalid"});
+      if (!allowed.has(input?.action) && !(enableTurns && turnActions.has(input?.action))) return send(res,400,{error:"invalid"});
       read=readActions.has(input.action);
       const reply=await fetcher(upstream,{method:"POST",redirect:"error",
         headers:{"content-type":"application/json",apikey:publishableKey,"x-hdms-staff-code":machineCode},
         body:JSON.stringify(input),signal:AbortSignal.timeout(read?14_000:54_000)});
       if (!reply.ok) {
         const detail=await reply.json().catch(()=>null);
-        const status=[400,404,409,413,429,502,503].includes(reply.status)?reply.status:502;
+        const status=[400,404,409,413,422,429,502,503].includes(reply.status)?reply.status:502;
         const error=upstreamErrors.has(detail?.error)?detail.error:readActions.has(input.action)?"unavailable":"save_status_unknown_reopen";
         return send(res,status,{error});
       }
       const result=await reply.json();
+      if (turnActions.has(input.action)) {
+        if (result?.detourId!==input.detourId || result?.direction!==input.direction ||
+            !Number.isSafeInteger(result?.revision) || !Number.isSafeInteger(result?.routeRevision) ||
+            !/^[a-f0-9]{64}$/.test(result?.contextFingerprint??"") ||
+            !Array.isArray(result?.steps) || result.steps.length>100 || !Array.isArray(result?.turns) || result.turns.length>60)
+          return send(res,502,{error:read?"unavailable":"save_status_unknown_reopen"});
+        const projectStep = ({id,number,instruction,maneuver})=>({id,number,instruction,maneuver});
+        return send(res,200,{detourId:result.detourId,direction:result.direction,revision:result.revision,
+          routeRevision:result.routeRevision,contextFingerprint:result.contextFingerprint,
+          steps:result.steps.map(projectStep),
+          turns:result.turns.map(t=>({...projectStep(t),coordinate:t.coordinate}))});
+      }
       if (input.action==="listDrafts") {
         if (!Array.isArray(result?.items) || result.items.length>50 || !result.items.every(header) ||
             result.cursor!==undefined && (typeof result.cursor!=="string" || !draftId.test(result.cursor) || result.cursor.length!==39))

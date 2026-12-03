@@ -1,8 +1,10 @@
 import { draftFingerprint, parseDraftInput, type Save, type Shared } from "./contract.ts";
+import { executeTurnAction, isTurnAction } from "./turn-actions.ts";
 import { BODY_LIMIT, type SavedDirection } from "./route-fields.ts";
 
 export const BUCKET = "hdms-split-detour-drafts-private";
 export type Backend = {
+  turnRpc?(args: Record<string,unknown>): Promise<unknown>;
   rpc(args: Record<string,unknown>): Promise<unknown>;
   photos: {
     upload(path: string, bytes: Uint8Array, mimeType: string): Promise<void>;
@@ -16,7 +18,7 @@ function reply(body: unknown, status = 200) { return Response.json(body,{status,
 const errors: Record<string,number> = {
   method_not_allowed:405, unauthorized:401, not_found:404, invalid:400, too_large:413,
   unavailable:503, saved_reopen:503, save_status_unknown_reopen:503, photo_upload_failed:502,
-  conflict:409, direction_exists:409, direction_not_allowed:409, event_not_found:409,
+  invalid_turn:422, guidance_unavailable:409, conflict:409, direction_exists:409, direction_not_allowed:409, event_not_found:409,
   operation_reused:409, duplicate_road_side:409,
 };
 function failed(error: string) { return Object.hasOwn(errors,error) ? reply({error},errors[error]) : reply({error:"unavailable"},503); }
@@ -58,7 +60,7 @@ function trustedPath(path:string,id:string,dir:string,slot:string) {
     new RegExp("^" + id + "/" + UUID + "/" + dir + "/" + slot + "$").test(path) && !path.endsWith("\n");
 }
 
-export function makeDraftHandler(machineCode: string | undefined, createBackend: () => Backend) {
+export function makeDraftHandler(machineCode: string | undefined, createBackend: () => Backend, enableTurns = false) {
   return async (req: Request) => {
     if (req.method !== "POST") return failed("method_not_allowed");
     // Never accept cross-site browser access. A legitimate loopback server does
@@ -67,7 +69,14 @@ export function makeDraftHandler(machineCode: string | undefined, createBackend:
     try {
       if (!await codeMatches(req.headers.get("x-hdms-staff-code"),machineCode)) return failed("unauthorized");
       let input: ReturnType<typeof parseDraftInput>;
-      try { input = parseDraftInput(await readJson(req)); }
+      try {
+        const body = await readJson(req);
+        if (enableTurns && isTurnAction(body)) {
+          const result = await executeTurnAction(body,createBackend());
+          return typeof result.error === "string" ? failed(result.error) : reply(result);
+        }
+        input = parseDraftInput(body);
+      }
       catch(e) { return failed(e instanceof Error && e.message === "too_large" ? "too_large" : "invalid"); }
       const backend = createBackend();
       const load = async (args: Record<string,unknown>) => {
