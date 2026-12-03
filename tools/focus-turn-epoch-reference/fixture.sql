@@ -3,6 +3,7 @@ begin;
 create temp sequence focus_epoch;
 create temp table detour (
   id text primary key, active boolean not null, guidance text not null,
+  association_epoch bigint not null default 0,
   epoch bigint not null default nextval('pg_temp.focus_epoch')
 );
 create temp table flood (
@@ -31,6 +32,22 @@ end $$;
 create trigger detour_epoch before update on detour for each row execute function pg_temp.advance_epoch();
 create trigger flood_epoch before update on flood for each row execute function pg_temp.advance_epoch();
 create trigger link_epoch before update on event_link for each row execute function pg_temp.advance_epoch();
+
+-- Membership tombstone: current dependency rows alone cannot witness
+-- absent -> added -> absent. Parent row updates commit with the association.
+create function pg_temp.advance_membership_epoch() returns trigger language plpgsql as $
+declare old_parent text; new_parent text;
+begin
+  if tg_op <> 'INSERT' then old_parent := old.detour_id; end if;
+  if tg_op <> 'DELETE' then new_parent := new.detour_id; end if;
+  if tg_op = 'UPDATE' then
+    if (old.detour_id,old.flood_id) is not distinct from (new.detour_id,new.flood_id) then return null; end if;
+  end if;
+  update pg_temp.detour set association_epoch=nextval('pg_temp.focus_epoch') where id in (old_parent,new_parent);
+  return null;
+end $;
+create trigger link_membership_epoch after insert or delete or update of detour_id,flood_id on event_link
+for each row execute function pg_temp.advance_membership_epoch();
 
 -- Call from a single statement or a repeatable-read transaction. Scope is one synthetic
 -- route/direction. Keep every link, including inactive ones, in deterministic key order.
@@ -132,5 +149,14 @@ update detour set active=true where id='A';
 select pg_temp.expect('withdrawal remains hidden', pg_temp.readable('A'),false);
 select pg_temp.expect('old receipt cannot undo withdrawal', pg_temp.review('A',6,pg_temp.current_witness('A')),false);
 select pg_temp.expect('unrelated route still visible after withdrawal', pg_temp.readable('B'),true);
+insert into detour(id,active,guidance) values ('C',true,'formerly unlinked');
+insert into flood(id,active) values ('X',false);
+select pg_temp.expect('initial C standalone review',pg_temp.review('C',0,pg_temp.current_witness('C')),true);
+select pg_temp.expect('initial unlinked C visible',pg_temp.readable('C'),true);
+insert into event_link(detour_id,flood_id,usable) values ('C','X',true);
+select pg_temp.expect('new link to inactive flood hides C',pg_temp.readable('C'),false);
+delete from event_link where detour_id='C';
+select pg_temp.expect('absence restored but C still hidden',pg_temp.readable('C'),false);
+select pg_temp.expect('B unaffected by C membership edits',pg_temp.readable('B'),true);
 rollback;
-\echo Focus eligibility ABA fixture: 26 assertions passed
+\echo Focus eligibility ABA fixture: 31 assertions passed

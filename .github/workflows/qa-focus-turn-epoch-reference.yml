@@ -23,7 +23,7 @@ jobs:
           trap 'docker rm -f hdms-focus-epoch >/dev/null 2>&1 || true' EXIT
           docker run -d --name hdms-focus-epoch --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
           for attempt in {1..30}; do
-            if docker exec hdms-focus-epoch pg_isready -q -U postgres; then break; fi
+            if docker exec hdms-focus-epoch pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
             sleep 1
           done
-          docker exec -i hdms-focus-epoch psql -X -U postgres -v ON_ERROR_STOP=1 -q < tools/focus-turn-epoch-reference/fixture.sql
+          docker exec -i hdms-focus-epoch psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -q < tools/focus-turn-epoch-reference/fixture.sql
