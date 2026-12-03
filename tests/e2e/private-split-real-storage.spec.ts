@@ -5,7 +5,7 @@ import { selectValue } from "./helpers/select-value";
 const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO8Z6RYAAAAASUVORK5CYII=","base64");
 const feed={updatedAt:"2026-11-26T07:00:00.000Z",floodRoutes:[],detourRoutes:[],highwayLayers:[],
   offices:[],timelineUpdates:[],mitigationProjects:[],systemSettings:{name:"แผนที่ทดสอบ",org:"ทดสอบ",phone:"1586"}};
-test("isolated Supabase Storage signs and reopens four real synthetic images through the owner UI",async({page,baseURL},info)=>{
+test("isolated Supabase Storage signs and reopens four real synthetic images through the owner UI",async({page,baseURL,isMobile},info)=>{
   test.skip(process.env.HDMS_TEST_ACTUAL_SPLIT_STORAGE!=="1","requires disposable Supabase");
   test.setTimeout(90_000);
   const origin=new URL(baseURL!).origin;
@@ -77,12 +77,69 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   await expect(form.getByRole("heading",{name:/ร่าง|พรีวิว|ทดลอง/})).toHaveCount(0);
   await expect(form.getByRole("button",{name:"เปิดรายการร่างแยกฝั่ง",exact:true})).toBeVisible();
   expect(writes).toHaveLength(0);
+  let movedReversePath: string | undefined;
+  async function moveExistingVertex(panel: ReturnType<typeof editor.getByRole>, start:string, end:string) {
+    // Keep a real native mouse/touch check in front of the disposable API/Storage Save.
+    await panel.getByRole("button",{name:"คำนวณตามถนน",exact:true}).click();
+    await expect(panel.getByRole("status")).toHaveText(/คำนวณแนวเส้นของทิศนี้แล้ว/);
+    await panel.getByRole("button",{name:"เพิ่มจุดกึ่งกลางอัตโนมัติ",exact:true}).click();
+    await panel.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม",{exact:true}).click();
+    const path=panel.getByRole("textbox",{name:/^พิกัดแนวเส้น/});
+    const before=await path.inputValue();
+    expect(before.trim().split("\n")).toHaveLength(3);
+    const beforeRoutes=routeCalls.length;
+    const mapTab=page.getByRole("button",{name:"แผนที่ GIS",exact:true});
+    if(isMobile) await mapTab.tap();
+    const map=page.locator("[data-hdms-map]").first();
+    const vertex=map.locator(".doh-vertex-handle",{has:page.locator('[style*="#0284c7"]')}).last();
+    await expect(vertex).toBeVisible();
+    const box=(await vertex.boundingBox())!;
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.wheel(0,-900);
+    let point:{x:number;y:number}|null=null;
+    await expect.poll(async()=>{
+      point=await vertex.evaluate((node)=>{
+        const r=node.getBoundingClientRect();
+        const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2);
+        return r.width&&r.height&&node.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+      });
+      return point!==null;
+    }).toBe(true);
+    const {x,y}=point!;
+    if(isMobile){
+      const touch=await page.context().newCDPSession(page);
+      try{
+        await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y,id:1}]});
+        for(const scale of [0.3,0.65,1]){
+          await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:Math.round(x+24*scale),y:Math.round(y-30*scale),id:1}]});
+        }
+        await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      }finally{await touch.detach();}
+    }else{
+      await page.mouse.move(x,y);
+      await page.mouse.down();
+      await page.mouse.move(x+24,y-30,{steps:6});
+      await page.mouse.up();
+    }
+    await expect.poll(()=>routeCalls.length).toBe(beforeRoutes+1);
+    if(isMobile) await page.getByRole("button",{name:"ฟอร์มข้อมูล",exact:true}).tap();
+    await expect(path).not.toHaveValue(before);
+    const after=await path.inputValue();
+    const points=after.trim().split("\n");
+    expect(points).toHaveLength(3);
+    const coord=(str:string)=>str.split(",").map(Number);
+    expect(coord(points[0])).toEqual(coord(start));
+    expect(coord(points[2])).toEqual(coord(end));
+    expect(coord(points[1])).not.toEqual(coord(before.trim().split("\n")[1]));
+    movedReversePath=after;
+  }
   async function save(side:"A → B"|"B → A",start:string,end:string){
     await editor.getByRole("button",{name:sideName[side],exact:true}).click();
     const panel=editor.getByRole("region",{name:"แผงแก้ไขทิศ "+side,exact:true});
     await panel.getByRole("textbox",{name:/^ต้นทาง/}).fill(start);
     await panel.getByRole("textbox",{name:/^ปลายทาง/}).fill(end);
     await panel.getByRole("button",{name:"ใช้เส้นตรงระหว่างหมุด"}).click();
+    if(side==="B → A") await moveExistingVertex(panel,start,end);
     const adviceGroup=panel.getByRole("group",{name:"คำแนะนำสำหรับประชาชน · "+side,exact:true});
     await expect(adviceGroup.getByRole("textbox")).toHaveCount(1);
     await adviceGroup.getByRole("button",{name:"วิเคราะห์คำแนะนำ",exact:true}).click();
@@ -136,6 +193,11 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     const panel=editor.getByRole("region",{name:"แผงแก้ไขทิศ "+side,exact:true});
     await expect(panel.getByRole("img",{name:/รูปที่บันทึกไว้/})).toHaveCount(2);
     const reverse=side==="B → A";
+    if(reverse){
+      expect(movedReversePath).toBeDefined();
+      await panel.getByText("กรอกพิกัดแนวเส้นเพิ่มเติม",{exact:true}).click();
+      await expect(panel.getByRole("textbox",{name:/^พิกัดแนวเส้น/})).toHaveValue(movedReversePath!);
+    }
     await expect(panel.getByLabel("สภาพผิวทาง")).toHaveValue(reverse?"คอนกรีต":"ลาดยาง");
     await expect(panel.getByLabel("เวลาเดินทาง (นาที)")).toHaveValue(reverse?"9":"12");
     await expect(panel.getByLabel("Google Maps URL ที่เจ้าหน้าที่อนุมัติ")).toHaveValue(reverse
