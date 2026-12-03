@@ -6,7 +6,7 @@ import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
-import { longdoVectorKey, readCombinedBasemapPreview, readLongdoVectorPreview, stageLongdoVector, type LongdoVectorProfile } from "./stage-longdo-v3";
+import { longdoVectorKey, readCombinedBasemapMode, readLongdoVectorPreview, stageLongdoVector, type LongdoVectorProfile } from "./stage-longdo-v3";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
@@ -135,7 +135,7 @@ interface LongdoGisMapProps {
 function readTerrainPreview(): boolean {
   if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "0") return false;
   const previews = new URLSearchParams(window.location.search).getAll("preview");
-  return previews.length === 1 && (previews[0] === "opentopomap" || readCombinedBasemapPreview());
+  return readCombinedBasemapMode() || (previews.length === 1 && previews[0] === "opentopomap");
 }
 const noTerrainPreview = () => false;
 const subscribeTerrainPreview = () => () => {};
@@ -221,7 +221,7 @@ export function LongdoGisMap({
 
   const terrainPreview = useSyncExternalStore(subscribeTerrainPreview, readTerrainPreview, noTerrainPreview);
   const longdoVectorPreview = useSyncExternalStore(subscribeTerrainPreview, readLongdoVectorPreview, noTerrainPreview);
-  const combinedBasemapPreview = useSyncExternalStore(subscribeTerrainPreview, readCombinedBasemapPreview, noTerrainPreview);
+  const combinedBasemapPreview = useSyncExternalStore(subscribeTerrainPreview, readCombinedBasemapMode, noTerrainPreview);
   const [activeBaseMap, setActiveBaseMap] = useState<MapBaseKey>("longdo");
   const [pendingBaseMap, setPendingBaseMap] = useState<MapBaseKey | null>(null);
   const [baseMapStatus, setBaseMapStatus] = useState<string | null>(null);
@@ -632,7 +632,7 @@ export function LongdoGisMap({
     const layers = baseLayersRef.current;
     if (!map) return;
     if (key === "longdo-osm" || key === "longdo-political" || key === "longdo-traffic") {
-      const combined = readCombinedBasemapPreview();
+      const combined = readCombinedBasemapMode();
       if (!combined && (key !== "longdo-osm" || !readLongdoVectorPreview() || stopLongdoVectorRef.current)) return;
       const profile: LongdoVectorProfile = key === "longdo-osm" ? "osm" : key === "longdo-political" ? "political" : "traffic";
       stopLongdoVectorRef.current?.();

@@ -1,3 +1,4 @@
+import { mockHdmsRead } from "./hdms-read-fixture";
 import { expect, test, type Page } from "@playwright/test";
 
 const root = `${process.env.BASE_PATH || ""}/`;
@@ -25,6 +26,8 @@ async function openWeather(page: Page) {
   await page.getByRole("button", { name: title, exact: true }).click();
   return page.getByRole("dialog", { name: title });
 }
+
+test.beforeEach(async ({ page }) => { await mockHdmsRead(page); });
 
 test("location is opt-in, coordinates are rounded and session cache is isolated from Pattani", async ({ page, context, baseURL }) => {
   await context.grantPermissions(["geolocation"], { origin: new URL(baseURL!).origin });

@@ -7,8 +7,14 @@ const env = {
   NEXT_OUTPUT: "export",
 };
 
-// Fallback to .github/hdms-public.json if public config is not in environment (e.g. local build)
-if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+// CI exports must never embed a reachable HDMS backend. Browser specs intercept
+// the same API path; an omitted intercept can reach only this loopback address.
+if (env.HDMS_E2E_ISOLATED_BUILD === "1") {
+  env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:39179";
+  env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_hdms_test_fixture_only";
+  delete env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+} else if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+  // Keep the existing production/default build configuration fallback.
   const configPath = new URL("../.github/hdms-public.json", import.meta.url);
   if (existsSync(configPath)) {
     try {
