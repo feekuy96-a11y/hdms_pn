@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 const base = process.env.BASE_PATH || "";
 const keyConfigured = Boolean(process.env.NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY || process.env.NEXT_PUBLIC_LONGDO_MAP_KEY);
 const combinedEnabled = keyConfigured && process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW === "1";
+const normalEnabled = keyConfigured && process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_NORMAL === "1";
+const combinedSuffix = normalEnabled ? "" : "?preview=basemaps";
 const legacyDisabled = process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0";
 const coords = [[101.233, 6.839], [101.241, 6.846]];
 const byProvider = {
@@ -57,7 +59,7 @@ for (const portal of ["public", "admin"] as const) {
       return { map, select:map.getByRole("combobox",{name:"เลือกแผนที่ฐาน"}) };
     };
     let {select} = await open(false);
-    await expect(select.locator('option[value="longdo-osm"]')).toHaveCount(0);
+    await expect(select.locator('option[value="longdo-osm"]')).toHaveCount(normalEnabled ? 1 : 0);
     const chosen = await open(true);
     select=chosen.select;
     await expect(select).toHaveValue("longdo");
@@ -95,7 +97,7 @@ for (const portal of ["public", "admin"] as const) {
 
 for (const portal of ["public", "admin"] as const) {
   test(`${portal}: all basemaps share one dropdown, and switching preserves map overlays`, async ({ page, baseURL, isMobile }) => {
-    test.skip(!combinedEnabled,
+    test.skip(!combinedEnabled && !normalEnabled,
       "The combined preview uses the same browser key gate as the existing Longdo Vector preview");
     const origin = new URL(baseURL!).origin;
     const selectedProfiles: string[] = [];
@@ -122,7 +124,7 @@ for (const portal of ["public", "admin"] as const) {
       </script>`});
     });
     const app = base + (portal === "admin" ? "/admin/" : "/");
-    await page.goto(app + "?preview=basemaps");
+    await page.goto(app + combinedSuffix);
     if (isMobile && portal === "admin") await page.getByRole("button",{name:"แผนที่ GIS",exact:true}).click();
     const map = page.locator("[data-hdms-map]");
     const mark = map.locator(".doh-map-capsule-pin").first();
@@ -160,7 +162,7 @@ for (const portal of ["public", "admin"] as const) {
 
 for (const portal of ["public", "admin"] as const) {
   test(portal + ": renderable staging conceals raster holes, preserves pointer targets and cleans up", async ({ page, baseURL, isMobile }) => {
-    test.skip(!combinedEnabled, "Browser-key fixture required.");
+    test.skip(!combinedEnabled && !normalEnabled, "Browser-key fixture required.");
     const origin = new URL(baseURL!).origin;
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
@@ -172,7 +174,7 @@ for (const portal of ["public", "admin"] as const) {
         'const send=type=>parent.postMessage({type,profile,channel},exact);' +
         'addEventListener("message",e=>{if(e.origin!==exact||e.source!==parent||e.data?.type!=="init"||e.data?.profile!==profile)return;' +
         'document.documentElement.dataset.init="yes";addEventListener("keydown",e=>{if(e.key==="1")send("painted");if(e.key==="2")send("failed")});});send("listen");</script>' }));
-    await page.goto(base + (portal === "admin" ? "/admin/" : "/") + "?preview=basemaps");
+    await page.goto(base + (portal === "admin" ? "/admin/" : "/") + combinedSuffix);
     if (isMobile && portal === "admin") await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
     const map = page.locator("[data-hdms-map]"), leaflet = map.locator(".leaflet-container"), marker = map.locator(".doh-map-capsule-pin").first();
     await expect(marker).toBeVisible();
@@ -257,14 +259,14 @@ test("combined basemap link requires one exact query and the explicit build opt-
   });
   await page.route("**/functions/v1/hdms-api", route => route.fulfill({ json: payload }));
   await page.route(byProvider.longdo, route => route.fulfill({ contentType: "image/svg+xml", body: mockTile }));
-  for (const suffix of ["", "?preview=basemap", "?preview=basemaps&preview=basemaps", "?preview=basemaps&preview=longdo-osm",
+  for (const suffix of ["", "?other=1", "?preview=basemap", "?preview=basemaps&preview=basemaps", "?preview=basemaps&preview=longdo-osm",
       "?preview=basemaps&other=1", "?preview=basemaps"]) {
     await page.goto(base + "/" + suffix);
     const map = page.locator("[data-hdms-map]");
     const layers = map.getByRole("button", { name: "เลเยอร์", exact: true });
     if (await layers.getAttribute("aria-expanded") !== "true") await layers.click();
     const selector = map.getByRole("combobox", { name: "เลือกแผนที่ฐาน" });
-    await expect(selector.getByRole("option")).toHaveCount(suffix === "?preview=basemaps" && combinedEnabled ? 7 : 3);
+    await expect(selector.getByRole("option")).toHaveCount(((suffix === "?preview=basemaps" && combinedEnabled) || (suffix === "" && normalEnabled)) ? 7 : 3);
     await expect(selector).toHaveValue("longdo");
     await expect(map.locator("iframe[data-hdms-longdo-vector]")).toHaveCount(0);
   }

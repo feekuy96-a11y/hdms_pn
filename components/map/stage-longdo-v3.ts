@@ -14,17 +14,19 @@ export function longdoVectorKey() {
 export const LONGDO_VECTOR_PROFILES = ["osm", "political", "traffic"] as const;
 export type LongdoVectorProfile = typeof LONGDO_VECTOR_PROFILES[number];
 
-export function readCombinedBasemapPreview() {
-  if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW !== "1" ||
+export function readCombinedBasemapMode() {
+  if (typeof window === "undefined" ||
     process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0" || process.env.NEXT_PUBLIC_HDMS_OPEN_TOPO_MAP_ENABLED === "0" || !longdoVectorKey()) return false;
   const query = new URLSearchParams(window.location.search);
-  return query.size === 1 && query.get("preview") === "basemaps";
+  if (query.size === 0) return process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_NORMAL === "1";
+  return process.env.NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW === "1" &&
+    query.size === 1 && query.get("preview") === "basemaps";
 }
 
 export function readLongdoVectorPreview() {
   if (typeof window === "undefined" || process.env.NEXT_PUBLIC_HDMS_LONGDO_OSM_PREVIEW === "0" || !longdoVectorKey()) return false;
   const values = new URLSearchParams(window.location.search).getAll("preview");
-  return values.length === 1 && (values[0] === "longdo-osm" || readCombinedBasemapPreview());
+  return readCombinedBasemapMode() || (values.length === 1 && values[0] === "longdo-osm");
 }
 
 /** The SDK runs in one disposable frame, behind Leaflet's unchanged event panes. */
@@ -47,7 +49,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;";
   iframe.style.visibility = combined ? "visible" : "hidden";
   const entry = new URL(combined ? COMBINED_RENDERER_PATH : "/", RENDERER_ORIGIN);
-  // Keep the approved legacy endpoint exactly at /. Only the combined opt-in
+  // Keep the approved legacy endpoint exactly at /. Only the combined mode
   // may use the additive versioned asset, including its OSM profile.
   if (combined) entry.searchParams.set("profile", profile);
   iframe.src = entry.href;

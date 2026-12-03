@@ -39,6 +39,8 @@ jobs:
           NEXT_PUBLIC_HDMS_PUBLIC_OFFLINE: "1"
           # The separate QA URL still requires one explicit ?preview=basemaps parameter.
           NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
+          # Optional repository kill switch: setting this variable to 0 rolls the clean URL back to three choices.
+          NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_NORMAL: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && vars.HDMS_COMBINED_BASEMAP_NORMAL != '0' && '1' || '0' }}
           NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY: ${{ secrets.HDMS_LONGDO_PLACES_BROWSER_KEY }}
           NEXT_PUBLIC_HDMS_LONGDO_DETOUR_COMPARE_KEY: ${{ secrets.HDMS_LONGDO_DETOUR_COMPARE_BROWSER_KEY }}
       - uses: actions/upload-pages-artifact@v3
