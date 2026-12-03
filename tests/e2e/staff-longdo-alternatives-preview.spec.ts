@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 // @ts-expect-error Playwright loads this unmounted server .mts directly; the app compiler does not emit it.
 import { createLongdoStaffRouteContract } from "../../supabase/functions/_shared/longdo-staff-route-contract.mts";
+import { startPrivateRoutingFixture } from "./helpers/private-longdo-routing-fixture.mjs";
 import { selectValue } from "./helpers/select-value";
 
 const snapshot = { updatedAt: "2026-11-25T00:00:00Z", floodRoutes: [], detourRoutes: [],
@@ -28,7 +29,7 @@ async function openFixture(page: Page, baseURL: string, isMobile: boolean, scena
     return route.fulfill({ json: snapshot });
   });
   await beforeNavigate?.(origin);
-  await page.goto(`${process.env.BASE_PATH || ""}/admin/?longdoFixture=${scenario}`);
+  await page.goto(new URL(`${process.env.BASE_PATH || ""}/admin/?longdoFixture=${scenario}`, baseURL).href);
   if (isMobile) await page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true }).tap();
   else await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
@@ -201,4 +202,74 @@ test("inspecting an alternative does not adopt geometry, overwrite guidance, or 
   await expect(a).toHaveValue(originalPins[0]);
   await expect(b).toHaveValue(originalPins[1]);
   expect(hits.slice(priorCalls.length).filter(action => /save|upsert|update|upload|publish|snap|compute|proxy/i.test(action))).toEqual([]);
+});
+
+
+test("private same-origin HTTP adapter gates the real admin form and previews selected owner alternatives", async ({ page, baseURL, isMobile }) => {
+  test.skip(!isFixture);
+  const stats = { verifications: 0, credentials: 0, calls: [], responses: [] };
+  const routePath = `${process.env.BASE_PATH || ""}/admin/__fixture-longdo-route`;
+  const host = await startPrivateRoutingFixture(baseURL!, routePath, stats);
+  try {
+    const { a, b, panel, compute, hits } = await openFixture(page, host.origin, isMobile, "transport");
+    const guidance = page.getByRole("textbox", { name: "คำแนะนำเส้นทางเลี่ยงสำหรับประชาชน" });
+    const originalGuidance = "แนวเดิมของ HDMS ไม่เปลี่ยนเมื่อเลือกทดลอง";
+    await guidance.fill(originalGuidance);
+    const originalPins = [await a.inputValue(), await b.inputValue()];
+    const status = panel.getByRole("status");
+    const cookie = async (value: string) => page.context().addCookies([{
+      name: "fixtureOwner", value, url: host.origin, httpOnly: true, sameSite: "Strict",
+    }]);
+    const fail = async () => {
+      await compute.click();
+      await expect(status).toContainText("คำนวณ Longdo ไม่ได้");
+      expect(stats.calls).toHaveLength(0);
+      expect(stats.credentials).toBe(0);
+    };
+
+    await fail(); // anonymous
+    await cookie("other-signed-user");
+    await fail();
+    await cookie("owner-valid");
+    host.setEnabled(false);
+    await fail(); // authenticated fixture, but host configuration off
+    expect(stats.verifications).toBe(2);
+    host.setEnabled(true);
+    const wrongOrigin = await fetch(host.origin + routePath, { method: "POST", headers: {
+      origin: "https://untrusted.example.test", cookie: "fixtureOwner=owner-valid", "content-type": "application/json",
+    }, body: JSON.stringify({ a: [101.186, 6.834], b: [101.192, 6.839], direction: "ab" }) });
+    expect(wrongOrigin.status).toBe(404);
+    expect(wrongOrigin.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect(stats.verifications).toBe(2);
+    expect(stats.credentials).toBe(0);
+    const invalidMedia = await fetch(host.origin + routePath, { method: "POST", headers: {
+      origin: host.origin, cookie: "fixtureOwner=owner-valid", "content-type": "text/plain",
+    }, body: "not JSON" });
+    expect(invalidMedia.status).toBe(400);
+    expect(stats.credentials).toBe(0);
+
+    await compute.click();
+    await expect(status).toHaveText("พบ 2 ทางเลือก");
+    const second = panel.getByRole("button", { name: "ทางเลือก 2", exact: true });
+    await second.click();
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+    await panel.getByRole("button", { name: "B → A", exact: true }).click();
+    await expect(second).toHaveCount(0);
+    await compute.click();
+    await expect(status).toHaveText("พบ 2 ทางเลือก");
+    const first = panel.getByRole("button", { name: "ทางเลือก 1", exact: true });
+    await first.click();
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+
+    expect(stats.calls).toEqual([
+      { from: [101.186, 6.834], to: [101.192, 6.839], endpoint: "https://api.longdo.com/RouteService/geojson/route", mode: "t", type: "1", locale: "th" },
+      { from: [101.193, 6.84], to: [101.187, 6.835], endpoint: "https://api.longdo.com/RouteService/geojson/route", mode: "t", type: "1", locale: "th" },
+    ]);
+    expect(stats.responses.map(({status}) => status)).toEqual([401, 401, 404, 404, 400, 200, 200]);
+    expect(stats.responses.every(({cache}) => cache === "private, no-store")).toBe(true);
+    await expect(guidance).toHaveValue(originalGuidance);
+    await expect(a).toHaveValue(originalPins[0]);
+    await expect(b).toHaveValue(originalPins[1]);
+    expect(hits.filter(action => /save|upsert|update|upload|publish|snap|compute|proxy/i.test(action))).toEqual([]);
+  } finally { await host.close(); }
 });
