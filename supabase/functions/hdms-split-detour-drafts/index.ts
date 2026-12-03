@@ -1,5 +1,19 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
+import { makeOwnerGuard } from "../_shared/verified-owner.mts";
 import { BUCKET, makeDraftHandler } from "./handler.ts";
+
+const ownerEnabled = Deno.env.get("HDMS_SPLIT_DETOUR_OWNER_ENABLED");
+const verifyOwner = makeOwnerGuard({
+  enabled: ownerEnabled,
+  ownerUid: Deno.env.get("HDMS_SPLIT_DETOUR_OWNER_UID"),
+}, async token => {
+  // Project Auth validates the bearer token; never decode caller claims for authorization.
+  const project = Deno.env.get("SUPABASE_URL");
+  const anon = Deno.env.get("SUPABASE_ANON_KEY");
+  if (!project || !anon) throw new Error("missing_auth_configuration");
+  const verifier = createClient(project, anon, { auth: { persistSession: false, autoRefreshToken: false } });
+  return verifier.auth.getUser(token);
+});
 
 Deno.serve(makeDraftHandler(Deno.env.get("HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE"),() => {
   const base = Deno.env.get("SUPABASE_URL");
@@ -30,4 +44,8 @@ Deno.serve(makeDraftHandler(Deno.env.get("HDMS_SPLIT_DETOUR_DRAFTS_MACHINE_CODE"
       },
     },
   };
+}, {
+  enabled: ownerEnabled,
+  origin: Deno.env.get("HDMS_SPLIT_DETOUR_OWNER_BROWSER_ORIGIN"),
+  verify: verifyOwner,
 }));
