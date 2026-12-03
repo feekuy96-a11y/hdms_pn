@@ -9,10 +9,14 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   test.skip(process.env.HDMS_TEST_ACTUAL_SPLIT_STORAGE!=="1","requires disposable Supabase");
   test.setTimeout(90_000);
   const origin=new URL(baseURL!).origin;
+  expect(origin).toBe("http://127.0.0.1:31903");
   const title="ร่างสมมุติแยกฝั่ง "+info.project.name;
   const hashes=new Set<string>();
   const approved=(start:string,end:string)=>"https://www.google.com/maps/dir/?"+new URLSearchParams({api:"1",origin:start,destination:end}).toString();
   const routeCalls:string[]=[];
+  const writes:{action:string;direction?:string}[]=[];
+  const creates:unknown[]=[];
+  let lostCommittedCreate=false;
   await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   await page.route(/\/route\/v1\/driving\//,route=>{
     const places=decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);
@@ -21,6 +25,19 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     return route.fulfill({json:{code:"Ok",routes:[{distance:1500,duration:120,geometry:{type:"LineString",coordinates},legs:[]}]}});
   });
   await page.route(/\/functions\/v1\/hdms-api\/?$/,route=>route.fulfill({json:feed}));
+  await page.route("**/api/local-split-detour-drafts/",async route=>{
+    expect(new URL(route.request().url()).origin).toBe(origin);
+    const body=route.request().postDataJSON();
+    if (typeof body.operationId==="string") writes.push({action:body.action,direction:body.direction});
+    if (body.action!=="createDraft") return route.continue();
+    creates.push(body);
+    if (lostCommittedCreate) return route.continue();
+    // Commit against the real disposable loopback/Edge first, then drop only the browser response.
+    const committed=await route.fetch({headers:await route.request().allHeaders(),maxRedirects:0});
+    expect(committed.ok()).toBe(true);
+    lostCommittedCreate=true;
+    return route.abort("failed");
+  });
   await page.route("**/storage/v1/object/sign/hdms-split-detour-drafts-private/**",async route=>{
     const signed=new URL(route.request().url());
     expect(signed.origin).toBe("https://split-storage-fixture.supabase.co");
@@ -31,26 +48,32 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     hashes.add(createHash("sha256").update(bytes).digest("hex"));
     return route.fulfill({response:real});
   });
-  async function enter(){
-    await page.goto("/hdms_pn/admin/");
+  async function enter(withStalePreview=false){
+    await page.goto("/hdms_pn/admin/"+(withStalePreview?"?preview=divided-detour":""));
     await page.getByRole("button",{name:"ทางเลี่ยง",exact:true}).click();
   }
-  await enter();
+  await enter(true);
   await selectValue(page,{name:"รูปแบบเส้นทางเลี่ยง",exact:true}).selectOption("DIVIDED");
   await page.locator("#detour-route-name-input").fill(title);
   const form=page.getByRole("region",{name:"ร่างทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่"});
-  await form.getByRole("button",{name:"สร้างร่างทางเลี่ยงแยกฝั่ง"}).click();
-  await expect(form.getByText("เปิดร่าง: "+title,{exact:true})).toBeVisible();
   const editor=form.getByRole("region",{name:"แก้ร่างทางเลี่ยงแยกฝั่ง",exact:true});
-  await editor.getByLabel(/ฝั่งถนนจริงของทิศ/).selectOption("left");
   const sideName={"A → B":"ซ้ายทาง · A → B","B → A":"ขวาทาง · B → A"};
+  await expect(editor.getByRole("button",{name:sideName["A → B"],exact:true})).toBeEnabled();
+  await expect(editor.getByRole("button",{name:sideName["B → A"],exact:true})).toBeEnabled();
+  await expect(page.getByRole("complementary",{name:"พรีวิวร่างทางเลี่ยง"})).toHaveCount(0);
+  await expect(form.getByRole("button",{name:"สร้างร่างทางเลี่ยงแยกฝั่ง",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/บันทึกทางเลี่ยงเข้าสู่ระบบสารสนเทศ/})).toHaveCount(0);
+  await expect(page.getByRole("textbox",{name:"พิกัดจุด A",exact:true})).toHaveCount(0);
+  expect(writes).toHaveLength(0);
   async function save(side:"A → B"|"B → A",start:string,end:string){
     await editor.getByRole("button",{name:sideName[side],exact:true}).click();
     const panel=editor.getByRole("region",{name:"แผงแก้ร่างทิศ "+side,exact:true});
     await panel.getByRole("textbox",{name:/^ต้นทาง/}).fill(start);
     await panel.getByRole("textbox",{name:/^ปลายทาง/}).fill(end);
     await panel.getByRole("button",{name:"ใช้เส้นตรงระหว่างหมุดเป็นแนวร่าง"}).click();
-    await panel.getByRole("button",{name:"วิเคราะห์คำแนะนำ",exact:true}).click();
+    const adviceGroup=panel.getByRole("group",{name:"คำแนะนำสำหรับประชาชน · "+side,exact:true});
+    await expect(adviceGroup.getByRole("textbox")).toHaveCount(1);
+    await adviceGroup.getByRole("button",{name:"วิเคราะห์คำแนะนำ",exact:true}).click();
     const guidance=panel.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้ (ร่าง)"});
     await expect(guidance).toHaveValue(/ขับไปตามทางเลี่ยง/);
     await guidance.fill((await guidance.inputValue())+"\nตรวจทิศ "+side);
@@ -67,8 +90,23 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     await expect(photos).toHaveCount(2);
     for(let i=0;i<2;i++)await photos.nth(i).setInputFiles({name:"fixture-"+i+".png",mimeType:"image/png",
       buffer:Buffer.concat([png,Buffer.from("synthetic "+side+" "+i)])});
-    await panel.getByRole("button",{name:"บันทึกทิศ "+side,exact:true}).click();
+    const saveSide=panel.getByRole("button",{name:"บันทึกทิศ "+side,exact:true});
+    if (side==="B → A") {
+      expect(writes).toHaveLength(0);
+      await saveSide.click();
+      await expect(panel.getByRole("alert")).toBeVisible();
+      expect(lostCommittedCreate).toBe(true);
+      expect(writes.map(x=>x.action)).toEqual(["createDraft"]);
+    }
+    await saveSide.click();
     await expect(panel).toHaveCount(0);
+    if (side==="B → A") {
+      expect(creates).toHaveLength(2);
+      expect(creates[0]).toEqual(creates[1]);
+      expect(writes).toEqual([{action:"createDraft",direction:undefined},{action:"createDraft",direction:undefined},
+        {action:"saveDraftDirection",direction:"ba"}]);
+      await expect(form.getByText("เปิดร่าง: "+title,{exact:true})).toBeVisible();
+    }
   }
   await save("B → A","6.9000, 101.3000","6.9100, 101.3100");
   await enter();
