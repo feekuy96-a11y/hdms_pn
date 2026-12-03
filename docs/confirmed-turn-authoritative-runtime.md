@@ -18,10 +18,11 @@ replayed; its exact table is consumed only when a separately approved role/runti
   inference; even a reversed or differently ordered line is not proof. Review uses a serializable
   transaction and expected-version CAS. Bind role, deadline and transactional driver separately.
 - `confirmed-turn-publication-snapshot.mjs`: reuse #232 authoritative direction parsing and
-  revalidation; caller must supply the existing exact public numbered guidance parser. Build
-  canonical revision from public detour, direction, geometry revision, ordered coordinates and
-  already-visible numbered text/maneuver. Public stable IDs embed that public revision, never
-  private IDs. Unknown/revoked/edited/unavailable results emit null.
+  revalidation; the directional splitter and display cleanup now use the same verbatim pure
+  helper as the public UI. Build the canonical revision from public detour, direction, geometry
+  revision, ordered coordinates, full selected-direction cleaned guidance and its existing
+  numbered text/maneuver. Public stable IDs embed that public revision, never private IDs or a
+  bare guidance array index. Unknown/revoked/edited/unavailable results emit null.
 - The public reader defaults off (both opt-ins require boolean true in a bound constructor),
   GET only, one explicit detour/direction/revision, `no-store` on every response. Never include in
   original public display payload, service worker, stale/offline cache, generic public RPC or legacy
@@ -34,12 +35,11 @@ replayed; its exact table is consumed only when a separately approved role/runti
    browser identity, assumed preprocess header or legacy machine trust. Bind independently
    authorized resource association, noting the catalog found zero genuine reviews. No permission
    changes by this PR.
-2. Extract or package the already-used public directional guidance parser into an Edge-safe
-   module shared with the citizen display. Current `lib/public-detour-guidance.ts` imports
-   `lib/gis-utils.ts`, which imports a client API action. Do not approximate its numbered legacy
-   behavior in Edge. Public guidance extracted at publication and reader must match and must
-   never infer a reverse direction. Until exact runtime export/packaging/caller is ready,
-   `extractExplicitPublicSteps` remains an injected trusted dependency.
+2. Validate the packaged official Deno/Edge entry once the real restricted channel is registered.
+   Pure `lib/detour-directional-guidance.ts` now avoids the old client Action dependency while
+   normal web callers keep compatible re-exports. The direction-number contract verifies the
+   original citizen renderer, and editing a non-turn item invalidates a previous turn ID without
+   renumbering. No inferred reverse turn from single-direction legacy text.
 3. Wire a reviewed least-privilege transactional DB adapter and HTTP route; check exact public
    revision/direction identity propagated from the current citizen snapshot, without broad grants.
    Then have the authenticated owner explicitly review one genuine published route/direction and
