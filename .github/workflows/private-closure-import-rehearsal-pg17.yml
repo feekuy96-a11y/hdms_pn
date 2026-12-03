@@ -1,0 +1,42 @@
+name: One-off PostgreSQL 17.11 closure rehearsal
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/private-closure-import-rehearsal-pg17.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native-review:
+    if: github.head_ref == 'codex/private-closure-import-rehearsal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dd155345fb1012846110262d1f46a0b230ed2c16
+          persist-credentials: false
+      - name: Resolve official exact minor then run by immutable manifest digest without a network
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$PWD/docs/qa/private-closure-import-rehearsal/cases.sql.example"
+          tag=docker.io/library/postgres:17.11-bookworm
+          docker pull "$tag"
+          image=$(docker image inspect "$tag" --format '{{index .RepoDigests 0}}')
+          echo "Official image resolved: $image"
+          docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges --user postgres \
+            --entrypoint /bin/bash --mount "type=bind,src=$fixture,dst=/case.sql,readonly" "$image" -s <<'SH'
+          set -euo pipefail
+          export LC_ALL=C
+          postgres --version | tee /tmp/pg-version
+          grep -Eq 'PostgreSQL\) 17\.11( |$)' /tmp/pg-version
+          dir=$(mktemp -d /tmp/hdms-rehearsal.XXXXXX)
+          trap 'pg_ctl -D "$dir/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
+          initdb -D "$dir/data" -A trust --no-locale -E UTF8 >/dev/null
+          pg_ctl -D "$dir/data" -l "$dir/server.log" -o "-k $dir -c listen_addresses='' -p 55943" -w start
+          env -i LC_ALL=C PATH="$PATH" psql -X -v ON_ERROR_STOP=1 -h "$dir" -p 55943 -d postgres -f /case.sql
+          SH
