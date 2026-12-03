@@ -16,7 +16,6 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   const routeCalls:string[]=[];
   const writes:{action:string;direction?:string}[]=[];
   const creates:unknown[]=[];
-  let lostCommittedCreate=false;
   await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   await page.route(/\/route\/v1\/driving\//,route=>{
     const places=decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1)!);
@@ -25,18 +24,12 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     return route.fulfill({json:{code:"Ok",routes:[{distance:1500,duration:120,geometry:{type:"LineString",coordinates},legs:[]}]}});
   });
   await page.route(/\/functions\/v1\/hdms-api\/?$/,route=>route.fulfill({json:feed}));
-  await page.route("**/api/local-split-detour-drafts/",async route=>{
+  await page.route("**/api/local-split-detour-drafts/", route=>{
     expect(new URL(route.request().url()).origin).toBe(origin);
     const body=route.request().postDataJSON();
-    if (typeof body.operationId==="string") writes.push({action:body.action,direction:body.direction});
-    if (body.action!=="createDraft") return route.continue();
-    creates.push(body);
-    if (lostCommittedCreate) return route.continue();
-    // Commit against the real disposable loopback/Edge first, then drop only the browser response.
-    const committed=await route.fetch({headers:await route.request().allHeaders(),maxRedirects:0});
-    expect(committed.ok()).toBe(true);
-    lostCommittedCreate=true;
-    return route.abort("failed");
+    if(typeof body.operationId==="string") writes.push({action:body.action,direction:body.direction});
+    if(body.action==="createDraft") creates.push(body);
+    return route.continue();
   });
   await page.route("**/storage/v1/object/sign/hdms-split-detour-drafts-private/**",async route=>{
     const signed=new URL(route.request().url());
@@ -93,9 +86,13 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
     const saveSide=panel.getByRole("button",{name:"บันทึกทิศ "+side,exact:true});
     if (side==="B → A") {
       expect(writes).toHaveLength(0);
+      const firstResponse=page.waitForResponse(res=>res.url()===origin+"/hdms_pn/api/local-split-detour-drafts/" &&
+        res.request().postDataJSON()?.action==="createDraft");
       await saveSide.click();
+      const rejected=await firstResponse;
+      expect(rejected.status(),"QA-local post-commit lost result status").toBe(502);
+      expect(await rejected.json()).toEqual({error:"save_status_unknown_reopen"});
       await expect(panel.getByRole("alert")).toBeVisible();
-      expect(lostCommittedCreate).toBe(true);
       expect(writes.map(x=>x.action)).toEqual(["createDraft"]);
     }
     await saveSide.click();
