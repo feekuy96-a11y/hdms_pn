@@ -1,3 +1,4 @@
+import { importDividedDirectionDraft, exportDividedDirectionDraft } from "../../components/admin/tabs/DividedDetourLocalEditor";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -44,19 +45,39 @@ test("draft transport never falls back, stops before a paused write, and revokes
   expect(calls).toHaveLength(2);
 });
 
-test("a provider-signed endpoint photo is rejected; only broker-protected same-origin references are accepted", async () => {
-  const detourId="D2-6caf7d42-d539-4ad6-a98a-f8d858a96b68";
-  const body=(url:string)=>({
-    detourId,revision:1,shared:{name:"สมมุติ",mode:"TWO_WAY",status:"DRAFT"},
-    details:{ab:{start:{coord:[101.30,6.90],url},end:{coord:[101.35,6.92]},line:[[101.30,6.90],[101.35,6.92]],roadSide:"left"}},
+test("all four same-origin broker photos survive directional reopen and caption resave", async () => {
+  const owner = "https://dedicated-owner.example.invalid";
+  const detourId = "D2-6caf7d42-d539-4ad6-a98a-f8d858a96b68";
+  const ref = (n: number) => `/api/owner/split-media/fixture-opaque-slot-${n}`;
+  const side = (from: [number, number], to: [number, number], roadSide: "left" | "right", n: number) => ({
+    start: { coord: from, url: ref(n) }, end: { coord: to, url: ref(n + 1) }, line: [from, to], roadSide,
   });
-  for(const url of ["https://storage.example.invalid/secret","/api/owner/split-media/too-short?token=x","//site.invalid/x"]){
-    const request=createOwnerBrokerRequest(()=>true,()=>{},async()=>Response.json(body(url)));
-    await expect(request({action:"readDraft",detourId})).rejects.toMatchObject({status:502});
+  const record = {
+    detourId, revision: 1, shared: { name: "สมมุติ", mode: "TWO_WAY", status: "DRAFT" },
+    details: { ab: side([101.30, 6.90], [101.35, 6.92], "left", 0), ba: side([101.351, 6.921], [101.301, 6.901], "right", 2) },
+  };
+  const request = createOwnerBrokerRequest(() => true, () => {}, async () => Response.json(record), () => owner);
+  const saved = await request({ action: "readDraft", detourId });
+  const refs = (["ab", "ba"] as const).flatMap(direction => {
+    const entry = saved.details[direction]!;
+    const draft = importDividedDirectionDraft({
+      start: entry.start.coord, end: entry.end.coord, line: entry.line,
+      endpoints: { start: { url: entry.start.url, caption: "ทดสอบแก้คำบรรยาย" }, end: { url: entry.end.url } },
+    });
+    const resave = exportDividedDirectionDraft(draft)!;
+    expect([resave.start, resave.end]).toEqual([entry.start.coord, entry.end.coord]);
+    expect(resave.endpoints.start?.caption).toBe("ทดสอบแก้คำบรรยาย");
+    return [resave.endpoints.start?.url, resave.endpoints.end?.url];
+  });
+  expect(refs).toEqual([0, 1, 2, 3].map(n => owner + ref(n)));
+  for (const url of ["https://cdn.example.invalid/signed", owner + ref(0), "//site.invalid/x", ref(0) + "?token=x",
+    ref(0) + "#x", "/api/owner/split-media/../../fixture-opaque-slot-0", "/api/owner/split-media/%2e%2e", ref(0) + "\n"]) {
+    const invalid = { ...record, details: { ...record.details, ab: { ...record.details.ab, start: { coord: record.details.ab.start.coord, url } } } };
+    const denied = createOwnerBrokerRequest(() => true, () => {}, async () => Response.json(invalid), () => owner);
+    await expect(denied({ action: "readDraft", detourId })).rejects.toMatchObject({ status: 502 });
   }
-  const url="/api/owner/split-media/opaque-ref-test-identifier";
-  const request=createOwnerBrokerRequest(()=>true,()=>{},async()=>Response.json(body(url)));
-  await expect(request({action:"readDraft",detourId})).resolves.toMatchObject(body(url));
+  const insecure = createOwnerBrokerRequest(() => true, () => {}, async () => Response.json(record), () => "http://site.invalid");
+  await expect(insecure({ action: "readDraft", detourId })).rejects.toMatchObject({ status: 502 });
 });
 
 test("only a constrained official top-level sign-out target can be displayed", () => {
