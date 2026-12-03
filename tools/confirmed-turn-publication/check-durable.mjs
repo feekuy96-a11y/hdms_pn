@@ -6,8 +6,15 @@ import { changeConfirmedTurnPublication, getCurrentPublishedTurnPayload } from "
 const run = promisify(execFile);
 const container = "supabase_db_project";
 const role = "set role hdms_turn_review_fixture;";
-const psql = async (query) => (await run("docker", ["exec",container,"psql","-X","-Atq","-U","postgres","-d","postgres",
-  "-v","ON_ERROR_STOP=1","-c",query], {timeout:12000})).stdout.trim();
+const psql = async (query) => {
+  try {
+    return (await run("docker", ["exec",container,"psql","-X","-Atq","-U","postgres","-d","postgres",
+      "-v","ON_ERROR_STOP=1","-c",query], {timeout:12000})).stdout.trim();
+  } catch (error) {
+    // Never include command text/raw receipts in published QA logs.
+    throw new Error(/permission denied/i.test(error.stderr ?? "") ? "fixture permission denied" : "fixture PostgreSQL command failed");
+  }
+};
 const literal = value => "'" + String(value).replaceAll("'","''") + "'";
 
 export async function checkDurableReview({ before, after, reverse, view, stale }) {
