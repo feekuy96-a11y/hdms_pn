@@ -10,6 +10,21 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
   test.setTimeout(90_000);
   const origin=new URL(baseURL!).origin;
   expect(origin).toBe("http://127.0.0.1:31903");
+  await page.addInitScript(()=>{
+    const nativeFetch=window.fetch.bind(window);
+    window.fetch=async (input,init)=>{
+      const response=await nativeFetch(input,init);
+      const url=new URL(typeof input==="string"?input:input instanceof URL?input.href:input.url,location.href);
+      if(url.origin===location.origin && url.pathname==="/hdms_pn/api/local-split-detour-drafts/" && response.status===502) {
+        // Read a clone in the actual browser, not through CDP after the request ends.
+        void response.clone().json().then(body=>{
+          if(body?.error==="save_status_unknown_reopen")
+            document.documentElement.dataset.hdmsQaLostCreateResult="save_status_unknown_reopen";
+        }).catch(()=>{});
+      }
+      return response;
+    };
+  });
   const title="ร่างสมมุติแยกฝั่ง "+info.project.name;
   const hashes=new Set<string>();
   const approved=(start:string,end:string)=>"https://www.google.com/maps/dir/?"+new URLSearchParams({api:"1",origin:start,destination:end}).toString();
@@ -91,7 +106,7 @@ test("isolated Supabase Storage signs and reopens four real synthetic images thr
       await saveSide.click();
       const rejected=await firstResponse;
       expect(rejected.status(),"QA-local post-commit lost result status").toBe(502);
-      expect(await rejected.json()).toEqual({error:"save_status_unknown_reopen"});
+      await expect(page.locator("html")).toHaveAttribute("data-hdms-qa-lost-create-result","save_status_unknown_reopen");
       await expect(panel.getByRole("alert")).toBeVisible();
       expect(writes.map(x=>x.action)).toEqual(["createDraft"]);
     }
