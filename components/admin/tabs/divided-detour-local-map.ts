@@ -11,6 +11,7 @@ export type DraftMapOverlay = {
   markers: Array<{ lat: number; lon: number; label: string; mode: string }>;
   vertex: (event: DraftVertex) => void;
   clickDeletes: boolean;
+  holdTouchVertexRedraw?: boolean;
 };
 export const localDraftPickMode = "DIVIDED_LOCAL_DRAFT_POINT";
 export const DividedDraftMapContext = createContext<{
