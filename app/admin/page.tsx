@@ -768,6 +768,7 @@ export default function AdminPage() {
               onWaypointDragged={handleWaypointDragged}
               onReverseWaypointDragged={handleReverseWaypointDragged}
               vertexEditable={localDetourOverlay ? localDetourOverlay.line.length >= 2 : vertexEditable}
+              holdTouchVertexRedraw={localDetourOverlay?.holdTouchVertexRedraw}
               vertexEditCoordinates={localDetourOverlay?.line ?? (vertexEditable && vertexEditTarget === "REVERSE" ? draftReverseCoordinates : draftCoordinates)}
               onVertexMoved={(index, coord: LonLat) => localDetourOverlay
                 ? localDetourOverlay.vertex({ kind: "move", index, coord }) : emitVertexEvent({ type: "move", index, coord })}

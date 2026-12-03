@@ -421,9 +421,10 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     setOverlay({
       channel: active.side === "reverse" && map.detourDirectionMode === "TWO_WAY" ? "reverse" : "primary",
       line: validLine(active.value), markers: marks, vertex: onVertex, clickDeletes: deletingVertices,
+      holdTouchVertexRedraw: persisted,
     });
     return () => setOverlay(null);
-  }, [active, deletingVertices, map.detourDirectionMode, onVertex, saveState.busy, setOverlay]);
+  }, [active, deletingVertices, map.detourDirectionMode, onVertex, persisted, saveState.busy, setOverlay]);
 
   useEffect(() => () => {
     if (pending.current) { pending.current = null; setMode?.(null); }

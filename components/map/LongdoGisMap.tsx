@@ -96,6 +96,7 @@ interface LongdoGisMapProps {
   onReverseWaypointDragged?: (index: number, newCoord: [number, number]) => void;
   /** Freeform line editor (Google My Maps style): show draggable handles on every vertex of the draft line. */
   vertexEditable?: boolean;
+  holdTouchVertexRedraw?: boolean;
   vertexEditCoordinates?: [number, number][];
   onVertexMoved?: (index: number, newCoord: [number, number]) => void;
   onVertexInserted?: (index: number, coord: [number, number]) => void;
@@ -162,6 +163,7 @@ export function LongdoGisMap({
   onWaypointDragged,
   onReverseWaypointDragged,
   vertexEditable = false,
+  holdTouchVertexRedraw = false,
   vertexEditCoordinates,
   onVertexMoved,
   onVertexInserted,
@@ -1395,19 +1397,55 @@ export function LongdoGisMap({
         onVertexInsertedRef,
         onVertexClickedRef,
       });
+    let activeTouch: number | undefined;
+    let redrawPending = false;
     const schedule = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(draw, 150);
+      timer = setTimeout(() => {
+        timer = null;
+        if (activeTouch !== undefined) {
+          // A viewport redraw replaces the DOM node carrying Leaflet's native touch.
+          redrawPending = true;
+          return;
+        }
+        redrawPending = false;
+        draw();
+      }, 150);
     };
+    const container = map.getContainer();
+    const startTouch = (event: PointerEvent) => {
+      if (activeTouch === undefined && event.pointerType === "touch" &&
+          event.target instanceof Element && event.target.closest(".doh-vertex-handle, .doh-vertex-mid")) {
+        activeTouch = event.pointerId;
+      }
+    };
+    const finishTouch = (event?: PointerEvent) => {
+      if (activeTouch === undefined || (event && event.pointerId !== activeTouch)) return;
+      activeTouch = undefined;
+      if (redrawPending) schedule();
+    };
+    const cancelOnBlur = () => finishTouch();
+    if (holdTouchVertexRedraw) {
+      container.addEventListener("pointerdown", startTouch, true);
+      document.addEventListener("pointerup", finishTouch);
+      document.addEventListener("pointercancel", finishTouch);
+      window.addEventListener("blur", cancelOnBlur);
+    }
 
     draw();
     map.on("moveend", schedule);
     return () => {
       if (timer) clearTimeout(timer);
+      if (holdTouchVertexRedraw) {
+        container.removeEventListener("pointerdown", startTouch, true);
+        document.removeEventListener("pointerup", finishTouch);
+        document.removeEventListener("pointercancel", finishTouch);
+        window.removeEventListener("blur", cancelOnBlur);
+      }
       map.off("moveend", schedule);
       group.clearLayers();
     };
-  }, [mapReady, vertexEditable, draftCoordinates, draftReverseCoordinates, vertexEditCoordinates]);
+  }, [mapReady, vertexEditable, draftCoordinates, draftReverseCoordinates, vertexEditCoordinates, holdTouchVertexRedraw]);
 
   // 4g. DOH offices & highway stations
   useEffect(() => {
