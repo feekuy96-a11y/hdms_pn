@@ -1,5 +1,5 @@
 import { buildExactPublishedTurnContext } from "../../lib/confirmed-turn-public-context.mjs";
-import { projectPublicConfirmedTurns } from "../../lib/public-confirmed-turn-projection";
+import { projectPublicConfirmedTurns, type PublishedTurnContext } from "../../lib/public-confirmed-turn-projection";
 import { test, expect } from "@playwright/test";
 import {
   enterGisFocus,
@@ -2067,7 +2067,8 @@ test("real citizen Focus shows only current reviewed point #2 through actual map
     const isForward = direction === "FORWARD";
     const scope={routeId:route.id,direction};
     const publicContext=await buildExactPublishedTurnContext({...route,
-      explicit_line:isForward?route.coordinates_json:route.reverse_coordinates_json},scope);
+      explicit_line:isForward?route.coordinates_json:route.reverse_coordinates_json},scope) as PublishedTurnContext | null;
+    if (!publicContext) throw new Error("Fixture published scope is invalid");
     const revision=publicContext.revision;
     expect(url.searchParams.get("routeId")).toEqual("D-2043");
     expect(url.searchParams.get("revision")).toEqual(revision);
