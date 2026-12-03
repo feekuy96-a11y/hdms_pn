@@ -658,13 +658,17 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
             <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
               onChange={e => write("routeNote", e.currentTarget.value)} />
           </label>
-          {persistence && <ActionButton className="min-h-11" disabled={!readyDirectionGeometry(active.value)} onClick={() => void analyzeDirection()}>
-            วิเคราะห์คำแนะนำ
-          </ActionButton>}
-          <label className="block text-sm text-slate-200">คำแนะนำการเดินทางทิศนี้ (ร่าง)
-            <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
-              onChange={e => write("guidance", e.currentTarget.value)} />
-          </label>
+          <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
+            <legend className="px-1 text-sm font-bold text-slate-100">คำแนะนำสำหรับประชาชน · {desc[0]}</legend>
+            {persistence && <ActionButton className="min-h-11" disabled={!readyDirectionGeometry(active.value)} onClick={() => void analyzeDirection()}>
+              วิเคราะห์คำแนะนำ
+            </ActionButton>}
+            <label className="block">
+              <span className="sr-only">คำแนะนำการเดินทางทิศนี้ (ร่าง)</span>
+              <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
+                onChange={e => write("guidance", e.currentTarget.value)} />
+            </label>
+          </fieldset>
           {persistence?.metadataFields && <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
             <legend className="px-1 text-sm font-bold text-slate-100">ข้อมูลเดินทางทิศ {desc[0]}</legend>
             <label className="block text-sm text-slate-200">เวลาเดินทาง (นาที)
