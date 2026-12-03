@@ -52,6 +52,12 @@ export function createConfirmedTurnPublicationPostgres({ db, resolveCurrent, aut
     return resolveCurrent({key,publicRow,staffRow});
   };
   return {
+    reviewPreview: (reviewer,key,draftId) =>
+      db.transaction({isolation:"REPEATABLE READ",readOnly:true}, async tx => {
+        const existing=await row(tx,get,[key.routeId,key.direction]);
+        if (!await authorizeReviewer({tx,reviewer,key,draftId,existing}))return null;
+        return {snapshot:await snapshot(tx,key,draftId),receipt:receiptOf(existing),version:existing?Number(existing.review_version):0};
+      }),
     review: (reviewer,key,expected,draftId,decide) =>
       db.transaction({isolation:"SERIALIZABLE",readOnly:false}, async tx => {
         const existing = await row(tx,get,[key.routeId,key.direction]);
