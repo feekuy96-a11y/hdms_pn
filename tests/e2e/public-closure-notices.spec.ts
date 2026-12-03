@@ -52,8 +52,8 @@ test("citizen lists only live public closures and opens their read-only map",asy
   await expect(map).toBeVisible();
   await expect(map.locator(".hdms-published-closure-line")).toHaveAttribute("stroke","#c2410c");
   await expect(map.locator(".hdms-published-closure-line")).toHaveAttribute("d",/^M[^ML]+L[^ML]+L[^ML]+$/);
-  const first=map.getByLabel("ต้นทาง กม. 0+000",{exact:true});
-  const last=map.getByLabel("ปลายทาง กม. 1+000",{exact:true});
+  const first=map.getByRole("button",{name:"ต้นทาง กม. 0+000",exact:true});
+  const last=map.getByRole("button",{name:"ปลายทาง กม. 1+000",exact:true});
   await expect(first).toBeVisible();
   await expect(last).toBeVisible();
   await expect(map.locator(".hdms-published-closure-endpoint svg")).toHaveCount(2);
@@ -63,6 +63,11 @@ test("citizen lists only live public closures and opens their read-only map",asy
   if(isMobile) await first.tap(); else await first.click();
   await expect(map.locator(".leaflet-popup-content")).toHaveText("ต้นทาง กม. 0+000");
   await map.locator(".leaflet-popup-close-button").click();
+  if(!isMobile){
+    await last.press("Enter");
+    await expect(map.locator(".leaflet-popup-content")).toHaveText("ปลายทาง กม. 1+000");
+    await map.locator(".leaflet-popup-close-button").click();
+  }
   await expect(map.locator(".leaflet-marker-draggable")).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"ซ่อนแผนที่"})).toHaveAttribute("aria-expanded","true");
   await page.keyboard.press("Escape");
