@@ -35,7 +35,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.5.6
-      - run: deno check supabase/functions/hdms-owner-longdo-first-route/index.ts
+      - run: deno check --node-modules-dir=auto --no-lock supabase/functions/hdms-owner-longdo-first-route/index.ts
       - name: Exercise synthetic approval without calling Longdo
         env:
           QA_LONGDO_PG_CONTAINER: ${{ job.services.postgres.id }}
