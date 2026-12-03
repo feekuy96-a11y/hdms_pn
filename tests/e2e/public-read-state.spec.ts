@@ -76,11 +76,12 @@ test("identical and reordered reports stay quiet; failed refresh preserves recor
   const second = { ...row, id: "F-2", section_name: "ช่วงประกอบ" };
   let payload = { ...empty, floodRoutes: [row, second] };
   let fail = false;
-  let heldRetry: Promise<void> | undefined;
+  const { promise: retryGate, resolve: releaseRetry } = Promise.withResolvers<void>();
+  let holdRetry = false;
   let calls = 0;
   await page.route("**/functions/v1/hdms-api", async route => {
     calls++;
-    if (heldRetry) await heldRetry;
+    if (holdRetry) await retryGate;
     if (fail) await route.fulfill({ status: 503, json: { error: "fixture refresh unavailable" } });
     else await route.fulfill({ json: payload });
   });
@@ -110,8 +111,7 @@ test("identical and reordered reports stay quiet; failed refresh preserves recor
   payload = { ...payload, floodRoutes: [second, { ...row, water_level_cm: 32 }] };
   if (isMobile) await panel.getByRole("button", { name: "ปิดรายการสายทาง" }).click();
   const retry = page.getByRole("alert").getByRole("button", { name: "ลองอีกครั้ง" });
-  let releaseRetry!: () => void;
-  heldRetry = new Promise(resolve => { releaseRetry = resolve; });
+  holdRetry = true;
   const beforeRetry = calls;
   try {
     await retry.click();
