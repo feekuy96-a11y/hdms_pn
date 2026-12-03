@@ -435,7 +435,7 @@ export function MapFormSections({
 
       <section id={getId("publish")} tabIndex={-1} aria-label={sections[3].label}
         className="min-w-0 scroll-mt-32 rounded-xl lg:scroll-mt-3 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400">
-        {aggregateSelected ? <p role="status" className="rounded-lg border border-surface p-3 text-sm">ร่างนี้บันทึกเป็นรายทิศ ไม่เผยแพร่หน้าประชาชน</p> : dividedLocalPreview ? <p role="status" className="rounded-lg border border-amber-400/70 p-3 text-sm text-slate-100">โหมดร่างแยกฝั่งนี้ไม่มีปุ่มบันทึกขึ้นระบบ</p>
+        {aggregateSelected ? <p role="status" className="rounded-lg border border-surface p-3 text-sm">บันทึกข้อมูลแยกตามทิศ ข้อมูลที่บันทึกจะไม่เผยแพร่หน้าประชาชน</p> : dividedLocalPreview ? <p role="status" className="rounded-lg border border-amber-400/70 p-3 text-sm text-slate-100">โหมดร่างแยกฝั่งนี้ไม่มีปุ่มบันทึกขึ้นระบบ</p>
           : <DraftPublicationChoice saveAsDraft={submitBarProps.saveAsDraft} onSaveAsDraftChange={onSaveAsDraftChange} />}
       </section>
       {!dividedLocalPreview && !aggregateSelected && <MapSubmitActionBar routeMode={routeMode} onClearForm={onClearForm} onFooterHeight={setFooterHeight} {...submitBarProps} />}

@@ -88,8 +88,8 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
   };
 
   const canOpenSaved = !hasUnsavedStandardGeometry && !shared.name.trim() && !shared.eventId;
-  return <section aria-label="ร่างทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่" className="min-w-0 space-y-3 rounded-xl border border-surface bg-surface-card p-3">
-    <h3 className="font-bold">ร่างทางเลี่ยงแยกฝั่ง</h3>
+  return <section aria-label="ทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่" className="min-w-0 space-y-3 rounded-xl border border-surface bg-surface-card p-3">
+    <h3 className="font-bold">ทางเลี่ยงแยกฝั่ง</h3>
     <p className="text-sm text-slate-400">ชื่อและเหตุการณ์น้ำท่วมใช้ร่วมกัน เก็บแต่ละทิศได้แยกกัน ไม่เผยแพร่หน้าประชาชน</p>
     <div className="flex flex-wrap gap-2">
       {record && <ActionButton type="button" variant="primary" disabled={busy || editing || refreshNeeded || pendingAction === "saveDraftDirection"} onClick={() => run(async () => {
@@ -108,7 +108,7 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
       })}>ละทิ้งการแก้ฝั่งที่ยังไม่บันทึกและเปิดล่าสุด</ActionButton>}
     </div>
     {!record && !canOpenSaved && <p className="text-xs">เปิดร่างเดิมได้เมื่อยังไม่มีข้อมูลที่ไม่ได้บันทึกในฟอร์มนี้</p>}
-    {busy && <p role="status">กำลังเชื่อมต่อร่าง…</p>}
+    {busy && <p role="status">กำลังประมวลผล…</p>}
     {error && <p role="alert" className="text-sm text-red-500 dark:text-red-300">{error}</p>}
     {!record && page && <ul aria-label="รายการร่างแยกฝั่ง" className="space-y-2">
       {!page.items.length && <li>ยังไม่มีร่าง</li>}

@@ -25,9 +25,14 @@ test("split guidance exposes one focused, editable field for the selected direct
   await page.goto(`${process.env.BASE_PATH ?? ""}/admin/`);
   await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
   await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("DIVIDED");
+  const form=page.getByRole("region",{name:"ทางเลี่ยงแยกฝั่งสำหรับเจ้าหน้าที่",exact:true});
+  await expect(form.getByRole("heading",{name:"ทางเลี่ยงแยกฝั่ง",exact:true})).toBeVisible();
+  await expect(form.getByRole("heading",{name:"จัดการทางเลี่ยงแยกฝั่ง",exact:true})).toBeVisible();
+  await expect(form.getByRole("heading",{name:/ร่าง|พรีวิว|ทดลอง/})).toHaveCount(0);
+  await expect(form.getByRole("button",{name:"เปิดรายการร่างแยกฝั่ง",exact:true})).toBeVisible();
   const entry=page.getByRole("button",{name:"ขวาทาง · B → A",exact:true});
   if (isMobile) await entry.tap(); else await entry.click();
-  const panel=page.getByRole("region",{name:"แผงแก้ร่างทิศ B → A",exact:true});
+  const panel=page.getByRole("region",{name:"แผงแก้ไขทิศ B → A",exact:true});
   const active=panel.getByRole("group",{name:"คำแนะนำสำหรับประชาชน · B → A",exact:true});
   await expect(panel.getByRole("group",{name:"คำแนะนำสำหรับประชาชน · A → B",exact:true})).toHaveCount(0);
   await expect(active.getByRole("textbox")).toHaveCount(1);
@@ -36,9 +41,9 @@ test("split guidance exposes one focused, editable field for the selected direct
   await expect(generate).toBeDisabled();
   await panel.getByRole("textbox",{name:/^ต้นทาง B/}).fill("6.9, 101.3");
   await panel.getByRole("textbox",{name:/^ปลายทาง A/}).fill("6.91, 101.31");
-  await panel.getByRole("button",{name:"ใช้เส้นตรงระหว่างหมุดเป็นแนวร่าง",exact:true}).click();
+  await panel.getByRole("button",{name:"ใช้เส้นตรงระหว่างหมุด",exact:true}).click();
   await generate.click();
-  const advice=active.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้ (ร่าง)"});
+  const advice=active.getByRole("textbox",{name:"คำแนะนำการเดินทางทิศนี้"});
   await expect(advice).toHaveValue(/ขับไปตามทางเลี่ยง/);
   await advice.fill("เจ้าหน้าที่ทดสอบแก้คำแนะนำเฉพาะขากลับ");
   await expect(advice).toHaveValue("เจ้าหน้าที่ทดสอบแก้คำแนะนำเฉพาะขากลับ");

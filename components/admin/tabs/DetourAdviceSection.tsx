@@ -118,7 +118,7 @@ export const DetourAdviceSection = React.memo(function DetourAdviceSection({
       )}
       {points.length > 0 && (
         <section aria-label="จุดเลี้ยวบนแผนที่" className="flex flex-wrap items-center gap-2">
-          <span className="text-sm">จุดเลี้ยวจากการคำนวณ (ร่างสำหรับเจ้าหน้าที่)</span>
+          <span className="text-sm">จุดเลี้ยวจากการคำนวณ</span>
           {points.map(({ number, coordinate }) => (
             <button key={number} type="button" aria-label={`ดูจุดเลี้ยวที่ ${number} บนแผนที่`}
               className="min-h-11 min-w-11 rounded-lg border border-current font-bold tabular-nums focus-visible:outline focus-visible:outline-2"

@@ -171,7 +171,7 @@ export function updateLocalDraftPin(value: Draft, key: "start" | "end", lat: num
 const inputStyle = "w-full min-h-11 min-w-0 rounded-md border border-surface bg-surface-card px-2 py-1.5 text-sm text-slate-100";
 const buttonStyle = "min-h-11 rounded-md border border-surface px-2.5 py-1.5 text-left text-sm font-bold text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
 
-function LocalEndpointPhoto({ file, label }: { file: File; label: string }) {
+function LocalEndpointPhoto({ file, label, practice }: { file: File; label: string; practice: boolean }) {
   const ref = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const img = ref.current;
@@ -181,7 +181,7 @@ function LocalEndpointPhoto({ file, label }: { file: File; label: string }) {
     return () => { img.removeAttribute("src"); URL.revokeObjectURL(url); };
   }, [file]);
   // A local Blob is never sent to a server optimizer.
-  return <img ref={ref} alt={`พรีวิวรูป ${label}`} className="max-h-24 max-w-full rounded object-contain" />;
+  return <img ref={ref} alt={`${practice ? "พรีวิวรูป" : "รูปที่เลือก"} ${label}`} className="max-h-24 max-w-full rounded object-contain" />;
 }
 
 function LocalEndpointInfo({ label, value, update, controlled, onPickPhoto, pickFrom, showMetadata }: {
@@ -211,7 +211,7 @@ function LocalEndpointInfo({ label, value, update, controlled, onPickPhoto, pick
     {error && <p role="status" className="text-xs text-amber-200">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน {controlled ? 2 : 5} MB</p>}
     {(value.photo || value.url) && <div className="space-y-1">
       {value.photo ? <>
-        <LocalEndpointPhoto file={value.photo} label={label} />
+        <LocalEndpointPhoto file={value.photo} label={label} practice={!controlled} />
         <p className="break-all text-xs text-slate-300">{value.photo.name}</p>
       </> : <img src={value.url} referrerPolicy="no-referrer" alt={`รูปที่บันทึกไว้ ${label}`}
         className="max-h-24 max-w-full rounded object-contain" />}
@@ -496,9 +496,9 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
     if (!start || !end || samePoint(start, end)) throw new Error("ต้องกำหนดหมุดต้นทางและปลายทางคนละจุด");
     const draft = readyDirectionGeometry(value);
     const via = draft ? draft.line.slice(1, -1) : [];
-    if (via.length > 20) throw new Error("แนวร่างมีจุดมากเกินกว่าที่ส่งคำนวณตามถนนได้โดยไม่ทิ้งจุด");
+    if (via.length > 20) throw new Error("แนวเส้นมีจุดมากเกินกว่าที่ส่งคำนวณตามถนนได้โดยไม่ทิ้งจุด");
     return snapActivePath(start, end, via);
-  }, "คำนวณแนวร่างของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+  }, "คำนวณแนวเส้นของทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
 
   const importDirection: React.ChangeEventHandler<HTMLInputElement> = event => {
     const file = event.currentTarget.files?.[0];
@@ -516,7 +516,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
       const patch = { start: anchor(first[1], first[0]), end: anchor(last[1], last[0]), path: lineText(line) };
       if (!readyDirectionGeometry({ ...value, ...patch })) throw new Error("แนวเส้นไม่สมบูรณ์");
       return patch;
-    }, "นำเข้าเฉพาะแนวร่างทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
+    }, "นำเข้าเฉพาะแนวเส้นทิศนี้แล้ว ตรวจบนแผนที่ก่อนบันทึก");
   };
 
   const saveCurrent = async () => {
@@ -546,9 +546,10 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
   };
   const desc = active ? captions[active.side] : null;
   const lineSize = active ? validLine(active.value).length : 0;
+  const editorHeading = persistence ? "จัดการทางเลี่ยงแยกฝั่ง" : "แก้ร่างทางเลี่ยงแยกฝั่ง";
   return (
-    <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
-      <h3 className="text-sm font-bold text-slate-100">แก้ร่างทางเลี่ยงแยกฝั่ง</h3>
+    <section aria-label={editorHeading} className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
+      <h3 className="text-sm font-bold text-slate-100">{editorHeading}</h3>
       <p className="text-xs text-slate-300">{persistence
         ? "เลือกและตรวจหมุด รูป และแนวเส้นทีละทิศ การบันทึกทิศหนึ่งไม่เปลี่ยนอีกทิศ"
         : "พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้"}</p>
@@ -579,7 +580,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
         บันทึกทิศ {captions[lastConfirmed][0]} แล้ว
       </p>}
       {active && desc && (
-        <section id={editorId} aria-label={`แผงแก้ร่างทิศ ${desc[0]}`} onKeyDown={e => {
+        <section id={editorId} aria-label={`${persistence ? "แผงแก้ไขทิศ" : "แผงแก้ร่างทิศ"} ${desc[0]}`} onKeyDown={e => {
           if (e.key === "Escape") { e.preventDefault(); close(); }
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
           <h4 className="text-sm font-bold text-slate-100">{sideLabel(active.side)} · {desc[0]}</h4>
@@ -625,7 +626,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
               <ActionButton className="min-h-11" disabled={lineSize < 2 || lineSize >= 300} onClick={addMidpoint}>เพิ่มจุดกึ่งกลางอัตโนมัติ</ActionButton>
               {persistence && lineSize === 2 && !active.value.path.trim() && (
                 <ActionButton className="min-h-11" onClick={() => editGeometry(value => ({ ...value, path: lineText(validLine(value)) }))}>
-                  ใช้เส้นตรงระหว่างหมุดเป็นแนวร่าง
+                  ใช้เส้นตรงระหว่างหมุด
                 </ActionButton>
               )}
             </div>
@@ -642,7 +643,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
             <button type="button" className={buttonStyle} onClick={() => editGeometry(value => ({ ...value, ...getMapDraft(map, active.side) }))}>
               คัดลอกหมุดและแนวเส้นทิศนี้จากเครื่องมือแผนที่
             </button>
-            <label className="block text-sm text-slate-200">แนวเส้นร่าง (ละติจูด, ลองจิจูด แยกบรรทัด)
+            <label className="block text-sm text-slate-200">{persistence ? "พิกัดแนวเส้น" : "แนวเส้นร่าง"} (ละติจูด, ลองจิจูด แยกบรรทัด)
               <textarea className={inputStyle} rows={4} maxLength={14000} value={active.value.path}
                 onFocus={startFieldChange} onBlur={finishFieldChange}
                 onChange={e => write("path", e.currentTarget.value)} />
@@ -664,7 +665,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange }: 
               วิเคราะห์คำแนะนำ
             </ActionButton>}
             <label className="block">
-              <span className="sr-only">คำแนะนำการเดินทางทิศนี้ (ร่าง)</span>
+              <span className="sr-only">{persistence ? "คำแนะนำการเดินทางทิศนี้" : "คำแนะนำการเดินทางทิศนี้ (ร่าง)"}</span>
               <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
                 onChange={e => write("guidance", e.currentTarget.value)} />
             </label>
