@@ -1,14 +1,35 @@
 -- Reviewable schema for a dedicated disposable/approved storage instance only.
 -- Do not run as a production migration. Token issuer/gateway role binding is separate.
 begin;
+-- A managed CREATEROLE operator is not assumed to be a superuser.
+do $$
+begin
+  if current_user <> session_user then
+    raise exception 'owner_gateway_requires_direct_migration_operator';
+  end if;
+end $$;
 create role hdms_owner_session_executor nologin noinherit;
 create role hdms_owner_session_owner nologin noinherit;
 create role hdms_owner_gateway_login nologin inherit;
-grant hdms_owner_session_executor to hdms_owner_gateway_login;
+grant hdms_owner_session_executor to hdms_owner_gateway_login with inherit true, set false, admin false;
+
+-- PostgreSQL 17 gives a non-superuser creator an automatically administered
+-- membership without SET or INHERIT. Save that exact membership before adding
+-- a separate self-issued, transaction-only SET grant for the new owner only.
+select set_config('hdms.owner_migration_membership_before',
+  coalesce((
+    select jsonb_agg(jsonb_build_array(grantor,admin_option,inherit_option,set_option) order by grantor)
+    from pg_auth_members
+    where roleid='hdms_owner_session_owner'::regrole and member=current_user::regrole
+  ),'[]'::jsonb)::text,true);
+grant hdms_owner_session_owner to current_user
+  with set true, inherit false, admin false granted by current_user;
+
 create schema hdms_owner_gateway authorization hdms_owner_session_owner;
+create schema owner_session_private authorization hdms_owner_session_owner;
+set local role hdms_owner_session_owner;
 revoke all on schema hdms_owner_gateway from public;
 grant usage on schema hdms_owner_gateway to hdms_owner_session_executor;
-create schema owner_session_private authorization hdms_owner_session_owner;
 revoke all on schema owner_session_private from public;
 
 create table owner_session_private.entries (
@@ -20,7 +41,6 @@ create table owner_session_private.entries (
   check (case when namespace = 'session' then sealed is not null and length(sealed) between 64 and 8192
               else sealed is null end)
 );
-alter table owner_session_private.entries owner to hdms_owner_session_owner;
 revoke all on owner_session_private.entries from public;
 alter table owner_session_private.entries enable row level security;
 create index owner_session_expiry_idx on owner_session_private.entries(expires_at);
@@ -80,7 +100,6 @@ begin
   raise exception 'invalid_store_request' using errcode = '22023';
 end;
 $$;
-alter function hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text) owner to hdms_owner_session_owner;
 revoke all on function hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text) from public;
 -- Deny explicit default privileges on Supabase-style databases where these roles exist.
 do $$
@@ -93,6 +112,18 @@ begin
   end loop;
 end $$;
 grant execute on function hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text) to hdms_owner_session_executor;
+set local role none;
+revoke hdms_owner_session_owner from current_user granted by current_user;
+do $$
+declare restored jsonb;
+begin
+  select coalesce(jsonb_agg(jsonb_build_array(grantor,admin_option,inherit_option,set_option) order by grantor),'[]'::jsonb)
+    into restored from pg_auth_members
+    where roleid='hdms_owner_session_owner'::regrole and member=current_user::regrole;
+  if restored <> current_setting('hdms.owner_migration_membership_before')::jsonb then
+    raise exception 'owner_gateway_migration_membership_not_restored';
+  end if;
+end $$;
 -- Abort rather than extend the existing legacy schemas' reach.
 do $$
 begin
@@ -102,8 +133,12 @@ begin
     raise exception 'owner_gateway_inherited_legacy_schema_usage';
   end if;
   if not has_schema_privilege('hdms_owner_gateway_login','hdms_owner_gateway','USAGE') or
-     not has_function_privilege('hdms_owner_gateway_login',
-       'hdms_owner_gateway.hdms_owner_session_store(text,text,bigint,text)','EXECUTE') or
+     not coalesce(has_function_privilege('hdms_owner_gateway_login',(
+       select p.oid from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+       where n.nspname='hdms_owner_gateway' and p.proname='hdms_owner_session_store' and p.pronargs=4
+         and p.proargtypes[0]='text'::regtype and p.proargtypes[1]='text'::regtype
+         and p.proargtypes[2]='bigint'::regtype and p.proargtypes[3]='text'::regtype
+     ),'EXECUTE'),false) or
      (select rolcanlogin from pg_roles where rolname='hdms_owner_gateway_login') then
     raise exception 'owner_gateway_inert_scope_invariant_failed';
   end if;
