@@ -100,7 +100,7 @@ interface RouteGeometryEditorSectionProps {
   supportsTwoWayLineEdit: boolean;
   bothDirections: boolean;
   effectiveCarriageway: "" | "SHARED" | "DIVIDED";
-  onCarriagewayChange: (value: "" | "SHARED" | "DIVIDED") => void;
+  onCarriagewayChange: (value: "" | "SHARED" | "DIVIDED", preserveCurrentGeometry?: boolean) => void;
   activeEditTarget: "FORWARD" | "REVERSE";
   handleSelectEditDirection: (nextTarget: "FORWARD" | "REVERSE") => void;
   draftCoordinates: [number, number][];

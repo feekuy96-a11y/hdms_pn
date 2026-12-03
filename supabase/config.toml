@@ -2,3 +2,7 @@
 # Public reads and mutations are handled by the function body. Mutations use
 # the server-only service role because /admin is intentionally login-free.
 verify_jwt = false
+
+[functions.hdms-split-detour-drafts]
+# Requests are authenticated inside the handler with a dedicated machine credential.
+verify_jwt = false
