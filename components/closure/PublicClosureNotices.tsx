@@ -1,10 +1,12 @@
 "use client";
 
 import { Construction, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import type { SystemDataPayload } from "@/db/default-data";
 import { fetchClosureNotices, type ClosureNotice } from "@/lib/public-closure-notices";
-import { LocalClosureMap } from "./LocalClosureMap";
+const Map = dynamic(() => import("@/components/map/LongdoGisMap").then(m => m.LongdoGisMap), { ssr: false });
+const noSelection = () => {};
 
 const dateFormat=new Intl.DateTimeFormat("th-TH",{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Bangkok"});
 const directions={BOTH:"ปิดทั้งสองทิศทาง",A_TO_B:"ปิดจากต้นทางไปปลายทาง",B_TO_A:"ปิดจากปลายทางไปต้นทาง"} as const;
@@ -110,11 +112,14 @@ export function PublicClosureNotices({data}:{data:SystemDataPayload}) {
 }
 
 function PublicClosureMap({row,data}:{row:ClosureNotice;data:SystemDataPayload}) {
-  const a=row.line[0],b=row.line[row.line.length-1];
-  return <LocalClosureMap data={data} center={a} record={{
-    version:1,eventId:row.id,route:row.route_label,section:"",begins:"",savedAt:row.published_at,
-    reason:"",note:"",detourIds:[],line:row.line,
-    a:{position:a,km:"",area:row.start_label,landmark:"",photo:""},
-    b:{position:b,km:"",area:row.end_label,landmark:"",photo:""},
-  }}/>;
+  const context = useMemo(() => ({
+    ...data, floodRoutes: [], detourRoutes: [], offices: [],
+  }), [data]);
+  const closure = useMemo(() => ({
+    line: row.line, startLabel: row.start_label, endLabel: row.end_label,
+  }), [row.line, row.start_label, row.end_label]);
+  return <div data-testid="public-closure-map" className="relative h-72 overflow-hidden rounded-xl border border-[var(--border-subtle)]">
+    <Map systemData={context} selectedFloodId="" onSelectFlood={noSelection}
+      publishedClosureOverlay={closure} fitPreviewCoordinates={row.line}/>
+  </div>;
 }
