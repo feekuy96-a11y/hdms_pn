@@ -85,6 +85,21 @@ for (const scenario of ["match", "mismatch", "no turns", "off-route point"] as c
     await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("SHARED");
     await page.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
     await expect(page.getByText(/คำนวณทางเลี่ยงตามถนนสำเร็จ/)).toBeVisible();
+    if (scenario === "match") {
+      const guidance = page.getByRole("region",{name:"คำแนะนำเส้นทางเลี่ยง",exact:true});
+      await expect(guidance.getByRole("heading",{name:"คำแนะนำสำหรับประชาชน",exact:true})).toHaveCount(1);
+      await expect(guidance.getByText("ใช้ข้อความตัวอย่างสไตล์มาตรฐาน",{exact:true})).toHaveCount(0);
+      await expect(guidance.getByText("ตัวอย่างที่ประชาชนจะเห็น",{exact:true})).toHaveCount(0);
+      await expect(guidance.getByRole("button",{name:"สลับมุมมองทิศทาง",exact:true})).toHaveCount(0);
+      const compare=guidance.getByText("ตรวจเส้นทาง",{exact:true});
+      const out=guidance.getByRole("link",{name:"เทียบ Google Maps ขาไป A → B",exact:true});
+      const back=guidance.getByRole("link",{name:"เทียบ Google Maps ขากลับ B → A",exact:true});
+      await expect(out).toBeHidden();
+      await compare.click();
+      await expect(out).toHaveAttribute("href",/origin=6\.852110%2C101\.489043/);
+      await expect(back).toHaveAttribute("href",/origin=6\.854000%2C101\.493000/);
+      await expect(guidance.getByText(/ใช้ลิงก์ Google Maps แบบเต็มที่มี api=1/)).toBeVisible();
+    }
     await page.getByRole("button", { name: "วิเคราะห์คำแนะนำ (ไป-กลับ)", exact: true }).click();
     const advice = page.locator("#detour-advice-textarea");
     await expect(advice).toHaveValue(detourLeavesDrawnRoute ? /ยังยืนยันจุดเลี้ยว/ : /รวมระยะทางเลี่ยง: 0\.50 กม\./);
