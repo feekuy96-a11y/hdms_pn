@@ -778,7 +778,14 @@ export function LongdoGisMap({
               fillOpacity: 0.95,
               interactive: false,
               pane: "markerPane",
-            }).addTo(m).bindTooltip("ตำแหน่งของคุณ", { direction: "top", offset: [0, -8] });
+            }).addTo(m);
+            if (publicMode && window.matchMedia("(min-width: 1024px)").matches) {
+              const markerElement = userLocationMarkerRef.current.getElement();
+              markerElement?.setAttribute("role", "img");
+              markerElement?.setAttribute("aria-label", "ตำแหน่งของคุณ");
+            } else {
+              userLocationMarkerRef.current.bindTooltip("ตำแหน่งของคุณ", { direction: "top", offset: [0, -8] });
+            }
           }
           m.flyTo(latLng, Math.max(m.getZoom(), 14), { duration: 0.7 });
           setLocationStatus("แสดงตำแหน่งของคุณแล้ว");
