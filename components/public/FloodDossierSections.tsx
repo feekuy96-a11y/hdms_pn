@@ -311,7 +311,7 @@ export function FloodDossierDetourSection({
                     className="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-600/80 bg-[#13203c] hover:bg-[#1a2b50] px-2.5 py-2 font-heading text-xs sm:text-sm font-bold text-white leading-tight text-center transition touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
                   >
                     <MapPinned aria-hidden="true" className="h-4 w-4 shrink-0 text-sky-300" />
-                    <span>ดูตำแหน่งบนแผนที่</span>
+                    <span>ดูทางเลี่ยงบนแผนที่</span>
                   </button>
                 </div>
               </div>

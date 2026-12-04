@@ -227,7 +227,7 @@ function measureContrast<T extends string>(locator: Locator, selectors: Record<T
   // Direct action buttons are visible on the collapsed detour card without expanding first
   const firstCardWrapper = dialog.locator('[data-detour-card="D-FIRST"]');
   await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toHaveCount(0);
-  await expect(firstCardWrapper.getByRole("button", { name: /ดูตำแหน่งบนแผนที่/ })).toBeVisible();
+  await expect(firstCardWrapper.getByRole("button", { name: "ดูทางเลี่ยงบนแผนที่", exact: true })).toBeVisible();
 
   // Expand first accordion -> hides header summary (no duplicate) and shows metrics in 2-col grid below
   await firstTrigger.click();
@@ -256,7 +256,7 @@ function measureContrast<T extends string>(locator: Locator, selectors: Record<T
   await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toHaveCount(0);
   await firstCardWrapper.locator('[data-public-detour-direction="FORWARD"]').click();
   await expect(firstCardWrapper.getByRole("link", { name: "นำทางจากฝั่งนี้" })).toBeVisible();
-  await expect(firstCardWrapper.getByRole("button", { name: /ดูตำแหน่งบนแผนที่/ })).toBeVisible();
+  await expect(firstCardWrapper.getByRole("button", { name: "ดูทางเลี่ยงบนแผนที่", exact: true })).toBeVisible();
 
   // Expand second accordion -> exclusively collapses the first
   await secondTrigger.click();
@@ -559,7 +559,7 @@ test("map flood pin opens summary popup without stacking, per-route detour direc
     await expect.poll(async () => {
       const [map, frame, panel, button] = await Promise.all([
         floodMap.boundingBox(), mapFrame.boundingBox(), mapPanel.boundingBox(),
-        mapPanel.getByRole("button", { name: "ดูตำแหน่งบนแผนที่", exact: true }).boundingBox(),
+        mapPanel.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).boundingBox(),
       ]);
       if (!map || !frame || !panel || !button) return false;
       return frame.height >= 128 && Math.abs(map.height - frame.height) <= 1 &&

@@ -251,7 +251,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
     await expect(floodDialog).toBeVisible();
 
-    await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
     await expect(floodDialog).toHaveCount(0);
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
@@ -448,7 +448,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
     await expect(floodDialog).toBeVisible();
 
-    await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
     await expect(floodDialog).toHaveCount(0);
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
@@ -482,7 +482,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
 
     await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
-    await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
     await expect(focusBar).toContainText("ระดับน้ำ 35 ซม.");
@@ -561,7 +561,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     // 1. Focus Item A (Flood)
     await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
-    await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
     await expect(focusBar).toContainText("โหมดโฟกัส: เหตุการณ์น้ำท่วม");
@@ -615,14 +615,14 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
       () => document.querySelector<HTMLElement>(".leaflet-proxy")?.style.transform || ""
     );
 
-    // Open Flood Dossier -> expand detour accordion -> choose B -> A -> click "ดูตำแหน่งบนแผนที่" inside detour card
+    // Open Flood Dossier -> expand detour accordion -> choose B -> A -> click "ดูทางเลี่ยงบนแผนที่" inside detour card
     await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
     await expect(floodDialog).toBeVisible();
 
     await floodDialog.getByRole("button", { name: /ทางเลี่ยงที่ 1/ }).click();
     await floodDialog.locator('[data-public-detour-direction="REVERSE"]').click();
-    await floodDialog.locator("#dossier-detour-section").getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).first().click();
+    await floodDialog.locator("#dossier-detour-section").getByRole("button", { name: "ดูทางเลี่ยงบนแผนที่", exact: true }).first().click();
 
     await expect(floodDialog).toHaveCount(0);
     const focusBar = page.getByTestId("gis-focus-mode-bar");
@@ -653,7 +653,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     await page.goto(`${base}/`);
     await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
-    await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
     await expect(focusBar).toBeVisible();
@@ -685,7 +685,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     for (let cycle = 1; cycle <= 3; cycle += 1) {
       await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
       await expect(floodDialog).toBeVisible();
-      await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+      await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
 
       await expect(floodDialog).toHaveCount(0);
       await expect(focusBar).toBeVisible();
@@ -720,7 +720,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     await page.getByRole("navigation", { name: "เมนูประชาชน" }).getByRole("button", { name: "เหตุการณ์น้ำท่วม", exact: true }).click();
     await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
-    await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
     await expect(focusBar).toBeVisible();
@@ -832,7 +832,7 @@ test.describe("Shared GIS Focus Mode — Public Map E2E", () => {
     await page.goto(`${base}/`);
     await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
     const floodDialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
-    await floodDialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await floodDialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
 
     const focusBar = page.getByTestId("gis-focus-mode-bar");
     await expect(focusBar).toBeVisible();

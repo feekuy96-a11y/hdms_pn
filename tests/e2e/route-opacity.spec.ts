@@ -65,7 +65,7 @@ test("persisted incident opacity is used by Canvas before and after GIS focus", 
     await overview();
     await page.getByRole("button", { name: /ดูรายละเอียด/ }).first().click();
     const dialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
-    await dialog.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).last().click();
+    await dialog.getByRole("button", { name: "ดูจุดน้ำท่วมบนแผนที่", exact: true }).click();
     await expect(page.getByTestId("gis-focus-mode-bar")).toBeVisible();
     await expect.poll(strokes).toContain("#d32f2f/6.5/0.4");
     await page.evaluate(() => (window as Window & { routePaints?: Set<string> }).routePaints?.clear());

@@ -379,7 +379,7 @@ export function FloodDossierModal({
                 className="flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-600/80 bg-[#13203c] hover:bg-[#1a2b50] px-3 py-2 font-heading text-xs font-bold text-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400"
               >
                 <MapPin aria-hidden="true" className="h-4 w-4 text-sky-300" />
-                <span>ดูตำแหน่งบนแผนที่</span>
+                <span>ดูจุดน้ำท่วมบนแผนที่</span>
               </button>
             </div>
             {/* Sibling Segments Comparative Switcher (when parent event has multiple stretches) */}
