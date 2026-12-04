@@ -694,10 +694,20 @@ Deno.serve(async (req) => {
     const key = Deno.env.get("SUPABASE_ANON_KEY")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const authorization = req.headers.get("Authorization");
-    // Public reads use the anon/publishable key. Mutations intentionally use the
-    // server-only service role because this deployment is configured to allow
-    // direct /admin access without a login session. Never expose serviceKey to
-    // the browser or include it in a response.
+    const isClosureDraftAction = action === "getClosureDraftAction" || action === "saveClosureDraftAction";
+    if (isClosureDraftAction) {
+      // Keep the legacy gateway behavior, but authorize the new private operations before creating a privileged DB client.
+      const accessToken = /^Bearer\s+(\S+)$/i.exec(authorization ?? "")?.[1];
+      if (!accessToken) return reply({ error: "ต้องใช้เซสชัน Supabase ที่ยืนยันแล้ว" }, 401);
+      const auth = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).auth;
+      const { data, error } = await auth.getUser(accessToken);
+      if (error || !data.user) return reply({ error: "เซสชัน Supabase ไม่ถูกต้องหรือหมดอายุ" }, 401);
+      if (data.user.is_anonymous === true || data.user.app_metadata?.role !== "road_closure_editor") {
+        return reply({ error: "บัญชีนี้ไม่มีสิทธิ์จัดการร่างปิดทาง" }, 403);
+      }
+      if (!serviceKey) return reply({ error: "ช่องทางจัดการร่างปิดทางยังไม่พร้อม" }, 503);
+    }
+    // Legacy public reads and other actions retain their established behavior. Never send the server-only service key to clients.
     const mutation = !READ_ONLY_EDGE_ACTIONS.has(action);
     const db = createClient(url, mutation && serviceKey ? serviceKey : key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: !mutation && authorization ? { Authorization: authorization } : {} } });
     const check = async (query: PromiseLike<{ data: any; error: any }>) => {
@@ -919,7 +929,7 @@ Deno.serve(async (req) => {
       return reply({ success: true });
     }
     if (action === "syncReportingRowAction") return reply(await syncReportingRow(p));
-    if (action === "getClosureDraftAction" || action === "saveClosureDraftAction") {
+    if (isClosureDraftAction) {
       const eventId = text(p?.eventId, "Event ID");
       if (eventId.length > 128) fail("Invalid event ID", 422);
       if (action === "saveClosureDraftAction") {
