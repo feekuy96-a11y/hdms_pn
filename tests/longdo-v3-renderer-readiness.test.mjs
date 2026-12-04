@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../docs/map-modules/assets/longdo-v3-render
 const origin = "https://feekuy96-a11y.github.io";
 const preset = Object.freeze({ name: "traffic composite preset" });
 const colorData = Uint8ClampedArray.from([0, 0, 0, 255, 32, 0, 0, 255, 0, 64, 0, 255, 0, 0, 128, 255]);
-function renderer(profile = "traffic", reuse = false) {
+function renderer(profile = "traffic", reuse = false, useWarmup = false) {
   const callbacks = {}, signals = [], messages = [], timers = new Map();
   const native = new Map();
   const state = { layers: {}, colors: new Uint8ClampedArray(16), delta: 0, add: null, adds: 0,
@@ -18,7 +18,8 @@ function renderer(profile = "traffic", reuse = false) {
   const sdk = {
     EventName: { Ready: "ready", Idle: "idle", ...(reuse ? { LayerChange: "layerChange" } : {}) },
     Layers: { OSM: "base", POLITICAL: "political", TRAFFIC: preset },
-    Map: function () {
+    Map: function (options) {
+      state.initialBase = options.layer;
       state.mapCount++;
       const nativeRenderer = {
         on(name, cb) { native.set(name, cb); },
@@ -76,9 +77,10 @@ function renderer(profile = "traffic", reuse = false) {
     },
   };
   vm.runInNewContext(source, context);
-  callbacks.message({ origin, source: parent, data: { type: "init", channel: "hdms-longdo-osm-v3", profile: activeProfile, key: "TEST_FIXTURE_ONLY_000", lat: 6.85, lon: 101.25, zoom: 14 } });
+  if (!useWarmup) callbacks.message({ origin, source: parent, data: { type: "init", channel: "hdms-longdo-osm-v3", profile: activeProfile, key: "TEST_FIXTURE_ONLY_000", lat:6.85, lon:101.25, zoom:14 } });
   return { signals, messages, state, callbacks, native, deadline: () => deadline(), tick: () => [...timers.values()].forEach(cb => cb()),
     view: (lon) => callbacks.message({ origin, source: parent, data: { type: "view", channel: "hdms-longdo-osm-v3", lon, lat: 6.85, zoom: 14 } }),
+    activate: (profile) => callbacks.message({origin,source:parent,data:{type:"activate",channel:"hdms-longdo-osm-v3",profile,key:"TEST_FIXTURE_ONLY_000",lat:6.85,lon:101.25,zoom:14}}),
     switchProfile: (profile, generation, sender = parent) => callbacks.message({ origin, source: sender,
       data: { type:"switch",channel:"hdms-longdo-osm-v3",profile,generation,lon:101.25,lat:6.85,zoom:14 } }),
     emit: (name, data) => native.get(name)?.(data) };
@@ -241,4 +243,25 @@ test("one renderer accepts latest switch only, proves the new base and verifies 
   assert.equal(x.state.sdkLoads, 1);
   x.switchProfile("osm", 4);
   assert.equal(x.messages.at(-1).profile, "political", "replayed generations cannot switch");
+});
+
+test("standby loads no provider SDK until a valid selection", () => {
+  const x=renderer("osm",true,true);
+  assert.deepEqual(x.signals,["listen"]);
+  assert.equal(x.messages[0].rendererStandby,1);
+  assert.equal(x.state.sdkLoads,0);
+  assert.equal(x.state.mapCount,0);
+  assert.equal(x.state.adds,0);
+  x.activate("unknown");
+  assert.equal(x.state.mapCount,0);
+  x.activate("political");
+  x.activate("osm");
+  assert.equal(x.state.mapCount,1);
+  assert.equal(x.state.initialBase,"political");
+  assert.equal(x.state.sdkLoads,1);
+  Object.assign(x.state,{rendererAvailable:true,styleLoaded:true,colors:colorData,delta});
+  x.callbacks.ready();
+  x.callbacks.idle();
+  assert.equal(x.messages.at(-1).type,"painted");
+  assert.equal(x.messages.at(-1).profile,"political");
 });

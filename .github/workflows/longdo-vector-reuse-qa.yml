@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/longdo-vector-reuse-qa.yml'
       - 'components/map/LongdoGisMap.tsx'
+      - 'components/map/MapLegendOverlay.tsx'
       - 'components/map/stage-longdo-v3.ts'
       - 'docs/map-modules/assets/longdo-v3-renderer/renderer.js'
       - 'tests/e2e/longdo-vector-deadlines.spec.ts'
@@ -19,6 +20,7 @@ jobs:
       HDMS_E2E_ISOLATED_BUILD: "1"
       NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW: "1"
       NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY: HDMS_SYNTHETIC_KEY_0000
+      NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY: "1"
       PLAYWRIGHT_STATIC: "1"
       BASE_PATH: /hdms_pn
     steps:
@@ -32,4 +34,4 @@ jobs:
       - run: npm run build:pages
       - run: node scripts/assert-isolated-pages.mjs
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -- tests/e2e/shared-basemap-selector.spec.ts tests/e2e/longdo-vector-deadlines.spec.ts --grep 'reuses the negotiated|startup and vector paint' --workers=1 --retries=0
+      - run: npm run test:e2e -- tests/e2e/shared-basemap-selector.spec.ts tests/e2e/longdo-vector-deadlines.spec.ts --grep 'reuses the negotiated|startup and vector paint|prepares a blank renderer' --workers=1 --retries=0

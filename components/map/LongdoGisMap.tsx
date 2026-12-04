@@ -7,7 +7,7 @@ import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
-import { longdoVectorKey, readCombinedBasemapMode, readLongdoVectorPreview, stageLongdoVector, type LongdoVectorProfile, type LongdoVectorStage } from "./stage-longdo-v3";
+import { longdoVectorKey, readCombinedBasemapMode, readLongdoVectorPreview, shouldPrewarmLongdoVector, stageLongdoVector, type LongdoVectorProfile, type LongdoVectorStage } from "./stage-longdo-v3";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
@@ -221,6 +221,8 @@ export function LongdoGisMap({
   const currentBaseKeyRef = useRef<MapBaseKey>("longdo");
   const cancelBaseMapLoadRef = useRef<(() => void) | null>(null);
   const stopLongdoVectorRef = useRef<LongdoVectorStage | null>(null);
+  const warmLongdoVectorRef = useRef<LongdoVectorStage | null>(null);
+  const preventLongdoWarmupRef = useRef(false);
 
   const terrainPreview = useSyncExternalStore(subscribeTerrainPreview, readTerrainPreview, noTerrainPreview);
   const longdoVectorPreview = useSyncExternalStore(subscribeTerrainPreview, readLongdoVectorPreview, noTerrainPreview);
@@ -635,12 +637,61 @@ export function LongdoGisMap({
     return () => { container.style.cursor = ""; };
   }, [adminPickMode]);
 
+  // Spend no network on vector startup before the citizen's default raster
+  // has a real image, its first tile batch settled, and shared map effects painted.
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const raster = baseLayersRef.current.longdo;
+    if (!publicMode || !mapReady || !map || !raster || !shouldPrewarmLongdoVector() || preventLongdoWarmupRef.current) return;
+    let firstFrame = 0, secondFrame = 0, idle: number | undefined, started = false;
+    const hasIdle = typeof window.requestIdleCallback === "function" && typeof window.cancelIdleCallback === "function";
+    const stopWarmup = () => {
+      raster.off("load", schedule);
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (firstFrame) cancelAnimationFrame(firstFrame);
+      if (secondFrame) cancelAnimationFrame(secondFrame);
+      if (idle !== undefined) {
+        if (hasIdle) window.cancelIdleCallback(idle);
+        else window.clearTimeout(idle);
+      }
+      warmLongdoVectorRef.current?.();
+      warmLongdoVectorRef.current = null;
+    };
+    function onVisibility() {
+      if (document.visibilityState === "hidden") stopWarmup();
+    }
+    function prepare() {
+      if (preventLongdoWarmupRef.current || !shouldPrewarmLongdoVector() ||
+        stopLongdoVectorRef.current || currentBaseKeyRef.current !== "longdo" ||
+        map.getContainer().dataset.hdmsLongdoVectorFailureReason === "webgl2-unavailable") return;
+      preventLongdoWarmupRef.current = true;
+      warmLongdoVectorRef.current = stageLongdoVector(map, longdoVectorKey(), () => {}, stopWarmup, "osm", true, true);
+    }
+    function schedule() {
+      const pane = map.getPane("tilePane") as HTMLElement | undefined;
+      if (started || !pane || raster!.isLoading() || !Array.from(pane.querySelectorAll<HTMLImageElement>("img.leaflet-tile-loaded"))
+        .some(tile => tile.complete && tile.naturalWidth > 0)) return;
+      started = true;
+      raster!.off("load", schedule);
+      firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(() => {
+          idle = hasIdle ? window.requestIdleCallback(prepare) : window.setTimeout(prepare, 100);
+        });
+      });
+    }
+    raster.on("load", schedule);
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return stopWarmup;
+  }, [mapReady, publicMode]);
+
   // Preserve the current raster and the same Leaflet camera/overlay objects while
   // the requested background proves it can draw a visible tile.
   const switchBaseMap = (key: MapBaseKey) => {
     const map = leafletMapRef.current;
     const layers = baseLayersRef.current;
     if (!map) return;
+    preventLongdoWarmupRef.current = true;
     if (key === "longdo-osm" || key === "longdo-political" || key === "longdo-traffic") {
       const combined = readCombinedBasemapMode();
       if (!combined && (key !== "longdo-osm" || !readLongdoVectorPreview() || stopLongdoVectorRef.current)) return;
@@ -661,11 +712,20 @@ export function LongdoGisMap({
         setPendingBaseMap(null);
         setBaseMapStatus(`โหลด ${MAP_BASE_LABELS[key]} ไม่สำเร็จ ยังแสดง ${MAP_BASE_LABELS[currentBaseKeyRef.current]}`);
       };
+      const warm = warmLongdoVectorRef.current;
+      warmLongdoVectorRef.current = null;
+      if (combined && warm?.activateWarm(profile, ready, failure)) {
+        stopLongdoVectorRef.current = warm;
+        return;
+      }
+      warm?.();
       if (combined && stopLongdoVectorRef.current?.switchProfile(profile, ready, failure)) return;
       stopLongdoVectorRef.current?.();
       stopLongdoVectorRef.current = stageLongdoVector(map, longdoVectorKey(), ready, failure, profile, combined);
       return;
     }
+    warmLongdoVectorRef.current?.();
+    warmLongdoVectorRef.current = null;
     if (stopLongdoVectorRef.current) {
       stopLongdoVectorRef.current();
       stopLongdoVectorRef.current = null;
