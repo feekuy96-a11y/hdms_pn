@@ -835,10 +835,13 @@ test.describe("Hybrid Google Maps Lookup & Detour Navigation", () => {
     const publicConfig = fs.readFileSync(path.join(root, ".github/hdms-public.json"), "utf8");
 
     expect(publicConfig).not.toContain("GOOGLE_MAPS_API_KEY");
+    expect(publicConfig).not.toContain("LONGDO_REST_API_KEY");
     expect(edgeSrc).toContain('Deno.env.get("GOOGLE_MAPS_API_KEY")');
+    expect(edgeSrc).toContain('Deno.env.get("LONGDO_REST_API_KEY")');
     expect(edgeSrc).toContain('"X-Goog-Maps-Solution-ID": "gmp_git_agentskills_v1"');
     expect(edgeSrc).toContain("https://geocode.googleapis.com/v4/geocode/location");
     expect(edgeSrc).toContain("https://routes.googleapis.com/directions/v2:computeRoutes");
+    expect(edgeSrc).toContain("https://api.longdo.com/map/services/address");
   });
 
   test("ignores non-tambon municipality labels (e.g. town: ปัตตานี) and maps real Pattani zones cleanly", async () => {
@@ -907,6 +910,12 @@ test.describe("Hybrid Google Maps Lookup & Detour Navigation", () => {
             headers: { "Content-Type": "application/json" },
           });
         }
+        if (body.action === "reverseGeocodeLongdoAction") {
+          return new Response(JSON.stringify({ configured: false, available: false }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
         if (body.action === "proxyReverseGeocodeAction") {
           return new Response(
             JSON.stringify({
@@ -961,12 +970,98 @@ test.describe("Hybrid Google Maps Lookup & Detour Navigation", () => {
       const edgeSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/hdms-api/index.ts"), "utf8");
       expect(edgeSrc).toContain('"proxyOsrmRouteAction"');
       expect(edgeSrc).toContain('"proxyReverseGeocodeAction"');
+      expect(edgeSrc).toContain('"reverseGeocodeLongdoAction"');
       expect(edgeSrc).toContain("HDMS-Pattani-DOH/2.0");
       const clientSrc = fs.readFileSync(path.join(process.cwd(), "lib/hdms-api.ts"), "utf8");
       expect(clientSrc).not.toContain('case "deleteRouteAction"');
       expect(clientSrc).not.toContain('case "setIncidentStatusAction"');
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("Edge proxy handles Longdo reverse geocode server-side and keeps fallback when unconfigured", async () => {
+    const originalFetch = globalThis.fetch;
+    const origLongdoKey = process.env.NEXT_PUBLIC_LONGDO_MAP_KEY;
+    process.env.NEXT_PUBLIC_LONGDO_MAP_KEY = "browser_tile_key_only";
+    const edgeActions: string[] = [];
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const networkResponse = baseHighwayNetworkResponse(url);
+      if (networkResponse) return networkResponse;
+      if (url.includes("/functions/v1/hdms-api")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        edgeActions.push(body.action);
+        if (body.action === "reverseGeocodeGoogleAction") {
+          return new Response(JSON.stringify({ configured: false, available: false }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (body.action === "reverseGeocodeLongdoAction") {
+          return new Response(
+            JSON.stringify({
+              configured: true,
+              available: true,
+              found: true,
+              subdistrict: "ปะกาฮะรัง",
+              district: "เมืองปัตตานี",
+              province: "ปัตตานี",
+              road: "ทล.42",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
+      throw new Error(`Browser should not call Longdo REST directly when Edge secret is active: ${url}`);
+    }) as typeof fetch;
+
+    try {
+      const edgeArea = await resolveArea(101.241, 6.861, { needRoad: true });
+      expect(edgeArea.source).toBe("longdo");
+      expect(edgeArea.tambon).toBe("ปะกาฮะรัง");
+      expect(edgeArea.amphoe).toBe("เมืองปัตตานี");
+      expect(edgeArea.road).toBe("ทล.42");
+      expect(edgeActions).toContain("reverseGeocodeLongdoAction");
+
+      resetAreaLookup();
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const networkResponse = baseHighwayNetworkResponse(url);
+        if (networkResponse) return networkResponse;
+        if (url.includes("/functions/v1/hdms-api")) {
+          const body = JSON.parse(String(init?.body || "{}"));
+          if (body.action === "reverseGeocodeGoogleAction" || body.action === "reverseGeocodeLongdoAction") {
+            return new Response(JSON.stringify({ configured: false, available: false }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+        }
+        if (url.startsWith("https://api.longdo.com/map/services/address") && url.includes("key=browser_tile_key_only")) {
+          return new Response(
+            JSON.stringify({
+              subdistrict: "ตำบลตุยง",
+              district: "อำเภอหนองจิก",
+              province: "จังหวัดปัตตานี",
+              road: "ทล.43",
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        throw new Error(`Unexpected fallback fetch URL: ${url}`);
+      }) as typeof fetch;
+
+      const fallbackArea = await resolveArea(101.181, 6.821, { needRoad: true });
+      expect(fallbackArea.source).toBe("longdo");
+      expect(fallbackArea.tambon).toBe("ตุยง");
+      expect(fallbackArea.amphoe).toBe("หนองจิก");
+      expect(fallbackArea.road).toBe("ทล.43");
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (origLongdoKey === undefined) delete process.env.NEXT_PUBLIC_LONGDO_MAP_KEY;
+      else process.env.NEXT_PUBLIC_LONGDO_MAP_KEY = origLongdoKey;
     }
   });
 });

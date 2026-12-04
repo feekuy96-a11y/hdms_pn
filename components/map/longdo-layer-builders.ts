@@ -320,50 +320,35 @@ export function buildZoomAdaptiveFloodPinSpec(
 ): DivIconSpec {
   // Encode only a safe CSS color on the badge; its text label is still exposed.
   const accent = markerHex(fColor, TRAFFIC_ACCENT.slate);
-  const waveBadge = floodWaveSymbol;
-  // The default map viewport is zoom 11. Keep that overview uncluttered and
-  // progressively disclose the highway number and water level only after zooming in.
-  if (currentZoom <= 11) {
-    return {
-      html: `
-        <div class="${item.capsuleClass} doh-type-flood doh-capsule-zoom-far" style="--flood-pin-accent:${accent}" title="ทล.${escapeHtml(item.flood.route_no)}${escapeHtml(item.sideBadge)} - ${escapeHtml(item.statusLabel)}">
-          ${waveBadge}
-        </div>
-      `,
-      className: "doh-map-capsule-pin",
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-    };
-  }
-  if (currentZoom <= 13) {
-    return {
-      html: `
-        <div class="${item.capsuleClass} doh-type-flood doh-capsule-zoom-mid" style="--flood-pin-accent:${accent}" title="ทล.${escapeHtml(item.flood.route_no)}${escapeHtml(item.sideBadge)} - ${escapeHtml(item.statusLabel)}">
-          ${waveBadge}
-          <span class="doh-flood-pin-label">ทล.${escapeHtml(item.flood.route_no)}</span>
-        </div>
-      `,
-      className: "doh-map-capsule-pin",
-      iconSize: [78, 28],
-      iconAnchor: [14, 14],
-    };
-  }
+  const title = `ทล.${escapeHtml(item.flood.route_no)}${escapeHtml(item.sideBadge)} - ${escapeHtml(item.statusLabel)}`;
+  const zoomClass = currentZoom <= 11
+    ? "doh-capsule-zoom-far"
+    : currentZoom <= 13
+      ? "doh-capsule-zoom-mid"
+      : "doh-capsule-zoom-near";
   const isPending = item.statusLabel === "รอตรวจสอบสถานะ";
-  const labelWidth = (isPending ? 226 : 150) + (item.segmentCount === undefined ? 0 : 48);
-  return {
-    html: `
-      <div class="${item.capsuleClass} doh-type-flood doh-capsule-zoom-near" style="--flood-pin-accent:${accent}" title="ทล.${escapeHtml(item.flood.route_no)}${escapeHtml(item.sideBadge)} - ${escapeHtml(item.statusLabel)}">
-        ${waveBadge}
-        <span class="doh-flood-pin-label">
+  const labelHtml = currentZoom <= 11
+    ? ""
+    : currentZoom <= 13
+      ? `<span class="doh-flood-pin-label">ทล.${escapeHtml(item.flood.route_no)}</span>`
+      : `<span class="doh-flood-pin-label">
           <span>ทล.${escapeHtml(item.flood.route_no)}</span>
           ${item.segmentCount === undefined ? "" : `<span>${escapeHtml(item.segmentCount)} ช่วง</span>`}
           <span class="opacity-95 font-mono text-[11px]">· ${escapeHtml(item.levelText)}</span>
           ${isPending ? '<span class="bg-black/25 px-1.5 py-0.5 rounded text-[10px] font-bold">รอตรวจสอบ</span>' : ""}
-        </span>
+        </span>`;
+
+  // Always size the marker wrapper to the 28×28 geographic anchor disk so varying label
+  // widths or left/right flips never shift the pin center away from iconAnchor [14, 14].
+  return {
+    html: `
+      <div class="${item.capsuleClass} doh-type-flood ${zoomClass}" style="width:28px;height:28px;--flood-pin-accent:${accent}" title="${title}">
+        ${floodWaveSymbol}
+        ${labelHtml}
       </div>
     `,
     className: "doh-map-capsule-pin",
-    iconSize: [labelWidth, 28],
+    iconSize: [28, 28],
     iconAnchor: [14, 14],
   };
 }

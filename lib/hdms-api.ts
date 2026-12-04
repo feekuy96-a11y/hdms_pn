@@ -64,6 +64,7 @@ const READ_ONLY_ACTIONS = new Set([
   "getDeletedRoutesAction",
   "snapRouteAction",
   "reverseGeocodeGoogleAction",
+  "reverseGeocodeLongdoAction",
   "computeGoogleDetourRouteAction",
   "proxyOsrmRouteAction",
   "proxyReverseGeocodeAction",

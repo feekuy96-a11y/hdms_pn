@@ -273,6 +273,69 @@ async function proxyReverseGeocode(args: unknown[]) {
   return { available: true, found: true, address: data.address };
 }
 
+async function reverseGeocodeLongdo(args: unknown[]) {
+  if (args.length < 2) fail("Coordinates required", 422);
+  const [rawLon, rawLat] = args;
+  const lon = number(rawLon, -180, 180);
+  const lat = number(rawLat, -90, 90);
+  const apiKey = Deno.env.get("LONGDO_REST_API_KEY")?.trim() || "";
+  if (!apiKey) return { configured: false, available: false };
+
+  const longdoUrl = new URL("https://api.longdo.com/map/services/address");
+  longdoUrl.searchParams.set("lon", String(lon));
+  longdoUrl.searchParams.set("lat", String(lat));
+  longdoUrl.searchParams.set("locale", "th");
+  longdoUrl.searchParams.set("key", apiKey);
+
+  let res: Response;
+  try {
+    res = await fetch(longdoUrl.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    console.error("Longdo reverse geocode upstream timeout or network error");
+    return { configured: true, available: false, status: 504 };
+  }
+  if (!res.ok) {
+    console.error("Longdo reverse geocode upstream status:", res.status);
+    return { configured: true, available: false, status: res.status };
+  }
+
+  const data = await res.json().catch(() => null);
+  if (!data || typeof data !== "object") {
+    return { configured: true, available: true, found: false };
+  }
+  const subdistrict = stripThaiPrefix(
+    typeof data.subdistrict === "string" ? data.subdistrict : "",
+    /^(?:ตำบล|ต\.|แขวง)\s*/
+  );
+  const district = stripThaiPrefix(
+    typeof data.district === "string" ? data.district : "",
+    /^(?:อำเภอ|อ\.|เขต)\s*/
+  );
+  const province = stripThaiPrefix(
+    typeof data.province === "string" ? data.province : "",
+    /^(?:จังหวัด|จ\.)\s*/
+  );
+  const road = typeof data.road === "string" ? data.road.trim() : "";
+  if (!subdistrict && !district) {
+    return { configured: true, available: true, found: false };
+  }
+  return {
+    configured: true,
+    available: true,
+    found: true,
+    subdistrict,
+    district,
+    province,
+    road,
+    geocode: typeof data.geocode === "string" || typeof data.geocode === "number" ? String(data.geocode) : "",
+    postcode: typeof data.postcode === "string" ? data.postcode : "",
+  };
+}
+
 const READ_ONLY_EDGE_ACTIONS = new Set([
   "getSystemDataAction",
   "getAdminOperationalDataAction",
@@ -280,6 +343,7 @@ const READ_ONLY_EDGE_ACTIONS = new Set([
   "getPublicSystemDataAction",
   "getExternalJobsAction",
   "reverseGeocodeGoogleAction",
+  "reverseGeocodeLongdoAction",
   "computeGoogleDetourRouteAction",
   "proxyOsrmRouteAction",
   "proxyReverseGeocodeAction",
@@ -848,6 +912,9 @@ Deno.serve(async (req) => {
     }
     if (action === "reverseGeocodeGoogleAction") {
       return reply(await reverseGeocodeGoogle(args));
+    }
+    if (action === "reverseGeocodeLongdoAction") {
+      return reply(await reverseGeocodeLongdo(args));
     }
     if (action === "computeGoogleDetourRouteAction") {
       return reply(await computeGoogleDetourRoute(args[0]));

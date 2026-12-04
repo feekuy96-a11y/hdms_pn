@@ -77,6 +77,23 @@ export async function reverseGeocodeGoogleAction(lon: number, lat: number): Prom
   return invokeHdms("reverseGeocodeGoogleAction", [lon, lat]);
 }
 
+export interface LongdoReverseGeocodeResult {
+  configured: boolean;
+  available: boolean;
+  found?: boolean;
+  status?: number;
+  subdistrict?: string;
+  district?: string;
+  province?: string;
+  road?: string;
+  geocode?: string;
+  postcode?: string;
+}
+
+export async function reverseGeocodeLongdoAction(lon: number, lat: number): Promise<LongdoReverseGeocodeResult> {
+  return invokeHdms("reverseGeocodeLongdoAction", [lon, lat]);
+}
+
 export async function computeGoogleDetourRouteAction(payload: {
   origin: [number, number];
   destination: [number, number];

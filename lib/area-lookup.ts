@@ -20,7 +20,7 @@
 // The old public helpers (isPointInPolygon, findPattaniDistrictName, cleanThaiAdminPrefix) live here now and are
 // re-exported from lib/gis-utils.ts, so existing imports keep working.
 
-import { proxyReverseGeocodeAction, reverseGeocodeGoogleAction } from "@/app/actions/doh-actions";
+import { proxyReverseGeocodeAction, reverseGeocodeGoogleAction, reverseGeocodeLongdoAction } from "@/app/actions/doh-actions";
 import { loadBaseHighwayNetwork, resetBaseHighwayNetworkCache, type SubdistrictDataEntry } from "./gis-data";
 import { pointToSegmentDistanceMeters } from "./gis/conflict-detection";
 
@@ -300,6 +300,9 @@ let lastNominatimAt = 0;
 let nominatimDownUntil = 0;
 let edgeNominatimDownUntil = 0;
 let longdoDownUntil = 0;
+let edgeLongdoDownUntil = 0;
+let longdoGeoConfirmed = false;
+let longdoGeoProbePromise: Promise<void> | null = null;
 let googleDownUntil = 0;
 let googleGeoConfirmed = false;
 let googleGeoProbePromise: Promise<void> | null = null;
@@ -315,6 +318,9 @@ export function resetAreaLookup() {
   nominatimDownUntil = 0;
   edgeNominatimDownUntil = 0;
   longdoDownUntil = 0;
+  edgeLongdoDownUntil = 0;
+  longdoGeoConfirmed = false;
+  longdoGeoProbePromise = null;
   googleDownUntil = 0;
   googleGeoConfirmed = false;
   googleGeoProbePromise = null;
@@ -374,6 +380,65 @@ function enqueueNominatim<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+function formatLongdoArea(data: { subdistrict?: unknown; district?: unknown; province?: unknown; road?: unknown } | null | undefined): Partial<AreaInfo> | null {
+  if (!data) return null;
+  const tambon = cleanThaiAdminPrefix(typeof data.subdistrict === "string" ? data.subdistrict : undefined);
+  const amphoe = cleanThaiAdminPrefix(typeof data.district === "string" ? data.district : undefined);
+  if (!tambon && !amphoe) return null;
+  return {
+    village: "",
+    tambon,
+    amphoe,
+    province: cleanThaiAdminPrefix(typeof data.province === "string" ? data.province : undefined) || "ปัตตานี",
+    road: typeof data.road === "string" ? data.road.trim() : "",
+    source: "longdo",
+    confidence: tambon ? "high" : "medium",
+  };
+}
+
+async function queryLongdoViaEdge(lon: number, lat: number): Promise<{ handled: boolean; area: Partial<AreaInfo> | null }> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)) {
+    return { handled: false, area: null };
+  }
+  if (Date.now() < edgeLongdoDownUntil) return { handled: false, area: null };
+
+  if (!longdoGeoConfirmed && longdoGeoProbePromise) {
+    await longdoGeoProbePromise;
+    if (!longdoGeoConfirmed || Date.now() < edgeLongdoDownUntil) return { handled: false, area: null };
+  }
+
+  let resolveProbe: (() => void) | null = null;
+  if (!longdoGeoConfirmed && !longdoGeoProbePromise) {
+    longdoGeoProbePromise = new Promise<void>((resolve) => {
+      resolveProbe = resolve;
+    });
+  }
+
+  try {
+    const res = await reverseGeocodeLongdoAction(lon, lat);
+    if (!res || !res.configured) {
+      longdoGeoConfirmed = false;
+      edgeLongdoDownUntil = Date.now() + UNCONFIGURED_COOLDOWN_MS;
+      return { handled: false, area: null };
+    }
+    longdoGeoConfirmed = true;
+    if (!res.available) {
+      edgeLongdoDownUntil = Date.now() + (res.status === 429 ? RATE_LIMIT_BREAKER_MS : BREAKER_MS);
+      return { handled: false, area: null };
+    }
+    if (!res.found) return { handled: true, area: null };
+    return { handled: true, area: formatLongdoArea(res) };
+  } catch {
+    edgeLongdoDownUntil = Date.now() + BREAKER_MS;
+    return { handled: false, area: null };
+  } finally {
+    if (resolveProbe) {
+      longdoGeoProbePromise = null;
+      resolveProbe();
+    }
+  }
+}
+
 async function queryLongdo(lon: number, lat: number, key: string): Promise<Partial<AreaInfo> | null> {
   const url = `https://api.longdo.com/map/services/address?lon=${lon}&lat=${lat}&key=${encodeURIComponent(key)}`;
   const result = await getJson(url, LONGDO_TIMEOUT_MS);
@@ -382,19 +447,18 @@ async function queryLongdo(lon: number, lat: number, key: string): Promise<Parti
     longdoDownUntil = Date.now() + (result.retryable ? BREAKER_MS : 10 * 60 * 1000);
     return null;
   }
-  const data = result.data;
-  const tambon = cleanThaiAdminPrefix(data.subdistrict);
-  const amphoe = cleanThaiAdminPrefix(data.district);
-  if (!tambon && !amphoe) return null;
-  return {
-    village: "",
-    tambon,
-    amphoe,
-    province: cleanThaiAdminPrefix(data.province) || "ปัตตานี",
-    road: typeof data.road === "string" ? data.road : "",
-    source: "longdo",
-    confidence: tambon ? "high" : "medium",
-  };
+  return formatLongdoArea(result.data);
+}
+
+async function resolveLongdoArea(lon: number, lat: number): Promise<Partial<AreaInfo> | null> {
+  const edge = await queryLongdoViaEdge(lon, lat);
+  if (edge.handled) return edge.area;
+
+  const longdoKey = process.env.NEXT_PUBLIC_LONGDO_MAP_KEY;
+  if (longdoKey && Date.now() >= longdoDownUntil) {
+    return queryLongdo(lon, lat, longdoKey);
+  }
+  return null;
 }
 
 function parseNominatimAddress(addr: Record<string, any>): Partial<AreaInfo> | null {
@@ -539,11 +603,8 @@ async function resolveOnline(lon: number, lat: number): Promise<AreaInfo | null>
     if (fromGoogle) return merge(fromGoogle);
   }
 
-  const longdoKey = process.env.NEXT_PUBLIC_LONGDO_MAP_KEY;
-  if (longdoKey && Date.now() >= longdoDownUntil) {
-    const fromLongdo = await queryLongdo(lon, lat, longdoKey);
-    if (fromLongdo) return merge(fromLongdo);
-  }
+  const fromLongdo = await resolveLongdoArea(lon, lat);
+  if (fromLongdo) return merge(fromLongdo);
 
   const fromNominatim = await queryNominatim(lon, lat);
   return fromNominatim ? merge(fromNominatim) : null;

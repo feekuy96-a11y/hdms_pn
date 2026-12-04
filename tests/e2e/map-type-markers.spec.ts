@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { floodIncidentAnchor, incidentPolylineMidpoint } from "../../components/map/incident-polyline-midpoint";
 import { getDetourSymbolOffsets } from "../../components/map/detour-symbol-spacing";
+import { buildZoomAdaptiveFloodPinSpec } from "../../components/map/longdo-layer-builders";
 import { DEFAULT_MAP_STYLES } from "../../lib/constants";
 
 const base = process.env.BASE_PATH || "";
@@ -63,6 +64,21 @@ test("incident midpoint follows length and balancing preserves the ground anchor
   expect(Math.max(...displaced.map(p=>Math.hypot(p.x,p.y)))).toBeLessThan(Math.hypot(36,36));
   for (const [i, a] of displaced.entries()) for (const b of displaced.slice(i + 1)) {
     expect(Math.hypot(a.x-b.x,a.y-b.y)).toBeGreaterThanOrEqual(28 - 1e-7);
+  }
+  for (const zoom of [11, 12, 15]) {
+    for (const statusLabel of ["ผ่านไม่ได้", "รอตรวจสอบสถานะ"]) {
+      const spec = buildZoomAdaptiveFloodPinSpec({
+        flood: { route_no: "4061" },
+        capsuleClass: "doh-capsule-tag doh-capsule-red",
+        statusLabel,
+        sideBadge: "",
+        levelText: "85 ซม.",
+        segmentCount: statusLabel === "รอตรวจสอบสถานะ" ? 4 : undefined,
+      }, zoom, "#dc2626");
+      expect(spec.iconSize).toEqual([28, 28]);
+      expect(spec.iconAnchor).toEqual([14, 14]);
+      expect(spec.html).toContain("width:28px;height:28px");
+    }
   }
 });
 
