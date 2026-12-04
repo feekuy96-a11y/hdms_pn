@@ -1,5 +1,5 @@
 BEGIN;
-INSERT INTO hdms_private.split_detour_drafts(id,name,revision) VALUES ('D2-fixture','Synthetic',7);
+INSERT INTO hdms_private.split_detour_drafts(id,name,mode,revision) VALUES ('D2-fixture','Synthetic','TWO_WAY',7);
 DO $test$
 DECLARE
   a jsonb := '{"start":[101.2,6.8],"end":[101.21,6.81],"line":[[101.2,6.8],[101.21,6.81]],"selectedPhotoRefs":{"START":"fixture_a_start"}}';
