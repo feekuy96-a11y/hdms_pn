@@ -1,0 +1,52 @@
+name: Protected split side persistence QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-protected-split-side-persistence.yml
+      - tools/protected-split-side-persistence/**
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/protected-split-side-persistence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      SPLIT_PROOF_FIXTURE: .protected-split-fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9ce40c757f35d9807c6ded2818003543e6ac5dda
+          path: .protected-split-fixture
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Exercise exact verified receiver and real isolated CAS/receipt
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-split-protected >/dev/null 2>&1 || true' EXIT
+          node tools/protected-split-side-persistence/stage-source.mjs "$SPLIT_PROOF_FIXTURE"
+          # No actorless sibling in the isolated assembly. Its shared handler
+          # module remains because the protected receiver reuses it.
+          rm "$SPLIT_PROOF_FIXTURE/supabase/functions/hdms-split-detour-drafts/index.ts"
+          test ! -e "$SPLIT_PROOF_FIXTURE/supabase/functions/hdms-split-detour-drafts/index.ts"
+          docker run -d --name hdms-split-protected --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-split-protected pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          (
+            cd "$SPLIT_PROOF_FIXTURE"
+            printf '%s\n' 'create role anon; create role authenticated; create role service_role; create table public.doh_flood_events(id text primary key);'
+            cat supabase/migrations/20261202142500_private_split_detour_tables.sql \
+              supabase/migrations/20261202142600_private_split_detour_rpc.sql \
+              tools/private-split-actor-attribution/stage3-actor-rpc.sql
+            printf '%s\n' "insert into hdms_private.split_detour_drafts(id,name,mode) values ('D2-0ab3e928-882a-4fc7-974c-083889c26bd6','synthetic','TWO_WAY');"
+          ) | docker exec -i hdms-split-protected psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
+          node --test tools/protected-split-side-persistence/receiver.integration.test.mjs
