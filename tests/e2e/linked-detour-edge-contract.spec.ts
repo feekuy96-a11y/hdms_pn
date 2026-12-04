@@ -107,3 +107,115 @@ test("Edge recovers a concurrent same-ID insert, but does not relink an archived
   expect([...archived.links]).toEqual(["D-before"]);
   expect(archived.rows.get(payload.id)?.deleted_at).toBeTruthy();
 });
+
+const validatorCode = ts.transpileModule(
+  readFileSync("supabase/functions/hdms-api/closure-import-draft.ts", "utf8"),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
+).outputText;
+
+function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boolean } = {}) {
+  const clients: string[] = [];
+  const verifiedTokens: string[] = [];
+  const queries: string[] = [];
+  const drafts = new Map<string, unknown>();
+  const exampleId = "event-synthetic";
+  const module = { exports: {} };
+  runInNewContext(validatorCode, module);
+  let handler!: (request: Request) => Promise<Response>;
+  runInNewContext(edgeCode, {
+    exports: {},
+    require: (name: string) => {
+      if (name.endsWith("/closure-import-draft.ts")) return module.exports;
+      expect(name).toContain("@supabase/supabase-js");
+      return {
+        createClient: (_url: string, key: string) => {
+          clients.push(key);
+          if (key === "anon-fixture") return {
+            auth: {
+              getUser: async (value: string) => {
+                verifiedTokens.push(value);
+                if (value === "invalid-fixture") return { error: new Error("Invalid or expired"), data: { user: null } };
+                return { error: null, data: { user: {
+                  is_anonymous: value === "anonymous-fixture",
+                  app_metadata: { role: value === "wrong-role-fixture" ? "admin" : "road_closure_editor" },
+                  user_metadata: { role: "road_closure_editor" },
+                } } };
+              },
+            },
+          };
+          expect(key).toBe("service-fixture");
+          return {
+            from: (table: string) => {
+              queries.push(table);
+              return {
+                select: () => ({ eq: (_column: string, id: string) => ({ maybeSingle: async () => {
+                  return { data: table === "doh_flood_events" ? { id } : drafts.get(id) ?? null, error: null };
+                } }) }),
+                insert: async (row: { event_id: string; payload: unknown }) => {
+                  expect(table).toBe("doh_road_closure_records");
+                  if (drafts.has(row.event_id)) return { error: { code: "23505" } };
+                  drafts.set(row.event_id, { ...row, revision: "synthetic-revision" });
+                  return { error: null };
+                },
+              };
+            },
+          };
+        },
+      };
+    },
+    Deno: {
+      env: { get: (name: string) => ({
+        SUPABASE_URL: "https://test.invalid",
+        SUPABASE_ANON_KEY: "anon-fixture",
+        SUPABASE_SERVICE_ROLE_KEY: serviceConfigured ? "service-fixture" : undefined,
+      } as Record<string, string | undefined>)[name] },
+      serve: (callback: typeof handler) => { handler = callback; },
+    },
+    Response, URL, console, crypto,
+  });
+  const sample = {
+    eventId: exampleId, version: 1, roadMode: "MAP_AB", direction: "BOTH", route: "42", section: "test",
+    begins: "2026-12-04T10:00", reason: "test", note: "", savedAt: "2026-12-04T03:00:00Z", detourIds: [],
+    a: { position: [101.2, 6.8], km: "12+500", area: "test", landmark: "A", photo: "" },
+    b: { position: [101.201, 6.801], km: "13+000", area: "test", landmark: "B", photo: "" },
+    line: [[101.2, 6.8], [101.201, 6.801]],
+  };
+  const call = (action: string, token?: string, draft = sample) => handler(new Request("https://test.invalid", {
+    method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({ action, args: [{ eventId: exampleId, draft }] }),
+  }));
+  return { call, clients, queries, verifiedTokens, drafts, exampleId, sample };
+}
+
+test("closure Edge denies missing, invalid, anonymous and wrong role before privileged database access", async () => {
+  for (const action of ["getClosureDraftAction", "saveClosureDraftAction"]) {
+    for (const [token, expected] of [[undefined, 401], ["invalid-fixture", 401], ["anonymous-fixture", 403], ["wrong-role-fixture", 403]] as const) {
+      const { call, clients, queries, verifiedTokens } = testClosureEdge();
+      expect((await call(action, token)).status).toBe(expected);
+      expect(clients).toEqual(token ? ["anon-fixture"] : []);
+      expect(verifiedTokens).toEqual(token ? [token] : []);
+      expect(queries).toEqual([]);
+    }
+  }
+});
+
+test("closure Edge verifies operator before private read and insert, preserves existing draft, and does not fall back without service setup", async () => {
+  const { call, clients, queries, drafts, exampleId, sample } = testClosureEdge();
+  const token = "editor-fixture";
+  const firstRead = await call("getClosureDraftAction", token);
+  expect(firstRead.status).toBe(200);
+  expect(await firstRead.json()).toEqual({ status: "missing", eventId: exampleId });
+  expect(clients).toEqual(["anon-fixture", "service-fixture"]);
+  expect(queries).toEqual(["doh_road_closure_records"]);
+  const inserted = await call("saveClosureDraftAction", token);
+  expect(inserted.status).toBe(200);
+  expect(await inserted.json()).toMatchObject({ status: "draft", eventId: exampleId });
+  const original = drafts.get(exampleId);
+  const repeat = await call("saveClosureDraftAction", token, { ...sample, note: "do not replace" });
+  expect(await repeat.json()).toEqual({ status: "exists", eventId: exampleId });
+  expect(drafts.get(exampleId)).toEqual(original);
+  const unconfigured = testClosureEdge({ serviceConfigured: false });
+  expect((await unconfigured.call("getClosureDraftAction", token)).status).toBe(503);
+  expect(unconfigured.clients).toEqual(["anon-fixture"]);
+  expect(unconfigured.queries).toEqual([]);
+});
