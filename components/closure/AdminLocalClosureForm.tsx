@@ -31,9 +31,12 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
   const [busy,setBusy]=useState(false);
   const [feedback,setFeedback]=useState("");
   const [importFeedback,setImportFeedback]=useState("");
+  const [closureEnds,setClosureEnds]=useState("");
+  const [newlySelected,setNewlySelected]=useState({a:false,b:false});
   const [importBusy,setImportBusy]=useState(false);
   const pendingRef=useRef(false);
   const locked=busy||importBusy;
+  const publicationEnabled=Boolean(confirmedImportEventId)&&process.env.NEXT_PUBLIC_HDMS_CLOSURE_PUBLICATION_ENABLED==="1";
   const center=useMemo<ClosureCoordinate|null>(()=>
     Number.isFinite(incident.lon_start)&&Number.isFinite(incident.lat_start) ? [incident.lon_start,incident.lat_start] : null,
   [incident.lon_start,incident.lat_start]);
@@ -81,8 +84,9 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
     }
     pendingRef.current=true;setBusy(true);setFeedback("");
     try {
-      const {dataUrl}=await compressImageToAdaptiveBase64(file,210*1024);
-      if(!safeLocalPhoto(dataUrl))throw new Error();
+      const {dataUrl}=await compressImageToAdaptiveBase64(file,210*1024,publicationEnabled?"jpeg":undefined);
+      if(!safeLocalPhoto(dataUrl)||(publicationEnabled&&!dataUrl.startsWith("data:image/jpeg;base64,")))throw new Error();
+      if(publicationEnabled)setNewlySelected(n=>({...n,[side]:true}));
       pointFields(side,{photo:dataUrl});
     } catch {setFeedback("อ่านรูปนี้ไม่ได้ กรุณาลองไฟล์อื่น");}
     finally {pendingRef.current=false;setBusy(false);}
@@ -90,6 +94,7 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
 
   function save(e:FormEvent) {
     e.preventDefault();
+    if(publicationEnabled){void publishNotice();return;}
     if(locked||pendingRef.current)return;
     if(!record.a.position||!record.b.position){setFeedback("ปักหมุด A และ B บนแผนที่ก่อนบันทึก");return;}
     if(record.a.position[0]===record.b.position[0]&&record.a.position[1]===record.b.position[1]){
@@ -120,6 +125,39 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
     finally {pendingRef.current=false;setImportBusy(false);}
   }
 
+  async function publishNotice() {
+    if (!confirmedImportEventId || locked || pendingRef.current || pick) return;
+    const draft = closureImportDraft({...record, roadMode:"MAP_AB", direction:"BOTH", savedAt:new Date().toISOString()}, confirmedImportEventId);
+    const expiresAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(closureEnds)
+      ? Date.parse(closureEnds + ":00+07:00") : NaN;
+    if (!draft || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      setImportFeedback("กรอกข้อมูลปิดทางและเวลาสิ้นสุดในอนาคตให้ครบ");return;
+    }
+    pendingRef.current=true;setImportBusy(true);setImportFeedback("กำลังบันทึกและเผยแพร่");
+    try {
+      let result = await invokeHdms<{status:string;noticeId?:string;ready?:number}>("publishClosureNoticeAction",[{
+        eventId:confirmedImportEventId,draft,expiresAt:new Date(expiresAt).toISOString(),selectedMedia:{
+          ...(newlySelected.a&&draft.a.photo?{A:draft.a.photo}:{}),...(newlySelected.b&&draft.b.photo?{B:draft.b.photo}:{}),
+        },
+      }]);
+      for(let i=0;result.status==="pending"&&i<8;i++) {
+        setImportFeedback(`กำลังจัดเก็บรูป A/B (${result.ready??0} รูปพร้อมแล้ว) ยังไม่เผยแพร่`);
+        await new Promise(resolve=>setTimeout(resolve,2_500));
+        result=await invokeHdms<{status:string;noticeId?:string;ready?:number}>("getClosurePublicationAction",[{eventId:confirmedImportEventId}]);
+      }
+      setImportFeedback(result.status === "published" && result.noticeId ? "บันทึกและเผยแพร่ประกาศแล้ว" :
+        result.status === "pending" ? "กำลังจัดเก็บรูป ระบบจะเผยแพร่เมื่อรูปพร้อม ไม่ต้องกดเผยแพร่อีก" :
+        result.status === "exists" ? "มีรายการต่างจากข้อมูลนี้แล้ว ระบบไม่เขียนทับ" :
+        result.status === "inactive" ? "ประกาศเดิมหมดอายุหรือถูกถอน ระบบไม่ได้เปิดใหม่" :
+        result.status === "invalid_route" || result.status === "missing" ? "ไม่พบสายทางนี้ในเหตุการณ์ที่เลือก" : "ยังยืนยันผลเผยแพร่ไม่ได้");
+    } catch (error) {
+      const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
+      setImportFeedback(status === 401 || status === 403 ? "ยังไม่มีเซสชันผู้มีสิทธิ์เผยแพร่ปิดทาง" :
+        status === 503 ? "ระบบบันทึกหรือจัดเก็บรูปยังไม่พร้อม" :
+        "ยังยืนยันผลเผยแพร่ไม่ได้ โปรดตรวจประกาศล่าสุดก่อนลองซ้ำ");
+    } finally {pendingRef.current=false;setImportBusy(false);}
+  }
+
   async function loadDraft() {
     if (!confirmedImportEventId || locked || pendingRef.current) return;
     pendingRef.current=true;setImportBusy(true);setImportFeedback("กำลังโหลดร่าง");
@@ -127,7 +165,7 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
       const result = await invokeHdms<{status:string;payload?:LocalClosureRecord}>("getClosureDraftAction",[{eventId:confirmedImportEventId}]);
       const loaded = result.payload && closureImportDraft(result.payload,confirmedImportEventId);
       if (result.status === "draft" && loaded) {
-        setPick(null);setFeedback("");setRecord(loaded);setSaved(true);setOpen(true);setImportFeedback("โหลดร่างจาก Supabase แล้ว");
+        setPick(null);setFeedback("");setNewlySelected({a:false,b:false});setRecord(loaded);setSaved(true);setOpen(true);setImportFeedback("โหลดร่างจาก Supabase แล้ว");
       } else setImportFeedback("ยังไม่มีร่างที่โหลดได้");
     } catch {setImportFeedback("โหลดร่างจาก Supabase ไม่สำเร็จ");}
     finally {pendingRef.current=false;setImportBusy(false);}
@@ -135,7 +173,7 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
 
   return <section aria-label="ข้อมูลปิดการจราจร" className="mt-4 grid gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-[var(--text-primary)]">
     <h4 className="flex items-center gap-2 text-sm font-bold"><Construction size={18} aria-hidden="true"/>ข้อมูลปิดการจราจร</h4>
-    <p className="text-xs text-[var(--text-secondary)]">ปิดทั้งสองทิศทาง · ข้อมูลอยู่ในเบราว์เซอร์นี้ ไม่เปลี่ยนแผนที่ของผู้ใช้คนอื่น</p>
+    <p className="text-xs text-[var(--text-secondary)]">{publicationEnabled?"ปิดทั้งสองทิศทาง · เมื่อบันทึก ประชาชนจะเห็นช่วง กม. แนวปิดทาง และเฉพาะรูปที่เลือกใหม่ในครั้งนี้":"ปิดทั้งสองทิศทาง · ข้อมูลอยู่ในเบราว์เซอร์นี้ ไม่เปลี่ยนแผนที่ของผู้ใช้คนอื่น"}</p>
     {!open ? <div className="flex flex-wrap gap-2">
       <button className={button} type="button" disabled={locked} onClick={()=>setOpen(true)}>{saved?"แก้ไขข้อมูลปิดการจราจร":"กรอกข้อมูลปิดการจราจร"}</button>
       {confirmedImportEventId&&<button className={button} type="button" disabled={locked} onClick={()=>void loadDraft()}>โหลดร่างจาก Supabase</button>}
@@ -161,11 +199,13 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
               <input className={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={locked}
                 onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void pickPhoto(side,f);}}/></label>
             {p.photo&&<><img src={p.photo} alt={`รูปจุดปิด ${label}`} className="h-24 w-full rounded object-contain"/>
-              <button type="button" className={button} disabled={locked} onClick={()=>pointFields(side,{photo:""})}>นำรูป {label} ออก</button></>}
+              <button type="button" className={button} disabled={locked} onClick={()=>{setNewlySelected(n=>({...n,[side]:false}));pointFields(side,{photo:""});}}>นำรูป {label} ออก</button></>}
           </fieldset>;
         })}
       </div>
       <label className="text-sm">เริ่มปิด (วันและเวลาไทย)<input className={field} type="datetime-local" value={record.begins} onChange={e=>update({begins:e.target.value})}/></label>
+      {publicationEnabled&&<label className="text-sm">สิ้นสุดการปิดทาง (วันและเวลาไทย)<input className={field} type="datetime-local" value={closureEnds}
+        onChange={e=>setClosureEnds(e.target.value)}/></label>}
       <label className="text-sm">เหตุผลที่ปิด<textarea className={field} value={record.reason} maxLength={500} onChange={e=>update({reason:e.target.value})}/></label>
       <label className="text-sm">รายละเอียดเพิ่มเติม<textarea className={field} value={record.note} maxLength={500} onChange={e=>update({note:e.target.value})}/></label>
       <fieldset className="grid gap-1"><legend className="text-sm font-bold">ทางเลี่ยงที่เกี่ยวข้อง</legend>
@@ -180,7 +220,7 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
         <button type="button" className={button} disabled={locked} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
       </div>
       {feedback&&<p role="status" className="text-sm">{feedback}</p>}
-      {confirmedImportEventId&&<div className="grid gap-2">
+      {confirmedImportEventId&&!publicationEnabled&&<div className="grid gap-2">
         <button type="button" className={button} disabled={!saved||locked||Boolean(pick)} onClick={()=>void importDraft()}>นำเข้าเป็น Draft ใหม่</button>
         <button type="button" className={button} disabled={locked} onClick={()=>void loadDraft()}>โหลดร่างจาก Supabase</button>
       </div>}

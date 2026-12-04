@@ -59,6 +59,7 @@ function testEdge({ race = false, archived = false, linkErrors = false } = {}) {
   runInNewContext(edgeCode, {
     exports: {},
     require: (name: string) => {
+      if (name.endsWith("/closure-photo-jpeg.ts")) return {};
       if (name.endsWith("/closure-import-draft.ts")) return {
         closureImportDraft: () => { throw new Error("Closure import must not run during linked detour actions"); },
       };
@@ -69,7 +70,7 @@ function testEdge({ race = false, archived = false, linkErrors = false } = {}) {
       env: { get: () => "test-value" },
       serve: (callback: typeof handler) => { handler = callback; },
     },
-    Response, URL, console, crypto,
+    Response, URL, console, crypto, TextEncoder, atob, btoa,
   });
   const submit = (body = payload) => handler(new Request("https://example.invalid/hdms-api", {
     method: "POST", body: JSON.stringify({ action: "upsertRouteAction", args: [body], light: true }),
@@ -113,19 +114,23 @@ const validatorCode = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
 
-function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boolean } = {}) {
+function testClosureEdge({ serviceConfigured = true, publicationEnabled = false, validMedia = false }: { serviceConfigured?: boolean; publicationEnabled?: boolean;validMedia?:boolean } = {}) {
   const clients: string[] = [];
   const verifiedTokens: string[] = [];
   const queries: string[] = [];
+  const publicationCalls: unknown[] = [];
+  const stagingCalls:string[]=[];
+  const mediaCalls:Array<[string,unknown]>=[];
   const drafts = new Map<string, unknown>();
   const exampleId = "event-synthetic";
-  const module = { exports: {} };
-  runInNewContext(validatorCode, module);
+  const validatorModule = { exports: {} };
+  runInNewContext(validatorCode, validatorModule);
   let handler!: (request: Request) => Promise<Response>;
   runInNewContext(edgeCode, {
     exports: {},
     require: (name: string) => {
-      if (name.endsWith("/closure-import-draft.ts")) return module.exports;
+      if (name.endsWith("/closure-import-draft.ts")) return validatorModule.exports;
+      if (name.endsWith("/closure-photo-jpeg.ts")) return {certifyClosureJpeg:async(value:string)=>{if(validMedia)return value;throw new Error("invalid synthetic JPEG");}};
       expect(name).toContain("@supabase/supabase-js");
       return {
         createClient: (_url: string, key: string) => {
@@ -137,7 +142,8 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
                 if (value === "invalid-fixture") return { error: new Error("Invalid or expired"), data: { user: null } };
                 return { error: null, data: { user: {
                   is_anonymous: value === "anonymous-fixture",
-                  app_metadata: { role: value === "wrong-role-fixture" ? "admin" : "road_closure_editor" },
+                  id:"99e69b90-29c2-44aa-aeed-22616bcf96ae",
+                  app_metadata: { role: value === "wrong-role-fixture" ? "admin" : "road_closure_editor", road_closure_publish: value === "publisher-fixture" },
                   user_metadata: { role: "road_closure_editor" },
                 } } };
               },
@@ -145,6 +151,30 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
           };
           expect(key).toBe("service-fixture");
           return {
+            rpc: async (name: string, payload: unknown) => {
+              if (name==="doh_reserve_closure_a2_photos") {
+                mediaCalls.push([name,payload]);
+                return {data:{status:"pending",slots:[
+                  {side:"A",jobId:"10000000-0000-0000-0000-000000000001",path:"10000000-0000-0000-0000-000000000011.jpg"},
+                  {side:"B",jobId:"10000000-0000-0000-0000-000000000002",path:"10000000-0000-0000-0000-000000000012.jpg"},
+                ]},error:null};
+              }
+              if (name==="doh_get_closure_a2_photo_progress") return {data:{status:"pending",ready:1},error:null};
+              if (name==="doh_queue_closure_a2_photo") {mediaCalls.push([name,payload]);return {data:true,error:null};}
+              if (name==="doh_get_closure_a2_photo_progress") {
+                mediaCalls.push([name,payload]);return {data:{status:"pending",ready:1},error:null};
+              }
+              expect(name).toBe("doh_publish_closure_a2_without_selected_photos");
+              publicationCalls.push(payload);
+              return { data:{status:"published",noticeId:"synthetic-public-id",replayed:false}, error:null };
+            },
+            storage:{from:(bucket:string)=>{
+              expect(bucket).toBe("hdms-media-staging");
+              return {
+                upload:async(path:string)=>{stagingCalls.push(path);return {error:null};},
+                getPublicUrl:(path:string)=>({data:{publicUrl:"https://example.invalid/staging/"+path}}),
+              };
+            }},
             from: (table: string) => {
               queries.push(table);
               return {
@@ -168,10 +198,11 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
         SUPABASE_URL: "https://test.invalid",
         SUPABASE_ANON_KEY: "anon-fixture",
         SUPABASE_SERVICE_ROLE_KEY: serviceConfigured ? "service-fixture" : undefined,
+        HDMS_CLOSURE_PUBLICATION_ENABLED: publicationEnabled ? "true" : undefined,
       } as Record<string, string | undefined>)[name] },
       serve: (callback: typeof handler) => { handler = callback; },
     },
-    Response, URL, console, crypto,
+    Response, URL, console, crypto, TextEncoder, atob, btoa,
   });
   const sample = {
     eventId: exampleId, version: 1, roadMode: "MAP_AB", direction: "BOTH", route: "42", section: "test",
@@ -184,7 +215,13 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
     method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: JSON.stringify({ action, args: [{ eventId: exampleId, draft }] }),
   }));
-  return { call, clients, queries, verifiedTokens, drafts, exampleId, sample };
+  const expiresAt = "2090-01-01T00:00:00.000Z";
+  const publish = (token?: string, withPhoto = false) => handler(new Request("https://example.invalid/hdms-api", {
+    method:"POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({action:"publishClosureNoticeAction", args:[{eventId:exampleId, draft:{...sample,begins:"2020-01-01T00:00",a:{...sample.a,photo:withPhoto?"data:image/jpeg;base64,QUJD":""},b:{...sample.b,photo:withPhoto?"data:image/jpeg;base64,REVG":""}}, expiresAt,
+      selectedMedia:withPhoto?{A:"data:image/jpeg;base64,QUJD",B:"data:image/jpeg;base64,REVG"}:{}}]}),
+  }));
+  return { call, clients, queries, verifiedTokens, drafts, exampleId, sample, publish, publicationCalls,stagingCalls,mediaCalls };
 }
 
 test("closure Edge denies missing, invalid, anonymous and wrong role before privileged database access", async () => {
@@ -218,4 +255,85 @@ test("closure Edge verifies operator before private read and insert, preserves e
   expect((await unconfigured.call("getClosureDraftAction", token)).status).toBe(503);
   expect(unconfigured.clients).toEqual(["anon-fixture"]);
   expect(unconfigured.queries).toEqual([]);
+});
+
+test("closure publication stays off by default and only a verified publisher can invoke the atomic RPC", async () => {
+  const disabled = testClosureEdge();
+  expect((await disabled.publish("publisher-fixture")).status).toBe(503);
+  expect(disabled.clients).toEqual([]);
+  const anonymous = testClosureEdge({publicationEnabled:true});
+  expect((await anonymous.publish()).status).toBe(401);
+  expect(anonymous.clients).toEqual([]);
+  const editor = testClosureEdge({publicationEnabled:true});
+  expect((await editor.publish("editor-fixture")).status).toBe(403);
+  expect(editor.clients).toEqual(["anon-fixture"]);
+  const publisher = testClosureEdge({publicationEnabled:true});
+  const result = await publisher.publish("publisher-fixture");
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({status:"published",noticeId:"synthetic-public-id"});
+  expect(publisher.publicationCalls).toEqual([{
+    p_event_id:publisher.exampleId, p_draft:{...publisher.sample,begins:"2020-01-01T00:00"},
+    p_expires_at:"2090-01-01T00:00:00.000Z",
+    p_public:{route_label:"ทล.42",start_label:"กม.12+500",end_label:"กม.13+000",notice:"ปิดการจราจรทั้งสองทิศทาง"},
+  }]);
+  expect(publisher.queries).toEqual([]);
+});
+
+test("closure operator save with an invalid selected photo does not stage or publish", async () => {
+  const publisher = testClosureEdge({publicationEnabled:true});
+  expect((await publisher.publish("publisher-fixture", true)).status).toBe(422);
+  expect(publisher.publicationCalls).toEqual([]);
+  expect(publisher.queries).toEqual([]);
+});
+
+test("shared worker addresses reserved closure photos only through their exact binding, never the flood branch", async () => {
+  type Job = {id:string;external_id:string;payload:{path:string;url:string;ownerType:string;ownerId:string;closureSide:string}};
+  let processWorker!: (db:unknown,job:Job)=>Promise<void>;
+  runInNewContext(edgeCode + "\n capture(processStagedMedia);", {
+    exports:{},
+    require:()=>({}),
+    capture:(value:typeof processWorker)=>{processWorker=value;},
+    Deno:{env:{get:()=>"true"},serve:()=>{}},Response,URL,console,crypto,
+  });
+  const spy:string[]=[];
+  const scope:Record<string,string>={p_event_id:"event-x",p_side:"B",p_job_id:"job-b",p_path:"stage-b.jpg"};
+  let isMatched=false;
+  const worker = {
+    from:()=>{throw new Error("Closure cannot use the flood or detour media branch");},
+    rpc:async (method:string,p:Record<string,string>)=>{
+      spy.push(method);
+      if (method==="doh_lookup_closure_a2_photo") {
+        expect(p).toEqual(scope);
+        return {data:isMatched,error:null};
+      }
+      expect(method).toBe("doh_complete_closure_a2_photo");
+      expect(p).toEqual({...scope,p_drive_url:"https://lh3.googleusercontent.com/d/photo_fixture_b"});
+      return {data:{status:"published"},error:null};
+    },
+    storage:{from:(name:string)=>{
+      expect(name).toBe("hdms-media-staging");
+      return {remove:async (paths:string[])=>{expect(paths).toEqual(["stage-b.jpg"]);spy.push("cleanup-b");return {error:null};}};
+    }},
+  };
+  const job={id:"job-b",external_id:"photo_fixture_b",payload:{path:"stage-b.jpg",url:"https://example.invalid/stage-b.jpg",
+    ownerType:"CLOSURE_A2",ownerId:"event-x",closureSide:"B"}};
+  const blocked=await processWorker(worker,job).then(()=>"accepted",(error:unknown)=>String(error));
+  expect(blocked).toContain("Closure A2 media has no saved record yet");
+  expect(spy).toEqual(["doh_lookup_closure_a2_photo"]);
+  isMatched=true;
+  await processWorker(worker,job);
+  expect(spy).toEqual(["doh_lookup_closure_a2_photo","doh_lookup_closure_a2_photo","doh_complete_closure_a2_photo","cleanup-b"]);
+});
+
+test("one verified Save stages both selected slots into the existing bucket and returns pending, not published",async()=>{
+  const w=testClosureEdge({publicationEnabled:true,validMedia:true});
+  const result=await w.publish("publisher-fixture",true);
+  expect(result.status).toBe(202);
+  expect(await result.json()).toEqual({status:"pending"});
+  expect(w.stagingCalls).toEqual(["10000000-0000-0000-0000-000000000011.jpg","10000000-0000-0000-0000-000000000012.jpg"]);
+  expect(w.mediaCalls.map(x=>x[0])).toEqual(["doh_reserve_closure_a2_photos","doh_queue_closure_a2_photo","doh_queue_closure_a2_photo"]);
+  expect(w.mediaCalls.slice(1).map(x=>(x[1] as Record<string,unknown>).p_side)).toEqual(["A","B"]);
+  expect(w.publicationCalls).toEqual([]);
+  const status=await w.call("getClosurePublicationAction","publisher-fixture");
+  expect(await status.json()).toEqual({status:"pending",ready:1});
 });

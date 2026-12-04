@@ -117,7 +117,8 @@ function PublicClosureMap({row,data}:{row:ClosureNotice;data:SystemDataPayload})
   }), [data]);
   const closure = useMemo(() => ({
     line: row.line, startLabel: row.start_label, endLabel: row.end_label,
-  }), [row.line, row.start_label, row.end_label]);
+    startPhoto:row.start_photo_url,endPhoto:row.end_photo_url,
+  }), [row.line, row.start_label, row.end_label,row.start_photo_url,row.end_photo_url]);
   return <div data-testid="public-closure-map" className="relative h-72 overflow-hidden rounded-xl border border-[var(--border-subtle)]">
     <Map systemData={context} selectedFloodId="" onSelectFlood={noSelection}
       publishedClosureOverlay={closure} fitPreviewCoordinates={row.line}/>

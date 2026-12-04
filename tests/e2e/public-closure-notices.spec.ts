@@ -11,9 +11,16 @@ const hidden=(route_label:string,extra:Record<string,unknown>)=>({...active,rout
 
 test("citizen lists only live public closures and opens their read-only map",async({page,baseURL,isMobile})=>{
   const traffic:string[]=[];
+  const photoRequests:string[]=[];
+  const photoA="https://lh3.googleusercontent.com/d/fixture_closure_a";
+  const photoB="https://lh3.googleusercontent.com/d/fixture_closure_b";
   const origin=new URL(baseURL!).origin;
   await page.route("**/*",async route=>{
     const req=route.request(),url=new URL(req.url());
+    if(req.url()===photoA||req.url()===photoB){
+      photoRequests.push(req.url());
+      return route.fulfill({contentType:"image/png",body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC","base64")});
+    }
     if(url.origin===origin)return route.continue();
     if(url.pathname.endsWith("/functions/v1/hdms-api"))return route.fulfill({json:system});
     if(url.pathname.endsWith("/doh_public_road_closure_notices")){
@@ -22,7 +29,7 @@ test("citizen lists only live public closures and opens their read-only map",asy
       expect(req.headers().authorization).toBeUndefined();
       expect(url.searchParams.get("select")).toBe("id,route_label,start_label,end_label,direction,notice,line,published_at,expires_at");
       return route.fulfill({json:[
-        {...active,private_note:"ห้ามเผยแพร่",photo:"https://example.invalid/private.jpg"},
+        {...active,private_note:"ห้ามเผยแพร่",photo:"https://example.invalid/private.jpg",start_photo_url:photoA,end_photo_url:photoB},
         hidden("ฉบับร่าง",{published_at:null}),
         hidden("ประกาศอนาคต",{published_at:new Date(Date.now()+60_000).toISOString()}),
         hidden("ประกาศหมดอายุ",{expires_at:new Date(Date.now()-60_000).toISOString()}),
@@ -60,12 +67,17 @@ test("citizen lists only live public closures and opens their read-only map",asy
   await expect(map.locator(".doh-draft-endpoint")).toHaveCount(0);
   // With this published [lon,lat] fixture the start is west of the end.
   expect((await first.boundingBox())!.x).toBeLessThan((await last.boundingBox())!.x);
+  expect(photoRequests).toEqual([]);
   if(isMobile) await first.tap(); else await first.click();
   await expect(map.locator(".leaflet-popup-content")).toHaveText("ต้นทาง กม. 0+000");
+  await expect(map.getByRole("img",{name:"รูปจุดเริ่มปิดทาง A"})).toHaveAttribute("src",photoA);
+  await expect.poll(()=>photoRequests).toEqual([photoA]);
   await map.locator(".leaflet-popup-close-button").click();
-  if(!isMobile){
-    await last.press("Enter");
+  if(isMobile)await last.tap();else await last.press("Enter");
+  {
     await expect(map.locator(".leaflet-popup-content")).toHaveText("ปลายทาง กม. 1+000");
+    await expect(map.getByRole("img",{name:"รูปจุดสิ้นสุดปิดทาง B"})).toHaveAttribute("src",photoB);
+    await expect.poll(()=>photoRequests).toEqual([photoA,photoB]);
     await map.locator(".leaflet-popup-close-button").click();
   }
   await expect(map.locator(".leaflet-marker-draggable")).toHaveCount(0);
