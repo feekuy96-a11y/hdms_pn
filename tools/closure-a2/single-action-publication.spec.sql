@@ -13,8 +13,8 @@ INSERT INTO public.doh_flood_events VALUES ('event-good'),('event-rollback'),('e
 
 CREATE FUNCTION fixture_draft(e text, n text DEFAULT 'private-note') RETURNS jsonb LANGUAGE SQL AS $$
   SELECT jsonb_build_object('eventId',e,'version',1,'roadMode','MAP_AB','direction','BOTH','route','42','section','A-B',
-    'reason','private-reason','note',n,'a','{"position":[101.2,6.8],"photo":"private-photo"}'::jsonb,
-    'b','{"position":[101.201,6.801]}'::jsonb,'line','[[101.2,6.8],[101.201,6.801]]'::jsonb,'detourIds','["private-link"]'::jsonb);
+    'reason','private-reason','note',n,'a','{"position":[101.2,6.8],"km":"12+000","area":"private-a","landmark":"private-landmark-a","photo":"data:image/jpeg;base64,QUJD"}'::jsonb,
+    'b','{"position":[101.201,6.801],"km":"13+000","area":"private-b","landmark":"private-landmark-b","photo":""}'::jsonb,'line','[[101.2,6.8],[101.201,6.801]]'::jsonb,'detourIds','["private-link"]'::jsonb);
 $$;
 CREATE FUNCTION fixture_public(a text DEFAULT 'จุดต้น') RETURNS jsonb LANGUAGE SQL IMMUTABLE AS $$
   SELECT jsonb_build_object('route_label','ทล.42','start_label',a,'end_label','จุดปลาย','notice','ปิดทาง');
@@ -48,6 +48,7 @@ END $$;
 RESET ROLE;
 DO $$ BEGIN
   ASSERT (SELECT count(*) FROM public.doh_road_closure_records WHERE event_id='event-rollback')=0;
+  ASSERT (SELECT count(*) FROM hdms_a2_private.closure_publications WHERE event_id='event-rollback')=0;
   ASSERT (SELECT count(*) FROM public.doh_public_road_closure_notices)=2;
   ASSERT (SELECT notice FROM public.doh_public_road_closure_notices WHERE route_label='Existing')='unchanged';
   ASSERT (SELECT payload->>'note' FROM public.doh_road_closure_records WHERE event_id='event-existing')='existing';
