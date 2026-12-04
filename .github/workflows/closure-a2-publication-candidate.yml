@@ -34,8 +34,9 @@ jobs:
         with:
           deno-version: v2.x
       - name: Validate bounded JPEG decoder and metadata removal
-        run: deno test tools/closure-a2/closure-photo-jpeg.spec.mjs
+        run: deno test --node-modules-dir=none --no-lock tools/closure-a2/closure-photo-jpeg.spec.mjs
       - name: Verify atomic public projection and simultaneous repeat against isolated PostgreSQL
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail
