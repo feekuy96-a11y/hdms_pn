@@ -1,0 +1,34 @@
+name: Optional admin map regression
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  admin-map-regression:
+    name: Optional admin map geometry (desktop and mobile)
+    runs-on: ubuntu-latest
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      BASE_PATH: /hdms_pn
+      PLAYWRIGHT_STATIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      # Diagnoses the CI #878 cases; never substitutes for Browser 1/2, Browser 2/2 or verify.
+      - name: Run endpoint editing and draft isolation cases
+        run: >-
+          npm run test:e2e -- tests/e2e/admin-menus.spec.ts
+          --grep 'saved (flood|detour) geometry remains a reference|new admin route temporarily isolates the draft'
+          --project=desktop-chromium --project=mobile-chromium --workers=1
