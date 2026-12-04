@@ -1,0 +1,52 @@
+name: Managed private owner request proof
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - .github/workflows/owner-edge-request-proof-qa.yml
+      - supabase/functions/_shared/hdms-private-owner-proof.mjs
+      - tools/owner-edge-request-proof/**
+permissions:
+  contents: read
+jobs:
+  isolated-owner-proof:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/managed-site-owner-edge-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hdms_owner_qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hdms_owner_qa"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify signed request with atomic PostgreSQL nonce (disposable, no hosted targets)
+        env:
+          HDMS_QA_OWNER_PROOF_CONTAINER: ${{ job.services.postgres.id }}
+          HDMS_QA_OWNER_PROOF_PG: "1"
+        run: |
+          set -euo pipefail
+          pg(){ docker exec -i "$HDMS_QA_OWNER_PROOF_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_owner_qa "$@"; }
+          pg <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin;
+          SQL
+          pg < tools/owner-edge-request-proof/owner-nonce.sql
+          test "$(pg -qAt -c "select has_function_privilege('anon','public.hdms_consume_owner_request_nonce(text,uuid,bigint)','EXECUTE') or has_function_privilege('authenticated','public.hdms_consume_owner_request_nonce(text,uuid,bigint)','EXECUTE') or has_schema_privilege('service_role','hdms_owner_request_private','USAGE')")" = f
+          node --test tools/owner-edge-request-proof/owner-proof.test.mjs
