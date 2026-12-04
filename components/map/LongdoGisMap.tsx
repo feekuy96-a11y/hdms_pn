@@ -6,6 +6,7 @@ import { mountPublishedClosureOverlay, type PublishedClosureOverlay } from "./pu
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
+import { getLinkedEventsForDetour } from "@/lib/event-detour-links";
 import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
 import { longdoVectorKey, readCombinedBasemapMode, readLongdoVectorPreview, shouldPrewarmLongdoVector, stageLongdoVector, type LongdoVectorProfile, type LongdoVectorStage } from "./stage-longdo-v3";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
@@ -1203,8 +1204,14 @@ export function LongdoGisMap({
   // visible at 25% opacity so a traveler can still notice nearby safety data.
   useEffect(() => {
     if (!publicMode && suspendRouteFiltering === undefined) return;
+    const selectedDetour = routeFilteringEnabled && publicMode && activePopupEntity?.type === "DETOUR"
+      ? drawnDetourRoutes.find((route) => route.id === activePopupEntity.id)
+      : undefined;
     const popupFocus = routeFilteringEnabled && activePopupEntity ? {
-      floodIds: activePopupEntity.type === "FLOOD" ? [activePopupEntity.id] : [],
+      floodIds: activePopupEntity.type === "FLOOD" ? [activePopupEntity.id] : selectedDetour
+        ? getLinkedEventsForDetour(selectedDetour, systemData).flatMap(({ floodRoutes }) =>
+          floodRoutes.filter(isFloodLineVisibleOnCurrentMap).map(({ id }) => id))
+        : [],
       detourIds: activePopupEntity.type === "DETOUR" ? [activePopupEntity.id] : [],
       highwayRouteNos: activePopupEntity.type === "HIGHWAY" ? [activePopupEntity.id] : [],
     } : null;
@@ -1323,7 +1330,7 @@ export function LongdoGisMap({
         },
       });
     }
-  }, [publicMode, onPublicMapSummaryChange, isFocusMode, suspendRouteFiltering, routeFilteringEnabled, highlightFloodIds, highlightDetourIds, isFilterActive, searchQuery, highlightHighwayRouteNos, activeCardFocus, activePopupEntity, mapReady, systemData.floodRoutes, drawnFloodRoutes, drawnDetourRoutes, detourDisplayMode, floodDisplayMode, effectiveShowDetourLayer, effectiveShowFloodLayer, systemData.highwayLayers, mapStyles, showMainHwy, showSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, showFloodLayer, showDetourLayer]);
+  }, [publicMode, onPublicMapSummaryChange, isFocusMode, suspendRouteFiltering, routeFilteringEnabled, highlightFloodIds, highlightDetourIds, isFilterActive, searchQuery, highlightHighwayRouteNos, activeCardFocus, activePopupEntity, mapReady, systemData, drawnFloodRoutes, drawnDetourRoutes, detourDisplayMode, floodDisplayMode, effectiveShowDetourLayer, effectiveShowFloodLayer, systemData.highwayLayers, mapStyles, showMainHwy, showSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, showFloodLayer, showDetourLayer]);
 
   // Saved reference has no listeners, editing handles, route arrows, or effect animation.
   useEffect(() => {
