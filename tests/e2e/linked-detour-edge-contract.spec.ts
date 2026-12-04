@@ -120,13 +120,13 @@ function testClosureEdge({ serviceConfigured = true, publicationEnabled = false 
   const publicationCalls: unknown[] = [];
   const drafts = new Map<string, unknown>();
   const exampleId = "event-synthetic";
-  const module = { exports: {} };
-  runInNewContext(validatorCode, module);
+  const validatorModule = { exports: {} };
+  runInNewContext(validatorCode, validatorModule);
   let handler!: (request: Request) => Promise<Response>;
   runInNewContext(edgeCode, {
     exports: {},
     require: (name: string) => {
-      if (name.endsWith("/closure-import-draft.ts")) return module.exports;
+      if (name.endsWith("/closure-import-draft.ts")) return validatorModule.exports;
       expect(name).toContain("@supabase/supabase-js");
       return {
         createClient: (_url: string, key: string) => {
