@@ -1370,6 +1370,7 @@ test("focus retains readable direction controls without the duplicate advice pan
 test("public overview A and B use the same anchored inspector, retaining the chosen reverse itinerary", async ({ page, isMobile }) => {
   await page.setViewportSize({ width: isMobile ? 390 : 1280, height: isMobile ? 760 : 900 });
   const payload = createMockPayload();
+  payload.floodRoutes.push({ ...payload.floodRoutes[2], id: "F-UNRELATED", water_level_cm: 25 });
   const route = payload.detourRoutes[0];
   route.detour_meta = { ...route.detour_meta, start_point_photo: { caption: "ข้อมูลปลาย A ในแผนที่รวม", subdistrict: "ตัวอย่าง ก" }, end_point_photo: { url: "data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" } };
   route.description = "ขาไป:\n1. จุด A\n2. ผ่านแยกไป\n3. จุด B\nขากลับ:\n1. จุด B\n2. ผ่านแยกกลับ\n3. จุด A";
@@ -1382,11 +1383,19 @@ test("public overview A and B use the same anchored inspector, retaining the cho
   const pointB = page.locator(".doh-detour-photo-end:not(.hdms-focus-endpoint)").first();
   await expect(pointA).toBeHidden();
   await expect(pointB).toBeHidden();
+  const floodLineOpacities = () => page.locator("[data-public-layer-opacities]").evaluate(el =>
+    JSON.parse(el.getAttribute("data-public-layer-opacities") || "{}").floods as Record<string, number> | undefined);
+  await expect.poll(async () => (await floodLineOpacities())?.["F-UNRELATED"] ?? 0).toBeGreaterThan(0);
   await symbol.press("Enter");
   await expect(page.locator(".doh-detour-popup")).toBeVisible();
+  await expect(page.getByTestId("gis-focus-mode-bar")).toHaveCount(0);
+  await expect.poll(async () => (await floodLineOpacities())?.["F-42-LT"] ?? 0).toBeGreaterThan(0);
+  await expect.poll(async () => (await floodLineOpacities())?.["F-UNRELATED"]).toBe(0);
+  expect((await floodLineOpacities())?.["F-RESOLVED"]).toBeUndefined();
   await expect(pointA).toBeVisible();
   await expect(pointB).toBeVisible();
   await page.locator(".leaflet-popup-close-button").click();
+  await expect.poll(async () => (await floodLineOpacities())?.["F-UNRELATED"] ?? 0).toBeGreaterThan(0);
   await expect(pointA).toBeHidden();
   await expect(pointB).toBeHidden();
   const zoomIn = page.getByRole("button", { name: "Zoom in" });
