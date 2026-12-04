@@ -22,8 +22,9 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/hdms-owner-focus-turns/index.ts supabase/functions/hdms-public-confirmed-turns/index.ts
+      - run: deno check --node-modules-dir=none supabase/functions/hdms-owner-focus-turns/index.ts supabase/functions/hdms-public-confirmed-turns/index.ts
       - name: Test real graph epochs, scope and runtime access in disposable PostgreSQL
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail
