@@ -22,11 +22,12 @@ test("renderer startup and vector paint each have their own fallback timeout", (
   Object.defineProperty(globalThis,"cancelAnimationFrame",{configurable:true,value:() => {}});
   let backgroundColor = "rgb(220, 232, 225)";
   Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({backgroundColor})});
-  let stop: (()=>void) | undefined;
-  function emit(type: string, changes: {origin?: string; source?: object; profile?: string; reason?: unknown} = {}) {
+  let stop: ReturnType<typeof stageLongdoVector> | undefined;
+  function emit(type: string, changes: {origin?: string; source?: object; profile?: string; reason?: unknown; generation?: number; profileSwitch?: number} = {}) {
     const e = new Event("message");
     Object.assign(e,{origin:changes.origin ?? renderer,source:changes.source ?? frame.contentWindow,
-      data:{channel:"hdms-longdo-osm-v3",type,reason:changes.reason,profile:changes.profile ?? "traffic",ignored:"fixture_not_a_diagnostic"}});
+      data:{channel:"hdms-longdo-osm-v3",type,reason:changes.reason,profile:changes.profile ?? "traffic",
+        generation:changes.generation,profileSwitch:changes.profileSwitch,ignored:"fixture_not_a_diagnostic"}});
     session.dispatchEvent(e);
   }
   try {
@@ -105,6 +106,28 @@ test("renderer startup and vector paint each have their own fallback timeout", (
       expect(container.dataset.hdmsLongdoVectorFailurePhase).toBe("renderer-reported-failure");
       expect(container.dataset.hdmsLongdoVectorFailureReason).toBe(accepted);
     }
+    stop();
+    stop=stageLongdoVector(map,"hdms_fixture_browser_key",ready,fallback,"osm",true);
+    emit("listen",{profile:"osm"});
+    emit("painted",{profile:"osm",profileSwitch:1});
+    const nextReady = mock.fn();
+    const nextFallback = mock.fn();
+    expect(stop.switchProfile("political",nextReady,nextFallback)).toBe(true);
+    expect(stop.switchProfile("osm",nextReady,nextFallback)).toBe(true);
+    expect(raster.style.visibility).toBe("");
+    emit("painted",{profile:"political",generation:1});
+    emit("painted",{profile:"osm",generation:1});
+    expect(nextReady.mock.callCount()).toBe(0);
+    emit("painted",{profile:"osm",generation:2});
+    expect(nextReady.mock.callCount()).toBe(1);
+    expect(raster.style.visibility).toBe("hidden");
+    expect(stop.switchProfile("traffic",nextReady,nextFallback)).toBe(true);
+    expect(raster.style.visibility).toBe("");
+    mock.timers.tick(24_000);
+    expect(nextFallback.mock.calls[0]?.arguments).toEqual(["paint-timeout"]);
+    emit("painted",{profile:"traffic",generation:3});
+    expect(nextReady.mock.callCount()).toBe(1);
+    expect(raster.style.visibility).toBe("");
   } finally {
     stop?.();
     mock.reset();
