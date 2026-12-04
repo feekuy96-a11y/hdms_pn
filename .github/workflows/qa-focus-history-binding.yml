@@ -1,0 +1,57 @@
+name: Focus history-bound contract and browser QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['supabase/functions/_shared/confirmed-turn-publication-*.mjs', 'tools/focus-turn-hdms-graph/**', 'tests/backend/confirmed-turn-history-binding.test.mjs', '.github/workflows/qa-focus-history-binding.yml']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/focus-history-witness-contract'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      HDMS_QA_CONFIRMED_FOCUS_MOUNT: "1"
+      NEXT_PUBLIC_HDMS_CONFIRMED_FOCUS_TURNS: "1"
+      NEXT_PUBLIC_HDMS_CONFIRMED_TURNS_READ_ORIGIN: "https://confirmed-turn-ci.invalid"
+      BASE_PATH: /hdms_pn
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: node --experimental-strip-types --test tests/backend/confirmed-turn-history-binding.test.mjs
+      - run: npm ci
+      - run: npm run check:deploy
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/gis-focus-mode.spec.ts --grep @confirmed-focus-current-main --workers=1
+        env:
+          PLAYWRIGHT_STATIC: "1"
+  disposable-pg:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-history-witness-contract'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test checkout's source units on disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-focus-graph >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-focus-graph --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-focus-graph pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          python3 tools/focus-turn-hdms-graph/run.py
