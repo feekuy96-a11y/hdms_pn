@@ -64,6 +64,8 @@ test("citizen lists only live public closures and opens their read-only map",asy
   await expect(first).toBeVisible();
   await expect(last).toBeVisible();
   await expect(map.locator(".hdms-published-closure-endpoint svg")).toHaveCount(2);
+  await expect(map.locator(".hdms-published-closure-endpoint small")).toHaveText(["A","B"]);
+  await expect(map.locator(".hdms-published-closure-outline")).toHaveAttribute("stroke","#fff");
   await expect(map.locator(".doh-draft-endpoint")).toHaveCount(0);
   // With this published [lon,lat] fixture the start is west of the end.
   expect((await first.boundingBox())!.x).toBeLessThan((await last.boundingBox())!.x);

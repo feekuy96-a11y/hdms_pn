@@ -62,6 +62,7 @@ test("closure draft remains private to the Admin recording browser",async({ page
     await expect(section.getByText(`แตะแผนที่เพื่อปักจุด ${side}`)).toBeVisible();
     await map.click({position:{x,y}});
     await expect(section.getByText(`แตะแผนที่เพื่อปักจุด ${side}`)).toHaveCount(0);
+    await expect(map.locator(".hdms-published-closure-endpoint")).toHaveCount(side==="A"?1:2);
     await section.getByLabel(`หลัก กม. ${side}`).fill(side==="A"?"0+000":"12+000");
     await section.getByLabel(`พื้นที่ ${side}`).fill(`พื้นที่ ${side} สำหรับทดสอบ`);
     await section.getByLabel(`จุดสังเกต ${side}`).fill(`จุดสังเกต ${side}`);
@@ -70,12 +71,20 @@ test("closure draft remains private to the Admin recording browser",async({ page
   await expect(map.locator(".doh-draft-endpoint.leaflet-marker-draggable")).toHaveCount(0);
   await section.getByRole("button",{name:"หาแนวถนน A–B"}).click();
   await expect(section.getByText("แสดงแนวจากระบบแล้ว",{exact:false})).toBeVisible();
+  await expect(map.locator(".hdms-published-closure-line")).toHaveAttribute("stroke","#c2410c");
+  await expect(map.locator(".hdms-published-closure-outline")).toHaveAttribute("stroke","#fff");
+  await expect(map.locator(".hdms-published-closure-endpoint small")).toHaveText(["A","B"]);
   await section.getByLabel("เริ่มปิด (วันและเวลาไทย)").fill("2026-11-24T08:10");
   await section.getByLabel("เหตุผลที่ปิด").fill("ระดับน้ำสูง");
   await section.getByLabel("รายละเอียดเพิ่มเติม").fill("ข้อสังเกตจากพื้นที่");
   await section.getByRole("checkbox",{name:"ทางเลี่ยงประกอบข้อมูล"}).check();
   await section.getByLabel("แนบรูปจุด A").setInputFiles({name:"local.png",mimeType:"image/png",buffer:goodPhoto});
   await expect(section.getByRole("img",{name:"รูปจุดปิด A"})).toBeVisible();
+  const endpointA=map.getByRole("button",{name:"ต้นทาง กม.0+000",exact:true});
+  if(isMobile)await endpointA.tap();else await endpointA.press("Enter");
+  await expect(map.getByRole("img",{name:"รูปจุดเริ่มปิดทาง A"})).toHaveAttribute("src",/^data:image\//);
+  await expect(map.getByRole("img",{name:"รูปจุดสิ้นสุดปิดทาง B"})).toHaveCount(0);
+  await map.locator(".leaflet-popup-close-button").click();
   await save.click();
   await expect(section.getByRole("status")).toContainText("บันทึกข้อมูลในเบราว์เซอร์นี้แล้ว");
   await section.getByRole("button",{name:"นำเข้าเป็น Draft ใหม่"}).click();

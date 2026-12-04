@@ -13,16 +13,16 @@ export function LocalClosureMap({ data, record, center, pick, onPick }: {
   const context = useMemo(() => ({
     ...data, floodRoutes: [], detourRoutes: [], offices: [],
   }),[data]);
-  const pins = useMemo(() => ([
-    [record.a.position,"A"], [record.b.position,"B"],
-  ] as const).flatMap(([p,label]) => p ? [{ lon:p[0],lat:p[1],label,mode:`CLOSURE-${label}`,draggable:false }] : []),
-  [record.a.position,record.b.position]);
+  const closureOverlay=useMemo(()=>({line:record.line,startPosition:record.a.position,endPosition:record.b.position,
+    startLabel:record.a.km?`กม.${record.a.km}`:"จุด A",endLabel:record.b.km?`กม.${record.b.km}`:"จุด B",
+    startPhoto:record.a.photo,endPhoto:record.b.photo,isPicking:Boolean(pick),
+  }),[record.line,record.a.position,record.b.position,record.a.km,record.b.km,record.a.photo,record.b.photo,pick]);
   const readOnlyBounds = useMemo(() => onPick ? undefined :
     [...(record.a.position ? [record.a.position] : []), ...record.line, ...(record.b.position ? [record.b.position] : [])],
   [onPick,record.a.position,record.b.position,record.line]);
   return <div data-testid="local-closure-map" className="relative h-72 overflow-hidden rounded-xl border border-[var(--border-subtle)]">
     <Map systemData={context} selectedFloodId="" onSelectFlood={noSelection}
       adminPickMode={pick ? `CLOSURE-${pick}` : null} onCoordinatePicked={onPick}
-      draftCoordinates={record.line} draftPickMarkers={pins} draftMode="FLOOD" focusCoordinates={center} fitPreviewCoordinates={readOnlyBounds}/>
+      localClosureOverlay={closureOverlay} focusCoordinates={center} fitPreviewCoordinates={readOnlyBounds}/>
   </div>;
 }
