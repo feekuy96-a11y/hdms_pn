@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import "leaflet/dist/leaflet.css";
-import { mountPublishedClosureOverlay, type PublishedClosureOverlay } from "./published-closure-overlay";
+import { mountLocalClosureOverlay, mountPublishedClosureOverlay, type LocalClosureOverlay, type PublishedClosureOverlay } from "./published-closure-overlay";
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
@@ -107,6 +107,7 @@ interface LongdoGisMapProps {
   focusCoordinates?: [number, number] | null;
   fitPreviewCoordinates?: [number, number][];
   publishedClosureOverlay?: PublishedClosureOverlay;
+  localClosureOverlay?: LocalClosureOverlay;
   incomingGisLines?: [number, number][][];
   className?: string;
   publicMode?: boolean;
@@ -174,6 +175,7 @@ export function LongdoGisMap({
   focusCoordinates = null,
   fitPreviewCoordinates,
   publishedClosureOverlay,
+  localClosureOverlay,
   incomingGisLines = EMPTY_LINES,
   className = "h-full w-full",
   publicMode = false,
@@ -611,9 +613,10 @@ export function LongdoGisMap({
   useEffect(() => {
     const map = leafletMapRef.current;
     const L = leafletRef.current;
-    if (!mapReady || !map || !L || !publishedClosureOverlay) return;
-    return mountPublishedClosureOverlay(L, map, publishedClosureOverlay);
-  }, [mapReady, publishedClosureOverlay]);
+    if (!mapReady || !map || !L) return;
+    if (localClosureOverlay) return mountLocalClosureOverlay(L,map,localClosureOverlay);
+    if (publishedClosureOverlay) return mountPublishedClosureOverlay(L,map,publishedClosureOverlay);
+  }, [mapReady, publishedClosureOverlay, localClosureOverlay]);
 
   // Wait for initialization; a read-only record may have widely separated endpoints.
   useEffect(() => {
@@ -1552,8 +1555,8 @@ export function LongdoGisMap({
     draftWaypoints.length || draftReverseWaypoints.length || draftPickMarkers.some((marker) => marker.draggable !== false));
   // An embedded road-closure preview only needs its map and endpoint popups.
   // General location/layer controls can cover a real A/B marker at mobile widths.
-  const isPublishedClosurePreview = Boolean(publishedClosureOverlay);
-  const showReadOnlyTools = mapReady && !isFocusMode && !isEditingMap && !isPublishedClosurePreview;
+  const isEmbeddedClosureMap = Boolean(publishedClosureOverlay||localClosureOverlay);
+  const showReadOnlyTools = mapReady && !isFocusMode && !isEditingMap && !isEmbeddedClosureMap;
 
   return (
     <div data-hdms-map data-active-base-map={activeBaseMap} data-public-filter-counts={`flood:${highlightFloodIds.length};detour:${highlightDetourIds.length}`} className={`relative ${className} ${isMapPopupOpen ? "doh-map-popup-open" : ""} overflow-hidden w-full h-full`}>
@@ -1563,13 +1566,13 @@ export function LongdoGisMap({
         style={{ position: "absolute", inset: 0 }}
       />
 
-      {(WEATHER_TEST_ENABLED || WEATHER_PUBLIC_ENABLED || weatherLiveTest) && publicMode && !isFocusMode && !isMapPopupOpen && isLayerControlCollapsed && !isPublishedClosurePreview && (
+      {(WEATHER_TEST_ENABLED || WEATHER_PUBLIC_ENABLED || weatherLiveTest) && publicMode && !isFocusMode && !isMapPopupOpen && isLayerControlCollapsed && !isEmbeddedClosureMap && (
         <MapCurrentWeatherCard key={focusCoordinates?.join(",") ?? "pattani"} focusCoordinates={focusCoordinates} liveTest={weatherLiveTest} mapLocation={weatherMapLocation} />
       )}
 
       {showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
 
-      {!isPublishedClosurePreview&&<MapLegendOverlay
+      {!isEmbeddedClosureMap&&<MapLegendOverlay
         publicMode={publicMode}
         placeControl={LONGDO_PLACES_AVAILABLE && activeBaseMap === "longdo" && showReadOnlyTools && leafletMapRef.current
           ? <LongdoPublicPlaceControl map={leafletMapRef.current} /> : undefined}

@@ -14,9 +14,11 @@ test("citizen lists only live public closures and opens their read-only map",asy
   const photoRequests:string[]=[];
   const photoA="https://lh3.googleusercontent.com/d/fixture_closure_a";
   const photoB="https://lh3.googleusercontent.com/d/fixture_closure_b";
+  const privatePhoto="https://example.invalid/private.jpg";
   const origin=new URL(baseURL!).origin;
   await page.route("**/*",async route=>{
     const req=route.request(),url=new URL(req.url());
+    if(req.url()===privatePhoto)photoRequests.push(privatePhoto);
     if(req.url()===photoA||req.url()===photoB){
       photoRequests.push(req.url());
       return route.fulfill({contentType:"image/png",body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC","base64")});
@@ -29,7 +31,7 @@ test("citizen lists only live public closures and opens their read-only map",asy
       expect(req.headers().authorization).toBeUndefined();
       expect(url.searchParams.get("select")).toBe("id,route_label,start_label,end_label,direction,notice,line,published_at,expires_at");
       return route.fulfill({json:[
-        {...active,private_note:"ห้ามเผยแพร่",photo:"https://example.invalid/private.jpg",start_photo_url:photoA,end_photo_url:photoB},
+        {...active,private_note:"ห้ามเผยแพร่",photo:privatePhoto,start_photo_url:photoA,end_photo_url:photoB},
         hidden("ฉบับร่าง",{published_at:null}),
         hidden("ประกาศอนาคต",{published_at:new Date(Date.now()+60_000).toISOString()}),
         hidden("ประกาศหมดอายุ",{expires_at:new Date(Date.now()-60_000).toISOString()}),
@@ -64,6 +66,8 @@ test("citizen lists only live public closures and opens their read-only map",asy
   await expect(first).toBeVisible();
   await expect(last).toBeVisible();
   await expect(map.locator(".hdms-published-closure-endpoint svg")).toHaveCount(2);
+  await expect(map.locator(".hdms-published-closure-endpoint small")).toHaveText(["A","B"]);
+  await expect(map.locator(".hdms-published-closure-outline")).toHaveAttribute("stroke","#fff");
   await expect(map.locator(".doh-draft-endpoint")).toHaveCount(0);
   // With this published [lon,lat] fixture the start is west of the end.
   expect((await first.boundingBox())!.x).toBeLessThan((await last.boundingBox())!.x);
@@ -81,6 +85,9 @@ test("citizen lists only live public closures and opens their read-only map",asy
     await map.locator(".leaflet-popup-close-button").click();
   }
   await expect(map.locator(".leaflet-marker-draggable")).toHaveCount(0);
+  await expect(dialog.getByRole("button",{name:/กรอกข้อมูล|ปักจุด|หาแนวถนน|บันทึกข้อมูล|นำเข้าเป็น Draft|โหลดร่าง|แก้ไข/})).toHaveCount(0);
+  await expect(dialog.getByText(/รายละเอียดเพิ่มเติม|จุดสังเกต|แนบรูปจุด|ห้ามเผยแพร่/)).toHaveCount(0);
+  await expect(dialog.locator("form, input, textarea, img[src*=private]")).toHaveCount(0);
   await expect(dialog.getByRole("button",{name:"ซ่อนแผนที่"})).toHaveAttribute("aria-expanded","true");
   await page.keyboard.press("Escape");
   await expect(dialog).not.toBeVisible();

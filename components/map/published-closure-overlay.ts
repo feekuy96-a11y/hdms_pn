@@ -1,5 +1,6 @@
 import type * as Leaflet from "leaflet";
 import { publicClosurePhotoSource } from "../../lib/public-closure-notices";
+import { safeLocalPhoto } from "../../lib/closure-local-record";
 
 export interface PublishedClosureOverlay {
   line: [number, number][];
@@ -7,6 +8,13 @@ export interface PublishedClosureOverlay {
   endLabel: string;
   startPhoto?: string;
   endPhoto?: string;
+}
+
+type ClosurePoint = [number,number];
+export interface LocalClosureOverlay extends PublishedClosureOverlay {
+  startPosition:ClosurePoint|null;
+  endPosition:ClosurePoint|null;
+  isPicking:boolean;
 }
 
 export const PUBLISHED_CLOSURE_ORANGE = "#c2410c";
@@ -19,29 +27,41 @@ function validPoint(point: unknown): point is [number, number] {
     !(lon === 0 && lat === 0);
 }
 
-export function mountPublishedClosureOverlay(
-  L: typeof Leaflet, map: Leaflet.Map, closure: PublishedClosureOverlay,
+export function mountPublishedClosureOverlay(L:typeof Leaflet,map:Leaflet.Map,closure:PublishedClosureOverlay) {
+  return mountClosureOverlay(L,map,closure);
+}
+export function mountLocalClosureOverlay(L:typeof Leaflet,map:Leaflet.Map,closure:LocalClosureOverlay) {
+  return mountClosureOverlay(L,map,closure,closure);
+}
+
+function mountClosureOverlay(
+  L: typeof Leaflet, map: Leaflet.Map, closure: PublishedClosureOverlay, local?:LocalClosureOverlay,
 ): (() => void) | undefined {
   const { line, startLabel, endLabel, startPhoto, endPhoto } = closure;
-  if (!Array.isArray(line) || line.length < 2 || !line.every(validPoint) || !startLabel.trim() || !endLabel.trim()) return;
+  if (!startLabel.trim() || !endLabel.trim()) return;
+  const validLine=Array.isArray(line)&&line.length>=2&&line.every(validPoint);
+  if(!validLine&&!local)return;
   const group = L.layerGroup().addTo(map);
   const renderer = L.svg();
-  const coordinates = line.map(([lon, lat]): Leaflet.LatLngTuple => [lat, lon]);
-  L.polyline(coordinates, {
-    renderer, className: "hdms-published-closure-outline", color: "#fff", weight: 8, opacity: 0.9, interactive: false,
-  }).addTo(group);
-  L.polyline(coordinates, {
-    renderer, className: "hdms-published-closure-line", color: PUBLISHED_CLOSURE_ORANGE, weight: 5, opacity: 1, interactive: false,
-  }).addTo(group);
-
-  function addEndpoint(coordinate: Leaflet.LatLngTuple, label: string, photos: Array<[string | undefined,string]>) {
+  const toLatLng=([lon,lat]:ClosurePoint):Leaflet.LatLngTuple=>[lat,lon];
+  const coordinates=validLine?line.map(toLatLng):[];
+  if(validLine){
+    L.polyline(coordinates, {
+      renderer, className: "hdms-published-closure-outline", color: "#fff", weight: 8, opacity: 0.9, interactive: false,
+    }).addTo(group);
+    L.polyline(coordinates, {
+      renderer, className: "hdms-published-closure-line", color: PUBLISHED_CLOSURE_ORANGE, weight: 5, opacity: 1, interactive: false,
+    }).addTo(group);
+  
+  }
+  function addEndpoint(coordinate: Leaflet.LatLngTuple, letter:string, label: string, photos: Array<[string | undefined,string]>) {
     const popup = document.createElement("div");
     const title = document.createElement("p");
     title.textContent = label;
     popup.append(title);
     const deferredImages: Array<[HTMLImageElement,string]> = [];
     for (const [source,alt] of photos) {
-      const url = publicClosurePhotoSource(source);
+      const url = local ? (source && safeLocalPhoto(source) ? source : "") : publicClosurePhotoSource(source);
       if (!url) continue;
       const image = document.createElement("img");
       image.alt=alt;image.loading="lazy";image.decoding="async";image.referrerPolicy="no-referrer";
@@ -54,7 +74,7 @@ export function mountPublishedClosureOverlay(
       deferredImages.push([image,url]);
       popup.append(image);
     }
-    const icon = L.divIcon({ className: "hdms-published-closure-endpoint", html: iconHtml, iconSize: [44, 44], iconAnchor: [22, 22] });
+    const icon = L.divIcon({ className: "hdms-published-closure-endpoint"+(local?" doh-draft-endpoint":""), html: local?.isPicking?iconHtml.replace(/pointer-events:auto/g,"pointer-events:none"):iconHtml, iconSize: [44, 44], iconAnchor: [22, 22] });
     const marker = L.marker(coordinate, { icon, interactive: false, keyboard: false, draggable: false, zIndexOffset: 900 })
       .bindPopup(popup).addTo(group);
     marker.once("popupopen",()=>{for(const [image,url] of deferredImages)image.src=url;});
@@ -62,18 +82,24 @@ export function mountPublishedClosureOverlay(
     if (!button) return;
     button.setAttribute("aria-label", label);
     button.title = label;
+    const badge=document.createElement("small");
+    badge.textContent=letter;badge.setAttribute("aria-hidden","true");
+    badge.style.cssText="position:absolute;right:0;bottom:0;background:#fff;color:#7c2d12;border:1px solid #c2410c;border-radius:999px;padding:0 3px;font-size:9px;font-weight:700";
+    button.append(badge);
+    if(local?.isPicking){button.tabIndex=-1;button.setAttribute("aria-disabled","true");return;}
     // A native hit target receives enter/space and touch-generated clicks without
     // relying on the nested map's delegated Leaflet marker click.
     L.DomEvent.disableClickPropagation(button);
     button.addEventListener("click", () => marker.openPopup());
   }
-  const a = coordinates[0], b = coordinates[coordinates.length - 1];
+  const a=local?(validPoint(local.startPosition)?toLatLng(local.startPosition):undefined):coordinates[0];
+  const b=local?(validPoint(local.endPosition)?toLatLng(local.endPosition):undefined):coordinates[coordinates.length-1];
   // Coincident confirmed endpoints share one marker; never nudge operational geometry.
-  if (a[0] === b[0] && a[1] === b[1]) {
-    addEndpoint(a, `ต้นทาง ${startLabel} · ปลายทาง ${endLabel}`, [[startPhoto,"รูปจุดเริ่มปิดทาง A"],[endPhoto,"รูปจุดสิ้นสุดปิดทาง B"]]);
+  if (a&&b&&a[0] === b[0] && a[1] === b[1]) {
+    addEndpoint(a, "A/B", `ต้นทาง ${startLabel} · ปลายทาง ${endLabel}`, [[startPhoto,"รูปจุดเริ่มปิดทาง A"],[endPhoto,"รูปจุดสิ้นสุดปิดทาง B"]]);
   } else {
-    addEndpoint(a, `ต้นทาง ${startLabel}`, [[startPhoto,"รูปจุดเริ่มปิดทาง A"]]);
-    addEndpoint(b, `ปลายทาง ${endLabel}`, [[endPhoto,"รูปจุดสิ้นสุดปิดทาง B"]]);
+    if(a)addEndpoint(a, "A", `ต้นทาง ${startLabel}`, [[startPhoto,"รูปจุดเริ่มปิดทาง A"]]);
+    if(b)addEndpoint(b, "B", `ปลายทาง ${endLabel}`, [[endPhoto,"รูปจุดสิ้นสุดปิดทาง B"]]);
   }
   return () => { group.remove(); renderer.remove(); };
 }
