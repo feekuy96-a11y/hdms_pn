@@ -13,7 +13,7 @@ const reverse="1. จุด B\n2. เลี้ยวขวาที่แยก�
 const description=`=== ทิศทางขาไป: จุด A → จุด B ===\n${forward}\n\n=== ทิศทางขากลับ: จุด B → จุด A ===\n${reverse}`;
 const note=(guidance,man,index)=>({number:index+2,instruction:guidance.split("\n")[index+1].slice(3),maneuver:man});
 const witness="1".repeat(64);
-const owner="verified-synthetic-owner";
+const owner="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 async function fixture(direction) {
   const forwardOnly=direction==="FORWARD";
@@ -37,16 +37,18 @@ async function fixture(direction) {
     opposite:neverChangedOppositeSide};
   let failBeforeReceipt=false, writes=0;
   const store={async transaction(options,callback){
-    assert.deepEqual(options,{isolation:"SERIALIZABLE",readOnly:false});
+    assert.deepEqual(options,{isolation:options.readOnly?"REPEATABLE READ":"SERIALIZABLE",readOnly:options.readOnly});
     const transactional=structuredClone(db);
     const actual=await callback({
-      authorizeOwnerScope:(who,scope)=>who===owner && scope.routeId===routeId &&
+      authorizeOwnerScope:(who,scope)=>(typeof who==="string"?who:who?.userId)===owner && scope.routeId===routeId &&
         scope.draftId===draftId && scope.direction===direction,
+      readCurrent:()=>transactional,
       readCurrentForUpdate:()=>transactional,
       commitBoth:({scope,draftVersion,receiptVersion,state,receipt})=>{
         assert.deepEqual(scope,{routeId,draftId,direction});
         assert.equal(draftVersion,transactional.draftVersion);
         assert.equal(receiptVersion,transactional.receiptVersion);
+        assert.equal(options.readOnly,false);
         writes++; transactional.previous=state; transactional.draftVersion++;
         if (failBeforeReceipt) throw Error("fixture receipt CAS failed");
         transactional.receipt=receipt; transactional.receiptVersion++;
@@ -113,4 +115,40 @@ test("witness drift and conflicting version deny, and failed receipt CAS rolls b
   assert.equal((await saveVerifiedFocusTurn({enabled:true,owner,command,store:f.store})).status,"conflict");
   assert.equal(f.writeCount(),1);
   assert.equal(await f.citizen(),null);
+});
+
+test("verified existing Supabase user can select a current U-turn then Save; missing separate capability cannot use Focus",async()=>{
+  const {createOwnerFocusSaveHandler}=await import("../../supabase/functions/_shared/owner-focus-save-handler.mjs");
+  const f=await fixture("FORWARD"), origin="https://hdms-owner-test.invalid";
+  const handler=createOwnerFocusSaveHandler({enabled:true,ownerOrigin:origin,store:f.store,auth:{
+    getUser:async token=>{
+      if(!["focus-session-fixture","closure-session-fixture"].includes(token))return {error:true,data:null};
+      return {data:{user:{id:owner,is_anonymous:false,app_metadata:token==="focus-session-fixture"
+        ?{hdms_focus_operator:true}:{role:"road_closure_editor"}}},error:null};
+    },
+  }});
+  const key={routeId,draftId,direction:"FORWARD"};
+  const envelope={action:"PREVIEW",scope:key};
+  const send=(body,token="focus-session-fixture",o=origin)=>new Request("https://edge-test.invalid/focus",
+    {method:"POST",headers:{Origin:o,Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  assert.equal((await handler(send(envelope,"invalid-session-fixture"))).status,401);
+  assert.equal((await handler(send(envelope,"closure-session-fixture"))).status,403);
+  assert.equal((await handler(send(envelope,"focus-session-fixture","https://other.invalid"))).status,403);
+  const res=await handler(send(envelope));
+  assert.equal(res.status,200);
+  assert.match(res.headers.get("Cache-Control"),/^no-store/);
+  const preview=await res.json();
+  assert.equal(preview.status,"ready");
+  assert.deepEqual(preview.scope,key);
+  assert.doesNotMatch(JSON.stringify(preview),new RegExp(owner));
+  const turn=preview.steps.find(s=>s.maneuver==="U_TURN");
+  assert.equal(turn.number,3);
+  const post=await handler(send({action:"SAVE",command:{...key,maneuver:turn.maneuver,publicStepId:turn.publicStepId,
+    staffStepId:turn.staffStepId,coordinate:[101.14,6.80001],publicRevision:preview.publicRevision,
+    boundStaffFingerprint:preview.boundStaffFingerprint,expectedDraftVersion:preview.expectedDraftVersion,
+    expectedReceiptVersion:preview.expectedReceiptVersion}}));
+  assert.equal(post.status,200);
+  assert.equal((await post.json()).status,"published");
+  assert.deepEqual((await f.citizen()).turns.map(t=>[t.number,t.maneuver]),[[2,"LEFT"],[3,"U_TURN"]]);
+  assert.equal(f.writeCount(),1);
 });
