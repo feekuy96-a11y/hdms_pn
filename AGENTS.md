@@ -66,6 +66,11 @@ Read only relevant parts of these authoritative contracts before changing their 
 - PostGIS points use `POINT(lng lat)`: longitude first. Never pass `POINT(lat lng)`.
 - Treat coordinate conversion, route identifiers, and road-status changes as safety-sensitive: make the smallest change, add or update focused coverage where applicable, and state unverified behavior.
 
+## การบันทึกข้อมูล HDMS
+
+- สำหรับ HDMS ให้ปุ่มบันทึกและอัปโหลดใช้ทางเข้า `/admin` และขั้นตอนเดิม ไม่เพิ่มหน้าลงชื่อเข้าใช้ การขอสิทธิ์ซ้ำ หรือการเลือกบทบาทในขั้นตอนบันทึก เมื่อผู้ใช้เลือกเผยแพร่ ให้กดบันทึกครั้งเดียว ใช้ที่เก็บเดิมของโมดูล (Supabase หรือ Google Sheets; รูปใช้ช่องทาง Google Drive เดิมที่โมดูลใช้อยู่) และให้หน้าแอดมินกับหน้าประชาชนอ่านข้อมูลที่บันทึกสำเร็จชุดเดียวกัน โดยแสดงต่อประชาชนเฉพาะข้อมูลและรูปที่ผู้ใช้เลือกเผยแพร่ คงการตรวจสิทธิ์ฝั่งเซิร์ฟเวอร์ไว้เบื้องหลัง และไม่ขยายสิทธิ์ Google หรือแก้ข้อมูลเดิมนอกงาน
+- ก่อนปล่อย ตรวจเส้นทางบันทึกตามขั้นตอนเดิมบนหน้าแอดมินและตรวจผลที่หน้าประชาชนจากรายการเดียวกัน ไม่เผยแพร่ร่างเก่าหรือไฟล์อื่นย้อนหลัง และไม่ให้ผล CI แทนผลจากเว็บจริง
+
 ## Delivery
 
 Report changed paths, validation actually run, remaining risks, and rollback (normally `git revert <commit>`). For database, Edge Function, and web changes, state explicitly which deployment stages apply and their order.
