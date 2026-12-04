@@ -17,9 +17,9 @@ export const MAP_BASE_LABELS = {
   road: "ถนน OSM",
   sat: "ดาวเทียม",
   terrain: "ภูมิประเทศ OpenTopoMap (ทดลอง)",
-  "longdo-osm": "Longdo OSM Vector (ทดลอง)",
-  "longdo-political": "เขตการปกครอง Longdo (ทดลอง)",
-  "longdo-traffic": "Longdo OSM Vector + จราจร (ทดลอง)",
+  "longdo-osm": "Longdo OSM Vector",
+  "longdo-political": "เขตการปกครอง Longdo",
+  "longdo-traffic": "Longdo OSM Vector + จราจร",
 } as const;
 export type MapBaseKey = keyof typeof MAP_BASE_LABELS;
 
