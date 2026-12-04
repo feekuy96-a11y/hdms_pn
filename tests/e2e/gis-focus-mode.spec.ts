@@ -2055,9 +2055,13 @@ test("real citizen Focus shows only current reviewed point #2 through actual map
   test.skip(process.env.HDMS_QA_CONFIRMED_FOCUS_MOUNT !== "1", "Requires isolated CI-only configuration");
   const payload = createMockPayload();
   const route = payload.detourRoutes[0];
+  route.geometry_revision = 1;
   const forward = "เลี้ยวซ้ายที่แยกสมมุติขาไป";
   const reverse = "เลี้ยวขวาที่แยกสมมุติขากลับ";
   route.description = `ขาไป:\n1. จุด A\n2. ${forward}\n3. จุด B\nขากลับ:\n1. จุด B\n2. ${reverse}\n3. จุด A`;
+  // The approval scope must not be created from a synthetic row with no revision.
+  expect(await buildExactPublishedTurnContext({ ...route, geometry_revision: undefined,
+    explicit_line: route.coordinates_json }, { routeId: route.id, direction: "FORWARD" })).toBeNull();
   let state: "current" | "stale" | "withdrawn" = "current";
   let reads = 0;
   await page.route("**/functions/v1/hdms-api", req => req.fulfill({ json: payload }));
