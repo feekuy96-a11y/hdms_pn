@@ -259,7 +259,7 @@ for (const portal of ["public", "admin"] as const) {
 }
 
 
-test("public map prepares a blank renderer after raster paint and only fetches the SDK after selection", async ({ page, baseURL }) => {
+for (const earlySelection of [false, true]) test(`public map prepares a blank renderer and only fetches SDK after selection (${earlySelection ? "before" : "after"} handshake)`, async ({ page, baseURL }) => {
   test.skip(process.env.NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY !== "1", "Use the isolated renderer standby fixture");
   const origin = new URL(baseURL!).origin;
   const combined = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site/hdms-v3/combined-b50db168/index.html";
@@ -267,6 +267,9 @@ test("public map prepares a blank renderer after raster paint and only fetches t
   let providerLoads=0;
   let releaseTile!:()=>void;
   const tileReady=new Promise<void>(resolve=>{releaseTile=resolve;});
+  let releaseFrame!:()=>void;
+  const frameReady=new Promise<void>(resolve=>{releaseFrame=resolve;});
+  if (!earlySelection) releaseFrame();
   await page.addInitScript(() => Object.defineProperty(navigator,"connection",{value:{saveData:false,effectiveType:"4g"}}));
   await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await page.route("https://api.longdo.com/**", route => { providerLoads++; return route.fulfill({body:"",contentType:"text/javascript"}); });
@@ -275,8 +278,9 @@ test("public map prepares a blank renderer after raster paint and only fetches t
     await tileReady;
     return route.fulfill({contentType:"image/svg+xml",body:mockTile});
   });
-  await page.route(combined + "?*", route => {
+  await page.route(combined + "?*", async route => {
     frameLoads++;
+    await frameReady;
     return route.fulfill({contentType:"text/html",body:`<script>
       const origin=${JSON.stringify(origin)}, channel="hdms-longdo-osm-v3";
       window.warmSteps=[];
@@ -302,22 +306,31 @@ test("public map prepares a blank renderer after raster paint and only fetches t
     await expect(raster.first()).toBeAttached();
     expect(frameLoads).toBe(0);
     releaseTile();
-    const standby=map.locator('iframe[data-hdms-longdo-vector="standby"]');
-    await expect(standby).toHaveCount(1);
+    const state=earlySelection ? "warming" : "standby";
+    await expect(map.locator(`iframe[data-hdms-longdo-vector="${state}"]`)).toHaveCount(1);
+    await expect.poll(() => frameLoads).toBe(1);
     await expect(map).toHaveAttribute("data-active-base-map","longdo");
     await expect(raster.first()).toBeVisible();
-    const frame=page.frame({url:/combined-b50db168/})!;
-    expect(await frame.evaluate(() => Reflect.get(window,"warmSteps"))).toEqual([]);
+    if (!earlySelection) {
+      const frame=page.frame({url:/combined-b50db168/})!;
+      expect(await frame.evaluate(() => Reflect.get(window,"warmSteps"))).toEqual([]);
+    }
     expect(providerLoads).toBe(0);
     const layers = map.getByRole("button",{name:"เลเยอร์",exact:true});
     if(await layers.getAttribute("aria-expanded")!=="true") await layers.click();
     await map.getByRole("combobox",{name:"เลือกแผนที่ฐาน"}).selectOption("longdo-political");
+    if (earlySelection) {
+      expect(providerLoads).toBe(0);
+      releaseFrame();
+    }
     await expect(map).toHaveAttribute("data-active-base-map","longdo-political");
+    const frame=page.frame({url:/combined-b50db168/})!;
     expect(await frame.evaluate(() => Reflect.get(window,"warmSteps"))).toEqual(["activate"]);
     expect(providerLoads).toBe(1);
     expect(frameLoads).toBe(1);
     expect(await pin.evaluate((p,prior)=>p===prior,earlierPin)).toBe(true);
   } finally {
+    releaseFrame();
     releaseTile();
   }
 });

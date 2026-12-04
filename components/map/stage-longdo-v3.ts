@@ -101,6 +101,8 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   let failed = false;
   let ready = false;
   let connected = false;
+  let pendingActivation = false;
+  const initialProfile = profile;
   let active = false;
   let credited = false;
   let switchable = false;
@@ -144,19 +146,21 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   }
   function receive(event: MessageEvent) {
     if (closed || failed || event.origin !== RENDERER_ORIGIN || event.source !== iframe.contentWindow || event.data?.channel !== CHANNEL) return;
-    if (combined && event.data.profile !== profile) return;
+    const firstListen = event.data.type === "listen" && !connected;
+    if (combined && event.data.profile !== (firstListen ? initialProfile : profile)) return;
     if (generation && event.data.generation !== generation) return;
-    if (event.data.type === "listen" && !connected) {
+    if (firstListen) {
       connected = true;
       clearTimeout(timeout);
+      if ((warming || pendingActivation) && event.data.rendererStandby !== 1) return fail("renderer-reported-failure");
       if (warming) {
-        if (event.data.rendererStandby !== 1) return fail("renderer-reported-failure");
         iframe.dataset.hdmsLongdoVector = "standby";
         timeout = setTimeout(() => fail("handshake-timeout"), WARM_WINDOW_MS);
         return; // no message, key, or viewport before explicit layer selection
       }
       timeout = setTimeout(() => fail("paint-timeout"), VECTOR_PAINT_TIMEOUT_MS);
-      sync("init");
+      sync(pendingActivation ? "activate" : "init");
+      pendingActivation = false;
     }
     if (event.data.type === "failed" && connected) return fail("renderer-reported-failure", boundedRendererReason(event.data.reason));
     if (warming) return;
@@ -200,13 +204,17 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
 
   return Object.assign(stop, {
     activateWarm(next: LongdoVectorProfile, nextReady: ReadyCallback, nextFailure: FailureCallback) {
-      if (!warming || !connected || closed || failed || !iframe.contentWindow || !LONGDO_VECTOR_PROFILES.includes(next)) return false;
+      if (!warming || closed || failed || !iframe.contentWindow || !LONGDO_VECTOR_PROFILES.includes(next)) return false;
       onReady = nextReady;
       onFailure = nextFailure;
       warming = false;
       profile = next;
       iframe.dataset.hdmsLongdoVector = "pending";
       iframe.dataset.hdmsLongdoProfile = next;
+      if (!connected) {
+        pendingActivation = true;
+        return true; // Keep the original handshake deadline; wait before sending the SDK key.
+      }
       clearTimeout(timeout);
       timeout = setTimeout(() => fail("paint-timeout"), VECTOR_PAINT_TIMEOUT_MS);
       sync("activate");
