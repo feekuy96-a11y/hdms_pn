@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closureImportDraft } from "../../lib/closure-import-draft.ts";
+import { closureImportDraft } from "../../supabase/functions/hdms-api/closure-import-draft.ts";
 
 const eventId = "E-closure-test";
 const draft = () => ({
@@ -13,19 +13,26 @@ const draft = () => ({
 });
 
 test("accepts a bounded two-way draft and strips unrelated fields", () => {
-  const input = { ...draft(), published_at: "2026-12-04" };
+  const input = {
+    ...draft(),
+    published_at: "2026-12-04",
+    a: { ...draft().a, extra: "drop" },
+  };
   const result = closureImportDraft(input, eventId);
   assert.equal(result?.direction, "BOTH");
   assert.deepEqual(result?.line, input.line);
   assert.equal("published_at" in result, false);
+  assert.equal("extra" in result.a, false);
 });
 
-test("rejects reversed or invalid KM, missing A-B geometry, and changed direction", () => {
+test("rejects reversed or invalid KM, missing A-B geometry, changed direction, and oversized photo", () => {
+  const exact320kPhoto = `data:image/jpeg;base64,${"A".repeat(320000 - "data:image/jpeg;base64,".length)}`;
   for (const change of [
     { b: { ...draft().b, km: "12+499" } },
     { a: { ...draft().a, km: "12+50" } },
     { line: [[101.2, 6.8], [101.4, 6.9]] },
     { direction: "A_TO_B" },
     { eventId: "another" },
+    { a: { ...draft().a, photo: exact320kPhoto } },
   ]) assert.equal(closureImportDraft({ ...draft(), ...change }, eventId), null);
 });

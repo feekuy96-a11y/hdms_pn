@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
-import { closureImportDraft } from "../../../lib/closure-import-draft.ts";
+import { closureImportDraft } from "./closure-import-draft.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
