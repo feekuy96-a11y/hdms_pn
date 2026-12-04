@@ -260,3 +260,41 @@ test("closure operator save with a photo cannot silently publish before the phot
   expect(publisher.publicationCalls).toEqual([]);
   expect(publisher.queries).toEqual([]);
 });
+
+test("shared worker addresses reserved closure photos only through their exact binding, never the flood branch", async () => {
+  type Job = {id:string;external_id:string;payload:{path:string;url:string;ownerType:string;ownerId:string;closureSide:string}};
+  let processWorker!: (db:unknown,job:Job)=>Promise<void>;
+  runInNewContext(edgeCode + "\n capture(processStagedMedia);", {
+    exports:{},
+    require:()=>({}),
+    capture:(value:typeof processWorker)=>{processWorker=value;},
+    Deno:{env:{get:()=>"true"},serve:()=>{}},Response,URL,console,crypto,
+  });
+  const spy:string[]=[];
+  const scope:Record<string,string>={p_event_id:"event-x",p_side:"B",p_job_id:"job-b",p_path:"stage-b.jpg"};
+  let isMatched=false;
+  const worker = {
+    from:()=>{throw new Error("Closure cannot use the flood or detour media branch");},
+    rpc:async (method:string,p:Record<string,string>)=>{
+      spy.push(method);
+      if (method==="doh_lookup_closure_a2_photo") {
+        expect(p).toEqual(scope);
+        return {data:isMatched,error:null};
+      }
+      expect(method).toBe("doh_complete_closure_a2_photo");
+      expect(p).toEqual({...scope,p_drive_url:"https://lh3.googleusercontent.com/d/photo_fixture_b"});
+      return {data:{status:"published"},error:null};
+    },
+    storage:{from:(name:string)=>{
+      expect(name).toBe("hdms-media-staging");
+      return {remove:async (paths:string[])=>{expect(paths).toEqual(["stage-b.jpg"]);spy.push("cleanup-b");return {error:null};}};
+    }},
+  };
+  const job={id:"job-b",external_id:"photo_fixture_b",payload:{path:"stage-b.jpg",url:"https://example.invalid/stage-b.jpg",
+    ownerType:"CLOSURE_A2",ownerId:"event-x",closureSide:"B"}};
+  await expect(processWorker(worker,job)).rejects.toThrow("Closure A2 media has no saved record yet");
+  expect(spy).toEqual(["doh_lookup_closure_a2_photo"]);
+  isMatched=true;
+  await processWorker(worker,job);
+  expect(spy).toEqual(["doh_lookup_closure_a2_photo","doh_lookup_closure_a2_photo","doh_complete_closure_a2_photo","cleanup-b"]);
+});

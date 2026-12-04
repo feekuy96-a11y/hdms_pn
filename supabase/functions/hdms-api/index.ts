@@ -607,13 +607,23 @@ async function processExternalJobs(db: any) {
 }
 
 async function processStagedMedia(db: any, job: any) {
-  const { path, url, ownerType, fileName, ownerId, mimeType } = job.payload;
+  const { path, url, ownerType, fileName, ownerId, mimeType, closureSide } = job.payload;
+  const closurePhoto = ownerType === "CLOSURE_A2";
+  const closureScope = closurePhoto ? { p_event_id: ownerId, p_side: closureSide, p_job_id: job.id, p_path: path } : null;
   const tempUrl = text(url, "Temporary URL");
   let fileId = job.external_id;
   // Find a persisted reference before transferring. A failed route save leaves only a
   // temporary object; retries can resolve it after the record is saved.
   let rows: any[] = [];
-  if (ownerType === "PROJECT") {
+  if (closureScope) {
+    if (Deno.env.get("HDMS_CLOSURE_PUBLICATION_ENABLED") !== "true") {
+      throw new Error("Closure A2 media processing is disabled");
+    }
+    const matched = await db.rpc("doh_lookup_closure_a2_photo", closureScope);
+    if (matched.error) throw matched.error;
+    if (matched.data !== true) throw new Error("Closure A2 media has no saved record yet");
+    rows = [true];
+  } else if (ownerType === "PROJECT") {
     const result = await db.from("doh_mitigation_projects").select("project_id,before_image_url,after_image_url,updated_at").eq("project_id", ownerId);
     if (result.error) throw result.error;
     rows = (result.data || []).filter((r: any) => r.before_image_url === tempUrl || r.after_image_url === tempUrl);
@@ -644,15 +654,23 @@ async function processStagedMedia(db: any, job: any) {
     const bytes = new Uint8Array(await downloaded.data.arrayBuffer());
     let binary = "";
     for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-    const uploaded = await uploadExternalMediaToDrive({ dataUrl: `data:${mimeType};base64,${btoa(binary)}`, fileName, ownerType, ownerId, operationId: job.id });
+    const uploaded = await uploadExternalMediaToDrive({ dataUrl: `data:${mimeType};base64,${btoa(binary)}`, fileName, ownerType, ownerId: closurePhoto ? job.id : ownerId, operationId: job.id });
     fileId = uploaded.mediaId;
     const saved = await db.from("doh_external_jobs").update({ external_id: fileId }).eq("id", job.id);
     if (saved.error) throw saved.error;
   }
   const driveUrl = googleDrivePublicImageUrl(fileId);
-  const promoted = await db.rpc("doh_promote_staged_media", { p_temp_url: tempUrl, p_drive_url: driveUrl });
-  if (promoted.error) throw promoted.error;
-  if (!promoted.data?.total) throw new Error("Temporary media reference changed during transfer");
+  if (closureScope) {
+    const placed = await db.rpc("doh_complete_closure_a2_photo", { ...closureScope, p_drive_url: driveUrl });
+    if (placed.error) throw placed.error;
+    if (!["pending","published","inactive","exists","invalid_route","missing"].includes(placed.data?.status)) {
+      throw new Error("Closure A2 media binding changed during transfer");
+    }
+  } else {
+    const promoted = await db.rpc("doh_promote_staged_media", { p_temp_url: tempUrl, p_drive_url: driveUrl });
+    if (promoted.error) throw promoted.error;
+    if (!promoted.data?.total) throw new Error("Temporary media reference changed during transfer");
+  }
   const removed = await db.storage.from("hdms-media-staging").remove([path]);
   if (removed.error) throw removed.error;
 }
@@ -924,7 +942,10 @@ Deno.serve(async (req) => {
       }
       return reply(data);
     }
-    if (action === "uploadExternalMediaAction") return reply(await uploadExternalMedia(p));
+    if (action === "uploadExternalMediaAction") {
+      if (p?.ownerType === "CLOSURE_A2") return reply({error:"ใช้ทางบันทึกรูปปิดทางที่ได้รับอนุญาตเท่านั้น"},403);
+      return reply(await uploadExternalMedia(p));
+    }
     if (action === "deleteExternalMediaAction") {
       const mediaId = text(p?.mediaId, "Media ID");
       if (/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(mediaId)) {

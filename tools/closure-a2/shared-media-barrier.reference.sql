@@ -27,6 +27,19 @@ ALTER TABLE hdms_a2_private.closure_media_pending ENABLE ROW LEVEL SECURITY;
 ALTER TABLE hdms_a2_private.closure_media_slot ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON hdms_a2_private.closure_media_pending,hdms_a2_private.closure_media_slot FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE FUNCTION public.doh_lookup_closure_a2_photo(
+  p_event_id text,p_side text,p_job_id uuid,p_path text
+) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path=''
+AS $lookup$
+  SELECT EXISTS (SELECT 1 FROM hdms_a2_private.closure_media_slot s
+    JOIN hdms_a2_private.closure_media_pending p USING(event_id)
+    WHERE s.event_id=p_event_id AND s.side=p_side AND s.job_id=p_job_id AND s.staged_path=p_path
+      AND p.expires_at>pg_catalog.clock_timestamp());
+$lookup$;
+REVOKE ALL ON FUNCTION public.doh_lookup_closure_a2_photo(text,text,uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.doh_lookup_closure_a2_photo(text,text,uuid,text) TO service_role;
+
 -- Called by the existing shared worker only after the same manifest produced a finalized Drive URL.
 -- Both the worker lookup and completion must use exact persisted event/side/job/path ownership.
 CREATE FUNCTION public.doh_complete_closure_a2_photo(

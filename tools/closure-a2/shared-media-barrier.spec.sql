@@ -10,6 +10,8 @@ INSERT INTO hdms_a2_private.closure_media_slot(event_id,side,job_id,staged_path)
 SET ROLE service_role;
 DO $$
 BEGIN
+  ASSERT public.doh_lookup_closure_a2_photo('event-photos','A','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000011.jpg');
+  ASSERT NOT public.doh_lookup_closure_a2_photo('event-photos','B','10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000011.jpg');
   ASSERT public.doh_complete_closure_a2_photo('event-photos','B','10000000-0000-0000-0000-000000000001',
     '10000000-0000-0000-0000-000000000011.jpg','https://lh3.googleusercontent.com/d/fixture_image_a')->>'status'='blocked';
   ASSERT public.doh_complete_closure_a2_photo('event-photos','A','10000000-0000-0000-0000-000000000001',
