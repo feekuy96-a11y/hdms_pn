@@ -37,6 +37,13 @@ test("public geolocation grant recenters and denial keeps the same map and zoom 
       Math.abs((mapRect.y + mapRect.height / 2) - (markerRect.y + markerRect.height / 2)) < 5;
   }).toBe(true);
 
+  if (!isMobile) {
+    await expect(marker).toHaveAttribute("aria-label", "ตำแหน่งของคุณ");
+    const markerRect = (await marker.boundingBox())!;
+    await page.mouse.move(markerRect.x + markerRect.width / 2, markerRect.y + markerRect.height / 2);
+    await expect(map.locator(".leaflet-tooltip").getByText("ตำแหน่งของคุณ", { exact: true })).toHaveCount(0);
+  }
+
   // Chromium permission UI varies by headless platform: exercise the same browser API error callback without an OS prompt.
   await page.evaluate(() => {
     Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
