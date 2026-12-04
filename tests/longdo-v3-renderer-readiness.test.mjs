@@ -77,10 +77,10 @@ function renderer(profile = "traffic", reuse = false, useWarmup = false) {
     },
   };
   vm.runInNewContext(source, context);
-  callbacks.message({ origin, source: parent, data: { type: useWarmup ? "prewarm" : "init", channel: "hdms-longdo-osm-v3", profile: activeProfile, key: "TEST_FIXTURE_ONLY_000", ...(useWarmup ? {} : {lat:6.85, lon:101.25, zoom:14}) } });
+  if (!useWarmup) callbacks.message({ origin, source: parent, data: { type: "init", channel: "hdms-longdo-osm-v3", profile: activeProfile, key: "TEST_FIXTURE_ONLY_000", lat:6.85, lon:101.25, zoom:14 } });
   return { signals, messages, state, callbacks, native, deadline: () => deadline(), tick: () => [...timers.values()].forEach(cb => cb()),
     view: (lon) => callbacks.message({ origin, source: parent, data: { type: "view", channel: "hdms-longdo-osm-v3", lon, lat: 6.85, zoom: 14 } }),
-    activate: (profile) => callbacks.message({origin,source:parent,data:{type:"activate",channel:"hdms-longdo-osm-v3",profile,lat:6.85,lon:101.25,zoom:14}}),
+    activate: (profile) => callbacks.message({origin,source:parent,data:{type:"activate",channel:"hdms-longdo-osm-v3",profile,key:"TEST_FIXTURE_ONLY_000",lat:6.85,lon:101.25,zoom:14}}),
     switchProfile: (profile, generation, sender = parent) => callbacks.message({ origin, source: sender,
       data: { type:"switch",channel:"hdms-longdo-osm-v3",profile,generation,lon:101.25,lat:6.85,zoom:14 } }),
     emit: (name, data) => native.get(name)?.(data) };
@@ -245,11 +245,11 @@ test("one renderer accepts latest switch only, proves the new base and verifies 
   assert.equal(x.messages.at(-1).profile, "political", "replayed generations cannot switch");
 });
 
-test("warmup downloads one SDK but constructs no map before a valid selection", () => {
+test("standby loads no provider SDK until a valid selection", () => {
   const x=renderer("osm",true,true);
-  assert.deepEqual(x.signals,["listen","warm"]);
-  assert.equal(x.messages[0].sdkWarmup,1);
-  assert.equal(x.state.sdkLoads,1);
+  assert.deepEqual(x.signals,["listen"]);
+  assert.equal(x.messages[0].rendererStandby,1);
+  assert.equal(x.state.sdkLoads,0);
   assert.equal(x.state.mapCount,0);
   assert.equal(x.state.adds,0);
   x.activate("unknown");

@@ -34,4 +34,4 @@ jobs:
       - run: npm run build:pages
       - run: node scripts/assert-isolated-pages.mjs
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -- tests/e2e/shared-basemap-selector.spec.ts tests/e2e/longdo-vector-deadlines.spec.ts --grep 'reuses the negotiated|startup and vector paint|warms the SDK' --workers=1 --retries=0
+      - run: npm run test:e2e -- tests/e2e/shared-basemap-selector.spec.ts tests/e2e/longdo-vector-deadlines.spec.ts --grep 'reuses the negotiated|startup and vector paint|prepares a blank renderer' --workers=1 --retries=0

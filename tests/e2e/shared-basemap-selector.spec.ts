@@ -259,15 +259,17 @@ for (const portal of ["public", "admin"] as const) {
 }
 
 
-test("public map warms the SDK only after raster paint, then adopts it for Political", async ({ page, baseURL }) => {
-  test.skip(process.env.NEXT_PUBLIC_HDMS_LONGDO_PREWARM !== "1", "Use the isolated SDK-warm fixture");
+test("public map prepares a blank renderer after raster paint and only fetches the SDK after selection", async ({ page, baseURL }) => {
+  test.skip(process.env.NEXT_PUBLIC_HDMS_LONGDO_PREWARM !== "1", "Use the isolated renderer standby fixture");
   const origin = new URL(baseURL!).origin;
   const combined = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site/hdms-v3/combined-b50db168/index.html";
   let frameLoads=0;
+  let providerLoads=0;
   let releaseTile!:()=>void;
   const tileReady=new Promise<void>(resolve=>{releaseTile=resolve;});
   await page.addInitScript(() => Object.defineProperty(navigator,"connection",{value:{saveData:false,effectiveType:"4g"}}));
   await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await page.route("https://api.longdo.com/**", route => { providerLoads++; return route.fulfill({body:"",contentType:"text/javascript"}); });
   await page.route("**/functions/v1/hdms-api", route => route.fulfill({json:payload}));
   await page.route(byProvider.longdo, async route => {
     await tileReady;
@@ -281,10 +283,13 @@ test("public map warms the SDK only after raster paint, then adopts it for Polit
       const send=(type, data={})=>parent.postMessage({channel,type,profile:"osm",...data},origin);
       addEventListener("message", e=>{
         if(e.origin!==origin || e.source!==parent || e.data.channel!==channel)return;
-        if(e.data.type==="prewarm"){window.warmSteps.push(("lat" in e.data || "lon" in e.data || "zoom" in e.data)?"location-leak":"sdk");send("warm");}
-        if(e.data.type==="activate"){window.warmSteps.push("activate:"+e.data.profile);send("painted",{profile:e.data.profile,profileSwitch:1});}
+        window.warmSteps.push(e.data.type);
+        if(e.data.type==="activate" && e.data.key && Number.isFinite(e.data.lat)){
+          const script=document.createElement("script");script.src="https://api.longdo.com/sdk-standby-fixture";
+          script.onload=()=>send("painted",{profile:e.data.profile,profileSwitch:1});document.head.append(script);
+        }
       });
-      send("listen",{sdkWarmup:1});
+      send("listen",{rendererStandby:1});
     </script>`});
   });
   try {
@@ -302,12 +307,14 @@ test("public map warms the SDK only after raster paint, then adopts it for Polit
     await expect(map).toHaveAttribute("data-active-base-map","longdo");
     await expect(raster.first()).toBeVisible();
     const frame=page.frame({url:/combined-b50db168/})!;
-    expect(await frame.evaluate(() => Reflect.get(window,"warmSteps"))).toEqual(["sdk"]);
+    expect(await frame.evaluate(() => Reflect.get(window,"warmSteps"))).toEqual([]);
+    expect(providerLoads).toBe(0);
     const layers = map.getByRole("button",{name:"เลเยอร์",exact:true});
     if(await layers.getAttribute("aria-expanded")!=="true") await layers.click();
     await map.getByRole("combobox",{name:"เลือกแผนที่ฐาน"}).selectOption("longdo-political");
     await expect(map).toHaveAttribute("data-active-base-map","longdo-political");
-    expect(await frame.evaluate(() => Reflect.get(window,"warmSteps"))).toEqual(["sdk","activate:political"]);
+    expect(await frame.evaluate(() => Reflect.get(window,"warmSteps"))).toEqual(["activate"]);
+    expect(providerLoads).toBe(1);
     expect(frameLoads).toBe(1);
     expect(await pin.evaluate((p,prior)=>p===prior,earlierPin)).toBe(true);
   } finally {

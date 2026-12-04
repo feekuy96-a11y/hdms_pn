@@ -127,18 +127,13 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     onFailure(phase);
   }
 
-  function sync(type: "init" | "view" | "prewarm" | "activate") {
+  function sync(type: "init" | "view" | "activate") {
     if (closed || failed || !iframe.contentWindow) return;
-    if (type === "prewarm") {
-      // Do not send the viewport or any location before a vector selection.
-      iframe.contentWindow.postMessage({ channel: CHANNEL, type, key, profile }, RENDERER_ORIGIN);
-      return;
-    }
     const {lat, lng} = map.getCenter();
     iframe.contentWindow.postMessage({
       channel: CHANNEL, type, lat, lon: lng, zoom: map.getZoom(),
       ...(type === "init" ? { key, profile } : {}),
-      ...(type === "activate" ? { profile } : {}),
+      ...(type === "activate" ? { key, profile } : {}),
       ...(generation ? { generation, profile } : {}),
     }, RENDERER_ORIGIN);
   }
@@ -154,19 +149,17 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     if (event.data.type === "listen" && !connected) {
       connected = true;
       clearTimeout(timeout);
-      if (warming && event.data.sdkWarmup !== 1) return fail("renderer-reported-failure");
+      if (warming) {
+        if (event.data.rendererStandby !== 1) return fail("renderer-reported-failure");
+        iframe.dataset.hdmsLongdoVector = "standby";
+        timeout = setTimeout(() => fail("handshake-timeout"), WARM_WINDOW_MS);
+        return; // no message, key, or viewport before explicit layer selection
+      }
       timeout = setTimeout(() => fail("paint-timeout"), VECTOR_PAINT_TIMEOUT_MS);
-      sync(warming ? "prewarm" : "init");
+      sync("init");
     }
     if (event.data.type === "failed" && connected) return fail("renderer-reported-failure", boundedRendererReason(event.data.reason));
-    if (warming) {
-      if (event.data.type === "warm" && connected && iframe.dataset.hdmsLongdoVector === "warming") {
-        iframe.dataset.hdmsLongdoVector = "standby";
-        clearTimeout(timeout);
-        timeout = setTimeout(() => fail("paint-timeout"), WARM_WINDOW_MS);
-      }
-      return;
-    }
+    if (warming) return;
     if (event.data.type !== "painted" || !connected || ready) return;
     ready = true;
     if (!active) switchable = combined && event.data.profileSwitch === 1;

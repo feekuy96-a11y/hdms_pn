@@ -15,13 +15,11 @@
   const send = (type, reason) => window.parent.postMessage({
     channel, type, profile: currentProfile,
     ...(generation ? { generation } : {}),
-    ...(type === "listen" ? { sdkWarmup: 1 } : {}),
+    ...(type === "listen" ? { rendererStandby: 1 } : {}),
     ...(type === "painted" && switchProfile ? { profileSwitch: 1 } : {}),
     ...(reason ? { reason } : {}),
   }, origin);
   let started = false;
-  let prewarmed = false;
-  let loadedSdk;
   let map;
   let live = false;
   let failed = false;
@@ -62,10 +60,9 @@
     script.onerror = () => fail("sdk-script-load");
     script.onload = () => {
       if (failed) return;
-      loadedSdk = window.longdo;
-      if (typeof loadedSdk?.Map !== "function") return fail("sdk-unavailable");
-      if (started) createMap(loadedSdk);
-      else send("warm");
+      const sdk = window.longdo;
+      if (typeof sdk?.Map !== "function") return fail("sdk-unavailable");
+      createMap(sdk);
     };
     document.head.append(script);
   }
@@ -266,24 +263,17 @@
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (event.origin !== origin || event.source !== window.parent || data?.channel !== channel) return;
-    if (data.type === "prewarm") {
-      if (!started && !prewarmed && data.profile === profile) {
-        prewarmed = true;
-        start(data.key);
-      }
-      return;
-    }
     if (![data.lat, data.lon, data.zoom].every(Number.isFinite)) return;
-    if (data.type === "init" && !started && !prewarmed && (data.profile ?? "osm") === profile) {
+    if (data.type === "init" && !started && (data.profile ?? "osm") === profile) {
       started = true;
       view = data;
       start(data.key);
     }
-    if (data.type === "activate" && prewarmed && !started && !failed && profiles.includes(data.profile)) {
+    if (data.type === "activate" && !started && !failed && profiles.includes(data.profile)) {
       started = true;
       currentProfile = data.profile;
       view = data;
-      if (loadedSdk) createMap(loadedSdk);
+      start(data.key);
     }
     if (data.type === "view" && started && (!generation || (data.generation === generation && data.profile === currentProfile))) {
       view = data;
