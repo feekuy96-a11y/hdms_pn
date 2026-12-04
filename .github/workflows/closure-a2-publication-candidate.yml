@@ -35,6 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           psql -X -f tools/closure-a2/single-action-publication.spec.sql
+          psql -X -f tools/closure-a2/shared-media-barrier.spec.sql
           sql="SET ROLE service_role; SELECT public.doh_publish_closure_a2('event-race',fixture_draft('event-race'),fixture_public('race'),fixture_expire());"
           psql -X -v ON_ERROR_STOP=1 -qtAc "$sql" > "$RUNNER_TEMP/closure-a" &
           pid_a=$!
