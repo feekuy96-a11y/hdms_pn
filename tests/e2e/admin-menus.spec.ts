@@ -1059,12 +1059,22 @@ const offlineFormFixture = {
 const keepOfflineLabel = "เก็บไว้ในฟอร์มนี้ (ยังไม่ส่ง)";
 const legacyDraftKey = "hdms_admin_map_draft_v1";
 
+// Area lookups use POST through hdms-api but are read-only. Stub the geocoders
+// explicitly so edits without a save still fail on any recorded write.
+function offlineGeocoderResponse(action: string) {
+  return action === "reverseGeocodeGoogleAction" || action === "reverseGeocodeLongdoAction"
+    ? { configured: false, available: false }
+    : null;
+}
+
 async function setupOfflineAdmin(page: import("@playwright/test").Page, origin: string) {
   const writes: string[] = [];
   await page.route("**/*", async request => {
     const u = new URL(request.request().url());
     if (u.pathname === "/functions/v1/hdms-api") {
       const action: string = request.request().postDataJSON()?.action ?? "";
+      const geocoder = offlineGeocoderResponse(action);
+      if (geocoder) return request.fulfill({ json: geocoder });
       if (!action.startsWith("get") && !action.startsWith("proxy")) writes.push(action);
       return request.fulfill({ json: action === "upsertRouteAction"
         ? { success: true, savedId: "D-OFFLINE-FIXTURE", systemData: offlineFormFixture }
@@ -1242,7 +1252,8 @@ for (const type of ["flood", "detour"] as const) {
         const action: string = request?.action ?? "";
         if (action === "snapRouteAction") return route.fulfill({ json: request.args });
         if (action === "computeGoogleDetourRouteAction") return route.fulfill({ json: { configured: false } });
-        if (action === "reverseGeocodeGoogleAction") return route.fulfill({ json: {} });
+        const geocoder = offlineGeocoderResponse(action);
+        if (geocoder) return route.fulfill({ json: geocoder });
         if (action && !/^(get|proxy)/.test(action)) writes.push(action);
         return route.fulfill({ json: fixture });
       }
@@ -1476,5 +1487,5 @@ test("new admin route temporarily isolates the draft when picking and restores l
   await expect(legend).toHaveCount(0);
   await expect(canvas.locator(".doh-draft-endpoint")).toHaveCount(0);
   await expect.poll(hasOperationalLines).toBe(true);
-  expect(writes.filter(action => action !== "reverseGeocodeGoogleAction")).toEqual([]);
+  expect(writes).toEqual([]);
 });
