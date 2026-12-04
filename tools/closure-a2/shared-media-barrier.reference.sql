@@ -37,10 +37,10 @@ CREATE FUNCTION public.doh_reserve_closure_a2_photos(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $reserve$
 DECLARE v_existing hdms_a2_private.closure_media_pending%ROWTYPE;
-DECLARE v_slot text;
-DECLARE v_path uuid;
-DECLARE v_job uuid;
-DECLARE v_status jsonb;
+v_slot text;
+v_path uuid;
+v_job uuid;
+v_status jsonb;
 BEGIN
   IF p_actor_id IS NULL OR p_event_id IS NULL OR p_draft->>'eventId' IS DISTINCT FROM p_event_id
     OR pg_catalog.jsonb_typeof(p_photo_intent) IS DISTINCT FROM 'object'
@@ -49,77 +49,7 @@ BEGIN
   END IF;
   IF NOT (p_photo_intent ? 'A' OR p_photo_intent ? 'B') OR EXISTS (
     SELECT 1 FROM pg_catalog.jsonb_each_text(p_photo_intent) f
-    WHERE f.key NOT IN ('A','B') OR f.value IS NULL OR f.value !~ '^[0-9a-f]{64}
-  p_event_id text,p_side text,p_job_id uuid,p_path text
-) RETURNS boolean
-LANGUAGE sql SECURITY DEFINER SET search_path=''
-AS $lookup$
-  SELECT EXISTS (SELECT 1 FROM hdms_a2_private.closure_media_slot s
-    JOIN hdms_a2_private.closure_media_pending p USING(event_id)
-    WHERE s.event_id=p_event_id AND s.side=p_side AND s.job_id=p_job_id AND s.staged_path=p_path
-      AND p.expires_at>pg_catalog.clock_timestamp());
-$lookup$;
-REVOKE ALL ON FUNCTION public.doh_lookup_closure_a2_photo(text,text,uuid,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.doh_lookup_closure_a2_photo(text,text,uuid,text) TO service_role;
-
--- Called by the existing shared worker only after the same manifest produced a finalized Drive URL.
--- Both the worker lookup and completion must use exact persisted event/side/job/path ownership.
-CREATE FUNCTION public.doh_complete_closure_a2_photo(
-  p_event_id text,p_side text,p_job_id uuid,p_path text,p_drive_url text
-) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
-AS $fn$
-DECLARE
-  v_pending hdms_a2_private.closure_media_pending%ROWTYPE;
-  v_slot hdms_a2_private.closure_media_slot%ROWTYPE;
-  v_publication jsonb;
-  v_a text;
-  v_b text;
-BEGIN
-  IF p_drive_url IS NULL OR p_drive_url !~ '^https://lh3\.googleusercontent\.com/d/[a-zA-Z0-9_-]{10,200}$' THEN
-    RETURN pg_catalog.jsonb_build_object('status','blocked');
-  END IF;
-  SELECT * INTO v_pending FROM hdms_a2_private.closure_media_pending p
-    WHERE p.event_id=p_event_id FOR UPDATE;
-  IF NOT FOUND THEN RETURN pg_catalog.jsonb_build_object('status','blocked'); END IF;
-  SELECT * INTO v_slot FROM hdms_a2_private.closure_media_slot s
-    WHERE s.event_id=p_event_id AND s.side=p_side AND s.job_id=p_job_id AND s.staged_path=p_path;
-  IF NOT FOUND OR (v_slot.drive_url IS NOT NULL AND v_slot.drive_url IS DISTINCT FROM p_drive_url) THEN
-    RETURN pg_catalog.jsonb_build_object('status','blocked');
-  END IF;
-  -- Never publish an expired pending save; never revive a previously revoked notice.
-  IF v_pending.expires_at<=pg_catalog.clock_timestamp() THEN
-    RETURN pg_catalog.jsonb_build_object('status','inactive');
-  END IF;
-  IF v_slot.drive_url IS NULL THEN
-    UPDATE hdms_a2_private.closure_media_slot SET drive_url=p_drive_url
-      WHERE event_id=p_event_id AND side=p_side;
-  END IF;
-  IF EXISTS (SELECT 1 FROM hdms_a2_private.closure_media_slot s WHERE s.event_id=p_event_id AND s.drive_url IS NULL) THEN
-    RETURN pg_catalog.jsonb_build_object('status','pending');
-  END IF;
-  SELECT max(s.drive_url) FILTER (WHERE s.side='A'), max(s.drive_url) FILTER (WHERE s.side='B')
-    INTO v_a,v_b FROM hdms_a2_private.closure_media_slot s WHERE s.event_id=p_event_id;
-  v_publication:=public.doh_publish_closure_a2(p_event_id,v_pending.draft,v_pending.public_fields,v_pending.expires_at);
-  IF v_publication->>'status' <> 'published' THEN RETURN v_publication; END IF;
-  IF v_publication->>'replayed'='true' THEN
-    -- An unrelated notice previously published without the same photos is never modified.
-    IF NOT EXISTS (SELECT 1 FROM public.doh_public_road_closure_notices n
-      WHERE n.id=(v_publication->>'noticeId')::uuid
-        AND n.start_photo_url IS NOT DISTINCT FROM v_a AND n.end_photo_url IS NOT DISTINCT FROM v_b) THEN
-      RETURN pg_catalog.jsonb_build_object('status','exists');
-    END IF;
-  ELSE
-    UPDATE public.doh_public_road_closure_notices
-      SET start_photo_url=v_a,end_photo_url=v_b WHERE id=(v_publication->>'noticeId')::uuid;
-  END IF;
-  RETURN v_publication;
-END;
-$fn$;
-REVOKE ALL ON FUNCTION public.doh_complete_closure_a2_photo(text,text,uuid,text,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.doh_complete_closure_a2_photo(text,text,uuid,text,text) TO service_role;
-COMMIT;
-
+    WHERE f.key NOT IN ('A','B') OR f.value IS NULL OR f.value !~ '^[0-9a-f]{64}$'
   ) THEN
     RETURN pg_catalog.jsonb_build_object('status','blocked');
   END IF;
@@ -181,6 +111,42 @@ AS $status$
 $status$;
 REVOKE ALL ON FUNCTION public.doh_get_closure_a2_photo_progress(uuid,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.doh_get_closure_a2_photo_progress(uuid,text) TO service_role;
+
+-- Attach the same shared MEDIA outbox record only after a trusted Edge upload.
+CREATE FUNCTION public.doh_queue_closure_a2_photo(
+  p_actor_id uuid,p_event_id text,p_side text,p_job_id uuid,p_path text,p_staged_url text
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $queue$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM hdms_a2_private.closure_media_pending p
+    JOIN hdms_a2_private.closure_media_slot s USING(event_id)
+    WHERE p.event_id=p_event_id AND p.actor_id=p_actor_id AND s.side=p_side AND s.job_id=p_job_id
+      AND s.staged_path=p_path AND s.drive_url IS NULL AND p.expires_at>pg_catalog.clock_timestamp()) THEN RETURN false; END IF;
+  INSERT INTO public.doh_external_jobs(id,kind,payload)
+  VALUES (p_job_id,'MEDIA',pg_catalog.jsonb_build_object('path',p_path,'url',p_staged_url,
+    'fileName', 'road-closure-'||p_side||'.jpg','ownerType','CLOSURE_A2','ownerId',p_event_id,
+    'closureSide',p_side,'mimeType','image/jpeg')) ON CONFLICT(id) DO NOTHING;
+  RETURN EXISTS (SELECT 1 FROM public.doh_external_jobs WHERE id=p_job_id AND kind='MEDIA'
+    AND payload->>'path'=p_path AND payload->>'ownerId'=p_event_id AND payload->>'closureSide'=p_side
+    AND payload->>'ownerType'='CLOSURE_A2');
+END;
+$queue$;
+REVOKE ALL ON FUNCTION public.doh_queue_closure_a2_photo(uuid,text,text,uuid,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.doh_queue_closure_a2_photo(uuid,text,text,uuid,text,text) TO service_role;
+
+CREATE FUNCTION public.doh_publish_closure_a2_without_selected_photos(
+  p_event_id text,p_draft jsonb,p_public jsonb,p_expires_at timestamptz
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $safe$
+BEGIN
+  -- The same reservation lock orders this request with photo-backed saves.
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hdms-a2-media:'||p_event_id,0));
+  IF EXISTS (SELECT 1 FROM hdms_a2_private.closure_media_pending p WHERE event_id=p_event_id) THEN
+    RETURN pg_catalog.jsonb_build_object('status','exists');
+  END IF;
+  RETURN public.doh_publish_closure_a2(p_event_id,p_draft,p_public,p_expires_at);
+END;
+$safe$;
+REVOKE ALL ON FUNCTION public.doh_publish_closure_a2_without_selected_photos(text,jsonb,jsonb,timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.doh_publish_closure_a2_without_selected_photos(text,jsonb,jsonb,timestamptz) TO service_role;
 
 CREATE FUNCTION public.doh_lookup_closure_a2_photo(
   p_event_id text,p_side text,p_job_id uuid,p_path text

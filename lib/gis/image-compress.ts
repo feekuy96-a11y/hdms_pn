@@ -34,7 +34,8 @@ export function compressImageToBase64(file: File, maxDimension = 1200, quality =
  */
 export async function compressImageToAdaptiveBase64(
   file: File,
-  maxSizeBytes = 300 * 1024
+  maxSizeBytes = 300 * 1024,
+  formatPreference?: "jpeg",
 ): Promise<{ dataUrl: string; sizeBytes: number; format?: "webp" | "jpeg" }> {
   // สร้าง image element จากไฟล์
   const dataUrlOriginal = await new Promise<string>((resolve, reject) => {
@@ -61,7 +62,7 @@ export async function compressImageToAdaptiveBase64(
   } catch {
     supportsWebp = false;
   }
-  const preferredMime = supportsWebp ? "image/webp" : "image/jpeg";
+  const preferredMime = supportsWebp && formatPreference!=="jpeg" ? "image/webp" : "image/jpeg";
 
   // ลำดับขั้นตอนการลดขนาด: [maxDimension, quality]
   const stages: Array<[number, number]> = [

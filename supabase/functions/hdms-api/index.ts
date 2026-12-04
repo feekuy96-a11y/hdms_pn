@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
 import { closureImportDraft } from "./closure-import-draft.ts";
+import { certifyClosureJpeg } from "./closure-photo-jpeg.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -538,16 +539,39 @@ async function callAppsScript(action: string, payload: Record<string, unknown>, 
   return result;
 }
 
-async function uploadExternalMedia(payload: any) {
+type ClosureUploadSlot = {actorId:string;eventId:string;side:"A"|"B";jobId:string;path:string};
+async function uploadExternalMedia(payload: any,slot?:ClosureUploadSlot) {
   const { mimeType, bytes } = decodeImageDataUrl(payload.dataUrl);
   const url = text(Deno.env.get("SUPABASE_URL"), "Supabase URL");
   const key = text(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), "Service role key");
   const db = createClient(url, key, { auth: { persistSession: false } });
   const ext = mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1];
-  const path = `${crypto.randomUUID()}.${ext}`;
+  const path = slot?.path ?? `${crypto.randomUUID()}.${ext}`;
+  if (slot) {
+    const found = await db.from("doh_external_jobs").select("id").eq("id",slot.jobId).maybeSingle();
+    if (found.error) fail("ยังตรวจสถานะรูปเดิมไม่ได้",502);
+    if (found.data) return {mediaId:path};
+  }
   const { error } = await db.storage.from("hdms-media-staging").upload(path, bytes, { contentType: mimeType, upsert: false });
-  if (error) fail("ไม่สามารถพักรูปใน Supabase ได้", 502);
+  if (error) {
+    if (!slot) fail("ไม่สามารถพักรูปใน Supabase ได้", 502);
+    const prior = await db.storage.from("hdms-media-staging").download(path);
+    if (prior.error || !prior.data) fail("ไม่สามารถพักรูปปิดทางได้",502);
+    const priorBytes = new Uint8Array(await prior.data!.arrayBuffer());
+    if (priorBytes.length!==bytes.length || !priorBytes.every((v,i)=>v===bytes[i])) {
+      fail("รูปที่พักไว้ไม่ตรงกับคำขอรอบนี้",409);
+    }
+  }
   const publicUrl = db.storage.from("hdms-media-staging").getPublicUrl(path).data.publicUrl;
+  if (slot) {
+    const response = await db.rpc("doh_queue_closure_a2_photo", {
+      p_actor_id:slot.actorId,p_event_id:slot.eventId,p_side:slot.side,p_job_id:slot.jobId,p_path:path,p_staged_url:publicUrl,
+    });
+    // Do not delete on an ambiguous response: a successful queue or another identical
+    // concurrent retry may have already committed this exact job.
+    if (response.error || response.data!==true) fail("ยังยืนยันคิวรูปปิดทางไม่ได้",502);
+    return {mediaId:path};
+  }
   const queued = await db.from("doh_external_jobs").insert({ kind: "MEDIA", payload: {
     path, url: publicUrl, fileName: payload.fileName, ownerType: payload.ownerType,
     ownerId: payload.ownerId, mimeType,
@@ -713,7 +737,8 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const authorization = req.headers.get("Authorization");
     const isClosureDraftAction = action === "getClosureDraftAction" || action === "saveClosureDraftAction";
-    const isClosurePublicationAction = action === "publishClosureNoticeAction";
+    const isClosurePublicationAction = action === "publishClosureNoticeAction" || action === "getClosurePublicationAction";
+    let closureActorId: string | undefined;
     if (isClosurePublicationAction && Deno.env.get("HDMS_CLOSURE_PUBLICATION_ENABLED") !== "true") {
       return reply({ error: "ยังไม่เปิดการเผยแพร่ประกาศปิดทาง" }, 503);
     }
@@ -731,6 +756,8 @@ Deno.serve(async (req) => {
         return reply({ error: "บัญชีนี้ไม่มีสิทธิ์เผยแพร่ประกาศปิดทาง" }, 403);
       }
       if (!serviceKey) return reply({ error: "ช่องทางจัดการร่างปิดทางยังไม่พร้อม" }, 503);
+      closureActorId=data.user.id??undefined;
+      if (isClosurePublicationAction && !closureActorId) return reply({error:"ยังยืนยันบัญชีผู้เผยแพร่ไม่ได้"},401);
     }
     // Legacy public reads and other actions retain their established behavior. Never send the server-only service key to clients.
     const mutation = !READ_ONLY_EDGE_ACTIONS.has(action);
@@ -957,7 +984,12 @@ Deno.serve(async (req) => {
       return reply({ success: true });
     }
     if (action === "syncReportingRowAction") return reply(await syncReportingRow(p));
-    if (isClosurePublicationAction) {
+    if (action === "getClosurePublicationAction") {
+      const eventId = text(p?.eventId,"Event ID");
+      if(eventId.length>128) return reply({error:"เหตุการณ์ไม่ถูกต้อง"},422);
+      return reply(await check(db.rpc("doh_get_closure_a2_photo_progress",{p_actor_id:closureActorId,p_event_id:eventId})));
+    }
+    if (action === "publishClosureNoticeAction") {
       const eventId = text(p?.eventId, "Event ID");
       const draft = closureImportDraft(p?.draft, eventId);
       const expiresAt = p?.expiresAt;
@@ -969,14 +1001,49 @@ Deno.serve(async (req) => {
           !Number.isFinite(parsedExpires) || !Number.isFinite(starts) || starts > Date.now()) {
         return reply({error:"ตรวจแนวปิดทาง สายทาง และวันเวลาเริ่มปิด/หมดอายุ"}, 422);
       }
-      // Fail closed while the shared upload/promotion completion barrier is not bound.
-      if (draft.a.photo || draft.b.photo) {
-        return reply({error:"ยังไม่พร้อมเผยแพร่รูป A/B ผ่านช่องทางจัดเก็บเดิม"}, 503);
+      const publicFields = { route_label: `ทล.${draft.route.trim()}`, start_label: `กม.${draft.a.km}`,
+        end_label: `กม.${draft.b.km}`, notice: "ปิดการจราจรทั้งสองทิศทาง" };
+      const selected = p?.selectedMedia;
+      if (selected && (typeof selected!=="object" || Object.keys(selected).some(key=>key!=="A"&&key!=="B"))) {
+        return reply({error:"รูปปิดทางไม่ตรงจุด"},422);
       }
-      const result = await check(db.rpc("doh_publish_closure_a2", {
-        p_event_id: eventId, p_draft: draft, p_expires_at: expiresAt,
-        p_public: { route_label: `ทล.${draft.route.trim()}`, start_label: `กม.${draft.a.km}`,
-          end_label: `กม.${draft.b.km}`, notice: "ปิดการจราจรทั้งสองทิศทาง" },
+      const photos: Partial<Record<"A"|"B",string>> = {};
+      const hashes: Partial<Record<"A"|"B",string>> = {};
+      try {
+        for (const side of ["A","B"] as const) {
+          const candidate=selected?.[side];
+          if (candidate===undefined) continue;
+          if (typeof candidate!=="string" || candidate!==draft[side.toLowerCase() as "a"|"b"].photo) throw new Error("Wrong slot");
+          photos[side]=await certifyClosureJpeg(candidate);
+          hashes[side]=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(photos[side]!)))]
+            .map(x=>x.toString(16).padStart(2,"0")).join("");
+        }
+      } catch { return reply({error:"ตรวจรูปที่เลือกเผยแพร่ไม่สำเร็จ"},422); }
+      if (Object.keys(photos).length) {
+        const reserved = await check(db.rpc("doh_reserve_closure_a2_photos", {
+          p_actor_id:closureActorId,p_event_id:eventId,p_draft:draft,p_public:publicFields,
+          p_expires_at:expiresAt,p_photo_intent:hashes,
+        }));
+        if (reserved?.status !== "pending") return reply(reserved??{status:"unknown"});
+        if (!Array.isArray(reserved.slots) || reserved.slots.length!==Object.keys(photos).length ||
+            new Set(reserved.slots.map((slot:any)=>slot.side)).size!==reserved.slots.length) {
+          return reply({error:"คิวรูปไม่ตรงจุด"},503);
+        }
+        for(const reservation of reserved.slots) {
+          const side=reservation.side;
+          if ((side!=="A"&&side!=="B") || !photos[side] || typeof reservation.path!=="string" ||
+              !/^[a-f0-9-]{36}\.jpg$/.test(reservation.path) || !/^[a-f0-9-]{36}$/.test(String(reservation.jobId))) {
+            return reply({error:"คิวรูปไม่ตรงจุด"},503);
+          }
+          if (!reservation.promoted) await uploadExternalMedia({dataUrl:photos[side]},{
+            actorId:closureActorId!,eventId,side,jobId:reservation.jobId,path:reservation.path,
+          });
+        }
+        scheduleExternalJobs(db);
+        return reply({status:"pending"},202);
+      }
+      const result = await check(db.rpc("doh_publish_closure_a2_without_selected_photos", {
+        p_event_id: eventId, p_draft: draft, p_expires_at: expiresAt, p_public:publicFields,
       }));
       return reply(result);
     }

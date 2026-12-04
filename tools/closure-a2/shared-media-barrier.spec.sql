@@ -1,4 +1,5 @@
 \set ON_ERROR_STOP on
+CREATE TABLE public.doh_external_jobs (id uuid PRIMARY KEY,kind text NOT NULL,payload jsonb NOT NULL);
 \i tools/closure-a2/shared-media-barrier.reference.sql
 INSERT INTO public.doh_flood_events(id) VALUES ('event-photos');
 INSERT INTO public.doh_event_segments VALUES ('event-photos','test-flood');
@@ -58,11 +59,16 @@ BEGIN
   first_call:=public.doh_reserve_closure_a2_photos(actor,'event-reserve',fixture_draft('event-reserve'),fixture_public('reserve'),fixture_expire(),intent);
   second_call:=public.doh_reserve_closure_a2_photos(actor,'event-reserve',fixture_draft('event-reserve')||'{"savedAt":"retry"}',fixture_public('reserve'),fixture_expire(),intent);
   ASSERT first_call->>'status'='pending' AND second_call=first_call AND jsonb_array_length(first_call->'slots')=2;
+  ASSERT public.doh_publish_closure_a2_without_selected_photos('event-reserve',fixture_draft('event-reserve'),fixture_public('reserve'),fixture_expire())->>'status'='exists';
   ASSERT public.doh_reserve_closure_a2_photos(different,'event-reserve',fixture_draft('event-reserve'),fixture_public('reserve'),fixture_expire(),intent)->>'status'='exists';
   ASSERT public.doh_get_closure_a2_photo_progress(different,'event-reserve')->>'status'='missing';
   ASSERT public.doh_get_closure_a2_photo_progress(actor,'event-reserve')=jsonb_build_object('status','pending','ready',0);
   current_slot:=first_call #> '{slots,0}';
   ASSERT current_slot->>'side'='A';
+  ASSERT NOT public.doh_queue_closure_a2_photo(different,'event-reserve','A',(current_slot->>'jobId')::uuid,current_slot->>'path','fixture-url');
+  ASSERT NOT public.doh_queue_closure_a2_photo(actor,'event-reserve','B',(current_slot->>'jobId')::uuid,current_slot->>'path','fixture-url');
+  ASSERT public.doh_queue_closure_a2_photo(actor,'event-reserve','A',(current_slot->>'jobId')::uuid,current_slot->>'path','fixture-url');
+  ASSERT public.doh_queue_closure_a2_photo(actor,'event-reserve','A',(current_slot->>'jobId')::uuid,current_slot->>'path','fixture-url');
   ASSERT public.doh_complete_closure_a2_photo('event-reserve','A',(current_slot->>'jobId')::uuid,current_slot->>'path','https://lh3.googleusercontent.com/d/fixture_reserve_a')->>'status'='pending';
   ASSERT public.doh_get_closure_a2_photo_progress(actor,'event-reserve')=jsonb_build_object('status','pending','ready',1);
   current_slot:=first_call #> '{slots,1}';
