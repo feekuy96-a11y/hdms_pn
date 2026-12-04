@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
+import { closureImportDraft } from "../../../lib/closure-import-draft.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -20,6 +21,9 @@ const detourDir = (value: unknown) => {
   fail("Invalid detour direction; refusing to overwrite it with two-way", 422);
 };
 const typeTable = (type: unknown) => type === "FLOOD" ? "doh_flood_routes" : type === "DETOUR" ? "doh_detour_routes" : fail("Invalid record type");
+const stableJson = (value: any): string => JSON.stringify(value, (_key, item) =>
+  item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
 
 const googleCoordPair = (value: unknown, label: string): [number, number] => {
   if (!Array.isArray(value) || value.length !== 2) fail(`Invalid ${label} coordinate`, 422);
@@ -915,6 +919,26 @@ Deno.serve(async (req) => {
       return reply({ success: true });
     }
     if (action === "syncReportingRowAction") return reply(await syncReportingRow(p));
+    if (action === "getClosureDraftAction" || action === "saveClosureDraftAction") {
+      const eventId = text(p?.eventId, "Event ID");
+      if (eventId.length > 128) fail("Invalid event ID", 422);
+      if (action === "saveClosureDraftAction") {
+        const draft = closureImportDraft(p?.draft, eventId);
+        if (!draft || JSON.stringify(draft).length > 1_050_000) fail("ตรวจหลัก กม. แนว A–B และทิศทางของร่าง", 422);
+        const parent = await check(db.from("doh_flood_events").select("id").eq("id", eventId).maybeSingle());
+        if (!parent) fail("ไม่พบเหตุการณ์ที่ผูกกับร่าง", 404);
+        // Insert only. A repeated request or an existing notice must never update an old record.
+        const { error } = await db.from("doh_road_closure_records").insert({ event_id: eventId, payload: draft });
+        if (error && error.code !== "23505") fail("บันทึกร่างปิดทางไม่สำเร็จ", 422);
+      }
+      const stored = await check(db.from("doh_road_closure_records").select("event_id,payload,revision").eq("event_id", eventId).maybeSingle());
+      if (!stored) return reply({ status: "missing", eventId });
+      if (action === "saveClosureDraftAction") {
+        const requested = closureImportDraft(p?.draft, eventId);
+        if (stableJson(stored.payload) !== stableJson(requested)) return reply({ status: "exists", eventId });
+      }
+      return reply({ status: "draft", eventId, payload: stored.payload, revision: stored.revision });
+    }
     if (action === "retryExternalJobAction") {
       const jobId = text(p, "Job ID");
       if (!/^[0-9a-f-]{36}$/i.test(jobId)) fail("Invalid job ID");

@@ -10,14 +10,16 @@ import { compressImageToAdaptiveBase64 } from "@/lib/gis/image-compress";
 import { parseRouteCoordinates } from "@/components/public/public-route-helpers";
 import { readLocalClosure, safeLocalPhoto, saveLocalClosure, type ClosureCoordinate, type ClosureStop, type LocalClosureRecord } from "@/lib/closure-local-record";
 import { LocalClosureMap } from "./LocalClosureMap";
+import { invokeHdms } from "@/lib/hdms-api";
+import { closureImportDraft } from "@/lib/closure-import-draft";
 
 const field="min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)]";
 const button="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-subtle)] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60";
 const newStop=(): ClosureStop=>({position:null,km:"",area:"",landmark:"",photo:""});
 const kmValue=(value:string)=>{const m=value.match(/^(\d{1,4})\+(\d{3})$/);return m ? +m[1]*1000 + +m[2] : -1;};
 
-export function AdminLocalClosureForm({ incident, data, eventId }: {
-  incident: FloodRoute; data: SystemDataPayload; eventId: string;
+export function AdminLocalClosureForm({ incident, data, eventId, confirmedImportEventId = null }: {
+  incident: FloodRoute; data: SystemDataPayload; eventId: string; confirmedImportEventId?: string | null;
 }) {
   const [open,setOpen]=useState(false);
   const [record,setRecord]=useState<LocalClosureRecord>(()=>readLocalClosure(eventId)??{
@@ -28,6 +30,8 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
   const [pick,setPick]=useState<"A"|"B"|null>(null);
   const [busy,setBusy]=useState(false);
   const [feedback,setFeedback]=useState("");
+  const [importFeedback,setImportFeedback]=useState("");
+  const [importBusy,setImportBusy]=useState(false);
   const center=useMemo<ClosureCoordinate|null>(()=>
     Number.isFinite(incident.lon_start)&&Number.isFinite(incident.lat_start) ? [incident.lon_start,incident.lat_start] : null,
   [incident.lon_start,incident.lat_start]);
@@ -101,11 +105,38 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
     catch {setFeedback("บันทึกไม่ได้ พื้นที่จัดเก็บของเบราว์เซอร์อาจเต็มหรือถูกปิด");}
   }
 
+  async function importDraft() {
+    if (!confirmedImportEventId || importBusy || !saved) return;
+    const draft = closureImportDraft({...record, roadMode:"MAP_AB", direction:"BOTH"}, confirmedImportEventId);
+    if (!draft) {setImportFeedback("ตรวจหลัก กม. แนวถนน A–B และทิศทางก่อนนำเข้า");return;}
+    setImportBusy(true);setImportFeedback("กำลังบันทึกร่าง");
+    try {
+      const result = await invokeHdms<{status:string;payload?:LocalClosureRecord}>("saveClosureDraftAction",[{eventId:confirmedImportEventId,draft}]);
+      setImportFeedback(result.status === "draft" ? "บันทึกร่างแล้ว ข้อมูลนี้ยังไม่แสดงบนหน้าประชาชน" :
+        result.status === "exists" ? "มีข้อมูลปิดทางของเหตุการณ์นี้แล้ว ระบบไม่เขียนทับ" : "ยังยืนยันผลบันทึกไม่ได้");
+    } catch {setImportFeedback("บันทึกไม่สำเร็จ กรุณาตรวจข้อมูลล่าสุดก่อนลองใหม่");}
+    finally {setImportBusy(false);}
+  }
+
+  async function loadDraft() {
+    if (!confirmedImportEventId || importBusy) return;
+    setImportBusy(true);setImportFeedback("กำลังโหลดร่าง");
+    try {
+      const result = await invokeHdms<{status:string;payload?:LocalClosureRecord}>("getClosureDraftAction",[{eventId:confirmedImportEventId}]);
+      const loaded = result.payload && closureImportDraft(result.payload,confirmedImportEventId);
+      if (result.status === "draft" && loaded) {
+        setRecord(loaded);setSaved(true);setOpen(true);setImportFeedback("โหลดร่างจาก Supabase แล้ว");
+      } else setImportFeedback("ยังไม่มีร่างที่โหลดได้");
+    } catch {setImportFeedback("โหลดร่างจาก Supabase ไม่สำเร็จ");}
+    finally {setImportBusy(false);}
+  }
+
   return <section aria-label="ข้อมูลปิดการจราจร" className="mt-4 grid gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-[var(--text-primary)]">
     <h4 className="flex items-center gap-2 text-sm font-bold"><Construction size={18} aria-hidden="true"/>ข้อมูลปิดการจราจร</h4>
     <p className="text-xs text-[var(--text-secondary)]">ปิดทั้งสองทิศทาง · ข้อมูลอยู่ในเบราว์เซอร์นี้ ไม่เปลี่ยนแผนที่ของผู้ใช้คนอื่น</p>
     {!open ? <div className="flex flex-wrap gap-2">
       <button className={button} type="button" onClick={()=>setOpen(true)}>{saved?"แก้ไขข้อมูลปิดการจราจร":"กรอกข้อมูลปิดการจราจร"}</button>
+      {confirmedImportEventId&&<button className={button} type="button" disabled={importBusy} onClick={()=>void loadDraft()}>โหลดร่างจาก Supabase</button>}
     </div> : <form className="grid gap-4" onSubmit={save}>
       <div className="flex flex-wrap gap-2">
         {(["A","B"] as const).map(side=><button type="button" key={side} className={button} aria-pressed={pick===side} disabled={busy}
@@ -147,6 +178,11 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
         <button type="button" className={button} disabled={busy} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
       </div>
       {feedback&&<p role="status" className="text-sm">{feedback}</p>}
+      {confirmedImportEventId&&<div className="grid gap-2">
+        <button type="button" className={button} disabled={!saved||busy||importBusy||Boolean(pick)} onClick={()=>void importDraft()}>นำเข้าเป็น Draft ใหม่</button>
+        <button type="button" className={button} disabled={importBusy} onClick={()=>void loadDraft()}>โหลดร่างจาก Supabase</button>
+        {importFeedback&&<p role="status" className="text-sm">{importFeedback}</p>}
+      </div>}
     </form>}
   </section>;
 }
