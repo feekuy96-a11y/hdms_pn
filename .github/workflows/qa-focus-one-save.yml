@@ -1,0 +1,36 @@
+name: Focus one-Save disposable QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-focus-one-save.yml
+      - components/admin/tabs/OwnerSaveFocusTurn.tsx
+      - supabase/functions/_shared/save-verified-focus-turn.mjs
+      - tests/backend/save-verified-focus-turn.test.mjs
+      - tools/focus-one-save-reference/**
+permissions:
+  contents: read
+jobs:
+  explicit-point:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-owner-one-save-reference'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/backend/save-verified-focus-turn.test.mjs
+      - name: Prove paired compare-and-set and rollback in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-focus-one-save >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-focus-one-save --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-focus-one-save pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec -i hdms-focus-one-save psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 < tools/focus-one-save-reference/fixture.sql

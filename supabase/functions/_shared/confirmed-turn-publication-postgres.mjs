@@ -47,7 +47,7 @@ function receiptOf(r) {
  * transactionally captured, uncached and rechecked for each operation. No binding means no approval.
  */
 const hash = /^[a-f\d]{64}$/;
-async function bindStaffFingerprint(witness, staffFingerprint) {
+export async function bindStaffFingerprint(witness, staffFingerprint) {
   if (typeof witness !== "string" || !hash.test(witness) ||
       typeof staffFingerprint !== "string" || !hash.test(staffFingerprint)) return null;
   const clear = JSON.stringify(["hdms-confirmed-turns:history-bound-staff:v1", witness, staffFingerprint]);
