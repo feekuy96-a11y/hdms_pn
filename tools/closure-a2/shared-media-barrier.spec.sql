@@ -74,7 +74,8 @@ BEGIN
   current_slot:=first_call #> '{slots,1}';
   ASSERT current_slot->>'side'='B';
   final_notice:=public.doh_complete_closure_a2_photo('event-reserve','B',(current_slot->>'jobId')::uuid,current_slot->>'path','https://lh3.googleusercontent.com/d/fixture_reserve_b');
-  ASSERT final_notice->>'status'='published';
-  ASSERT public.doh_get_closure_a2_photo_progress(actor,'event-reserve')=jsonb_build_object('status','published','noticeId',final_notice->>'noticeId');
+  ASSERT final_notice->>'status'='published', 'final notice: '||final_notice::text;
+  ASSERT public.doh_get_closure_a2_photo_progress(actor,'event-reserve')=jsonb_build_object('status','published','noticeId',final_notice->>'noticeId'),
+    'readback: '||public.doh_get_closure_a2_photo_progress(actor,'event-reserve')::text||', final notice: '||final_notice::text;
 END $$;
 RESET ROLE;
