@@ -141,8 +141,8 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     if (event.data.type === "failed" && connected) return fail("renderer-reported-failure", boundedRendererReason(event.data.reason));
     if (event.data.type !== "painted" || !connected || ready) return;
     ready = true;
+    if (!active) switchable = combined && event.data.profileSwitch === 1;
     active = true;
-    switchable = combined && event.data.profileSwitch === 1;
     clearTimeout(timeout);
     if (raster) raster.style.visibility = "hidden";
     if (shield) shield.remove();
