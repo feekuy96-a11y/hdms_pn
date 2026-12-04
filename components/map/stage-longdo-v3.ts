@@ -5,6 +5,7 @@ const RENDERER_ORIGIN = "https://hdms-pattani-longdo-renderer.gentlesparrow16.ch
 const COMBINED_RENDERER_PATH = "/hdms-v3/combined-b50db168/index.html";
 const RENDERER_STARTUP_TIMEOUT_MS = 36_000;
 const VECTOR_PAINT_TIMEOUT_MS = 24_000;
+const WARM_WINDOW_MS = 45_000;
 const CREDIT = '© <a href="https://map.longdo.com/" target="_blank" rel="noopener noreferrer">Longdo Map</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>';
 
 export function longdoVectorKey() {
@@ -46,14 +47,22 @@ export function readLongdoVectorPreview() {
   return readCombinedBasemapMode() || (values.length === 1 && values[0] === "longdo-osm");
 }
 
+export function shouldPrewarmLongdoVector() {
+  if (process.env.NEXT_PUBLIC_HDMS_LONGDO_PREWARM !== "1" || !readCombinedBasemapMode() ||
+    document.visibilityState !== "visible" || typeof WebGL2RenderingContext === "undefined") return false;
+  const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !network?.saveData && !["slow-2g", "2g", "3g"].includes(network?.effectiveType ?? "");
+}
+
 type ReadyCallback = () => void;
 type FailureCallback = (phase: LongdoVectorFailurePhase) => void;
 export type LongdoVectorStage = (() => void) & {
   switchProfile(profile: LongdoVectorProfile, onReady: ReadyCallback, onFailure: FailureCallback): boolean;
+  activateWarm(profile: LongdoVectorProfile, onReady: ReadyCallback, onFailure: FailureCallback): boolean;
 };
 
 /** The SDK runs in one disposable frame, behind Leaflet's unchanged event panes. */
-export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: (phase: LongdoVectorFailurePhase) => void, profile: LongdoVectorProfile = "osm", combined = false): LongdoVectorStage {
+export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: (phase: LongdoVectorFailurePhase) => void, profile: LongdoVectorProfile = "osm", combined = false, warming = false): LongdoVectorStage {
   const container = map.getContainer();
   const oldIsolation = container.style.isolation;
   delete container.dataset.hdmsLongdoVectorFailurePhase;
@@ -69,7 +78,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   iframe.setAttribute("sandbox", "allow-scripts allow-same-origin");
   iframe.referrerPolicy = "origin";
   iframe.setAttribute("aria-hidden", "true");
-  iframe.dataset.hdmsLongdoVector = "pending";
+  iframe.dataset.hdmsLongdoVector = warming ? "warming" : "pending";
   // Legacy individual OSM uses its original hidden staging. Combined mode
   // needs a renderable frame covered by an opaque, noninteractive shield.
   iframe.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:-1;pointer-events:none;";
@@ -106,6 +115,10 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     if (closed || failed) return;
     failed = true;
     clearTimeout(timeout);
+    if (warming) {
+      onFailure(phase);
+      return;
+    }
     // Keep only the bounded phase and chosen profile for post-fallback inspection.
     // Do not copy message payloads or infer a particular provider/WebGL cause.
     container.dataset.hdmsLongdoVectorFailurePhase = phase;
@@ -114,17 +127,23 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     onFailure(phase);
   }
 
-  function sync(type: "init" | "view") {
+  function sync(type: "init" | "view" | "prewarm" | "activate") {
     if (closed || failed || !iframe.contentWindow) return;
+    if (type === "prewarm") {
+      // Do not send the viewport or any location before a vector selection.
+      iframe.contentWindow.postMessage({ channel: CHANNEL, type, key, profile }, RENDERER_ORIGIN);
+      return;
+    }
     const {lat, lng} = map.getCenter();
     iframe.contentWindow.postMessage({
       channel: CHANNEL, type, lat, lon: lng, zoom: map.getZoom(),
       ...(type === "init" ? { key, profile } : {}),
+      ...(type === "activate" ? { profile } : {}),
       ...(generation ? { generation, profile } : {}),
     }, RENDERER_ORIGIN);
   }
   function schedule() {
-    if (!connected || closed || failed) return;
+    if (warming || !connected || closed || failed) return;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => sync("view"));
   }
@@ -135,10 +154,19 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     if (event.data.type === "listen" && !connected) {
       connected = true;
       clearTimeout(timeout);
+      if (warming && event.data.sdkWarmup !== 1) return fail("renderer-reported-failure");
       timeout = setTimeout(() => fail("paint-timeout"), VECTOR_PAINT_TIMEOUT_MS);
-      sync("init");
+      sync(warming ? "prewarm" : "init");
     }
     if (event.data.type === "failed" && connected) return fail("renderer-reported-failure", boundedRendererReason(event.data.reason));
+    if (warming) {
+      if (event.data.type === "warm" && connected && iframe.dataset.hdmsLongdoVector === "warming") {
+        iframe.dataset.hdmsLongdoVector = "standby";
+        clearTimeout(timeout);
+        timeout = setTimeout(() => fail("paint-timeout"), WARM_WINDOW_MS);
+      }
+      return;
+    }
     if (event.data.type !== "painted" || !connected || ready) return;
     ready = true;
     if (!active) switchable = combined && event.data.profileSwitch === 1;
@@ -178,6 +206,19 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   };
 
   return Object.assign(stop, {
+    activateWarm(next: LongdoVectorProfile, nextReady: ReadyCallback, nextFailure: FailureCallback) {
+      if (!warming || !connected || closed || failed || !iframe.contentWindow || !LONGDO_VECTOR_PROFILES.includes(next)) return false;
+      onReady = nextReady;
+      onFailure = nextFailure;
+      warming = false;
+      profile = next;
+      iframe.dataset.hdmsLongdoVector = "pending";
+      iframe.dataset.hdmsLongdoProfile = next;
+      clearTimeout(timeout);
+      timeout = setTimeout(() => fail("paint-timeout"), VECTOR_PAINT_TIMEOUT_MS);
+      sync("activate");
+      return true;
+    },
     switchProfile(next: LongdoVectorProfile, nextReady: ReadyCallback, nextFailure: FailureCallback) {
       if (!switchable || closed || failed || !iframe.contentWindow || !LONGDO_VECTOR_PROFILES.includes(next)) return false;
       onReady = nextReady;
