@@ -81,7 +81,12 @@ test("closure draft remains private to the Admin recording browser",async({ page
   await section.getByLabel("แนบรูปจุด A").setInputFiles({name:"local.png",mimeType:"image/png",buffer:goodPhoto});
   await expect(section.getByRole("img",{name:"รูปจุดปิด A"})).toBeVisible();
   const endpointA=map.getByRole("button",{name:"ต้นทาง กม.0+000",exact:true});
-  if(isMobile)await endpointA.tap();else await endpointA.press("Enter");
+  if(isMobile){
+    await map.scrollIntoViewIfNeeded();
+    await expect(endpointA).toBeInViewport({ratio:0.9});
+    await expect(map.getByRole("button",{name:"ปลายทาง กม.12+000",exact:true})).toBeInViewport({ratio:0.9});
+    await endpointA.tap();
+  }else await endpointA.press("Enter");
   await expect(map.getByRole("img",{name:"รูปจุดเริ่มปิดทาง A"})).toHaveAttribute("src",/^data:image\//);
   await expect(map.getByRole("img",{name:"รูปจุดสิ้นสุดปิดทาง B"})).toHaveCount(0);
   await map.locator(".leaflet-popup-close-button").click();
