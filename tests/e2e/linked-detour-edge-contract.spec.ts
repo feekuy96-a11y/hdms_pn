@@ -218,7 +218,7 @@ function testClosureEdge({ serviceConfigured = true, publicationEnabled = false,
   const expiresAt = "2090-01-01T00:00:00.000Z";
   const publish = (token?: string, withPhoto = false) => handler(new Request("https://example.invalid/hdms-api", {
     method:"POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: JSON.stringify({action:"publishClosureNoticeAction", args:[{eventId:exampleId, draft:{...sample,begins:"2020-01-01T00:00"}, expiresAt,
+    body: JSON.stringify({action:"publishClosureNoticeAction", args:[{eventId:exampleId, draft:{...sample,begins:"2020-01-01T00:00",a:{...sample.a,photo:withPhoto?"data:image/jpeg;base64,QUJD":""},b:{...sample.b,photo:withPhoto?"data:image/jpeg;base64,REVG":""}}, expiresAt,
       selectedMedia:withPhoto?{A:"data:image/jpeg;base64,QUJD",B:"data:image/jpeg;base64,REVG"}:{}}]}),
   }));
   return { call, clients, queries, verifiedTokens, drafts, exampleId, sample, publish, publicationCalls,stagingCalls,mediaCalls };
