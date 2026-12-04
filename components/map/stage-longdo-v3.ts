@@ -48,7 +48,7 @@ export function readLongdoVectorPreview() {
 }
 
 export function shouldPrewarmLongdoVector() {
-  if (process.env.NEXT_PUBLIC_HDMS_LONGDO_PREWARM !== "1" || !readCombinedBasemapMode() ||
+  if (process.env.NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY !== "1" || !readCombinedBasemapMode() ||
     document.visibilityState !== "visible" || typeof WebGL2RenderingContext === "undefined") return false;
   const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   return !network?.saveData && !["slow-2g", "2g", "3g"].includes(network?.effectiveType ?? "");

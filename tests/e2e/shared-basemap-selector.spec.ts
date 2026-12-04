@@ -260,7 +260,7 @@ for (const portal of ["public", "admin"] as const) {
 
 
 test("public map prepares a blank renderer after raster paint and only fetches the SDK after selection", async ({ page, baseURL }) => {
-  test.skip(process.env.NEXT_PUBLIC_HDMS_LONGDO_PREWARM !== "1", "Use the isolated renderer standby fixture");
+  test.skip(process.env.NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY !== "1", "Use the isolated renderer standby fixture");
   const origin = new URL(baseURL!).origin;
   const combined = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site/hdms-v3/combined-b50db168/index.html";
   let frameLoads=0;
