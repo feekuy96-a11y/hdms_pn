@@ -1,0 +1,40 @@
+name: Private split direction CAS QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-private-split-direction-cas.yml
+      - tools/private-split-independent-save/**
+      - supabase/migrations/20261202142500_private_split_detour_tables.sql
+permissions:
+  contents: read
+jobs:
+  disposable-postgres:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/private-split-independent-save'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tools/private-split-independent-save/writer.test.mjs
+      - name: Qualify exact private baseline and side CAS in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-split-cas >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-split-cas --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-split-cas pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          {
+            # No-login baseline names only inside the disposable container; no grants.
+            printf '%s\n' 'create role anon; create role authenticated; create role service_role;'
+            cat supabase/migrations/20261202142500_private_split_detour_tables.sql \
+              tools/private-split-independent-save/direction-cas.reference.sql \
+              tools/private-split-independent-save/direction-cas.fixture.sql
+          } | docker exec -i hdms-split-cas psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
