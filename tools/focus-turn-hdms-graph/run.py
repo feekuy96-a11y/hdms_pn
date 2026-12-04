@@ -20,7 +20,10 @@ def unit(source, pattern):
 
 
 def run(sql):
-    return subprocess.run(PSQL, input=sql, text=True, check=True, capture_output=True).stdout.strip()
+    result = subprocess.run(PSQL, input=sql, text=True, capture_output=True)
+    if result.returncode:
+        raise SystemExit(result.stderr.strip() or f"Disposable psql exited with {result.returncode}")
+    return result.stdout.strip()
 
 
 setup, proof = (HERE / "fixture.sql").read_text().split("-- EXACT MIGRATION DEFINITIONS INSTALLED HERE\n", 1)
@@ -95,7 +98,7 @@ check("missing recorded history coverage is denied", not witness("L"))
 before = witness("Independent")
 check("independent route has a recorded empty-parent stamp", bool(before))
 run("""INSERT INTO doh_event_detour_links(event_id,detour_id,event_direction,detour_direction,position,recommendation)
- VALUES('EM','Independent','A_TO_B','FORWARD',1,'PENDING');
+ VALUES('EM','Independent','A_TO_B','FORWARD',2,'PENDING');
  DELETE FROM doh_event_detour_links WHERE detour_id='Independent';""")
 after = witness("Independent")
 check("empty -> association -> empty cannot reuse the old witness", bool(after) and after != before)
