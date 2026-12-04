@@ -1,0 +1,48 @@
+name: A2 isolated PostgreSQL publication review
+on:
+  pull_request:
+    paths:
+      - 'tools/closure-a2/**'
+      - '.github/workflows/closure-a2-publication-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-sql:
+    runs-on: ubuntu-latest
+    services:
+      pg:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: fixture-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify atomic public projection and simultaneous repeat against isolated PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -f tools/closure-a2/single-action-publication.spec.sql
+          sql="SET ROLE service_role; SELECT public.doh_publish_closure_a2('event-race',fixture_draft('event-race'),fixture_public('race'),fixture_expire());"
+          psql -X -v ON_ERROR_STOP=1 -qtAc "$sql" > "$RUNNER_TEMP/closure-a" &
+          pid_a=$!
+          psql -X -v ON_ERROR_STOP=1 -qtAc "$sql" > "$RUNNER_TEMP/closure-b" &
+          pid_b=$!
+          wait "$pid_a"; wait "$pid_b"
+          a="$(jq -er '.noticeId' "$RUNNER_TEMP/closure-a")"
+          b="$(jq -er '.noticeId' "$RUNNER_TEMP/closure-b")"
+          test "$a" = "$b"
+          test "$(psql -X -qtAc "select count(*) from public.doh_public_road_closure_notices where start_label='race'")" = 1
+          echo "SQL checks passed; same publication ID returned for simultaneous repeat"

@@ -31,6 +31,7 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
   const [busy,setBusy]=useState(false);
   const [feedback,setFeedback]=useState("");
   const [importFeedback,setImportFeedback]=useState("");
+  const [publication,setPublication]=useState({routeLabel:"",startLabel:"",endLabel:"",notice:"",expiry:""});
   const [importBusy,setImportBusy]=useState(false);
   const pendingRef=useRef(false);
   const locked=busy||importBusy;
@@ -120,6 +121,31 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
     finally {pendingRef.current=false;setImportBusy(false);}
   }
 
+  async function publishNotice() {
+    if (!confirmedImportEventId || locked || pendingRef.current || pick) return;
+    const draft = closureImportDraft({...record, roadMode:"MAP_AB", direction:"BOTH", savedAt:new Date().toISOString()}, confirmedImportEventId);
+    const expiresAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(publication.expiry)
+      ? Date.parse(publication.expiry + ":00+07:00") : NaN;
+    if (!draft || !publication.routeLabel.trim() || !publication.startLabel.trim() ||
+        !publication.endLabel.trim() || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      setImportFeedback("กรอกข้อมูลปิดทาง ข้อความสาธารณะ และเวลาสิ้นสุดในอนาคตให้ครบ");return;
+    }
+    pendingRef.current=true;setImportBusy(true);setImportFeedback("กำลังบันทึกและเผยแพร่");
+    try {
+      const result = await invokeHdms<{status:string;noticeId?:string}>("publishClosureNoticeAction",[{
+        eventId:confirmedImportEventId,draft,publication:{routeLabel:publication.routeLabel,startLabel:publication.startLabel,
+          endLabel:publication.endLabel,notice:publication.notice,expiresAt:new Date(expiresAt).toISOString()},
+      }]);
+      setImportFeedback(result.status === "published" && result.noticeId ? "บันทึกและเผยแพร่ประกาศแล้ว" :
+        result.status === "exists" ? "มีรายการต่างจากข้อมูลนี้แล้ว ระบบไม่เขียนทับ" :
+        result.status === "inactive" ? "ประกาศเดิมหมดอายุหรือถูกถอน ระบบไม่ได้เปิดใหม่" : "ยังยืนยันผลเผยแพร่ไม่ได้");
+    } catch (error) {
+      const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
+      setImportFeedback(status === 401 || status === 403 ? "ยังไม่มีเซสชันผู้มีสิทธิ์เผยแพร่ปิดทาง" :
+        "ยังยืนยันผลเผยแพร่ไม่ได้ โปรดตรวจประกาศล่าสุดก่อนลองซ้ำ");
+    } finally {pendingRef.current=false;setImportBusy(false);}
+  }
+
   async function loadDraft() {
     if (!confirmedImportEventId || locked || pendingRef.current) return;
     pendingRef.current=true;setImportBusy(true);setImportFeedback("กำลังโหลดร่าง");
@@ -180,6 +206,22 @@ export function AdminLocalClosureForm({ incident, data, eventId, confirmedImport
         <button type="button" className={button} disabled={locked} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
       </div>
       {feedback&&<p role="status" className="text-sm">{feedback}</p>}
+      {confirmedImportEventId&&process.env.NEXT_PUBLIC_HDMS_CLOSURE_PUBLICATION_ENABLED==="1"&&
+        <fieldset disabled={locked} className="grid gap-2 rounded-lg border border-[var(--border-subtle)] p-3">
+          <legend className="px-1 text-sm font-bold">ข้อความที่ประชาชนจะเห็น</legend>
+          <p className="text-xs">จะแสดงแนวถนน A–B และข้อความด้านล่างทันทีหลังบันทึก ไม่เผยแพร่รูปและบันทึกภายใน</p>
+          <label className="text-sm">ชื่อสายทางสำหรับประชาชน<input className={field} maxLength={140} value={publication.routeLabel}
+            onChange={e=>setPublication({...publication,routeLabel:e.target.value})}/></label>
+          <label className="text-sm">จุดต้นสำหรับประชาชน<input className={field} maxLength={180} value={publication.startLabel}
+            onChange={e=>setPublication({...publication,startLabel:e.target.value})}/></label>
+          <label className="text-sm">จุดปลายสำหรับประชาชน<input className={field} maxLength={180} value={publication.endLabel}
+            onChange={e=>setPublication({...publication,endLabel:e.target.value})}/></label>
+          <label className="text-sm">ข้อความประกาศ<textarea className={field} maxLength={500} value={publication.notice}
+            onChange={e=>setPublication({...publication,notice:e.target.value})}/></label>
+          <label className="text-sm">ประกาศหมดอายุ (วันและเวลาไทย)<input className={field} type="datetime-local" value={publication.expiry}
+            onChange={e=>setPublication({...publication,expiry:e.target.value})}/></label>
+          <button type="button" className={button} disabled={locked||Boolean(pick)} onClick={()=>void publishNotice()}>บันทึกและเผยแพร่ปิดทาง</button>
+        </fieldset>}
       {confirmedImportEventId&&<div className="grid gap-2">
         <button type="button" className={button} disabled={!saved||locked||Boolean(pick)} onClick={()=>void importDraft()}>นำเข้าเป็น Draft ใหม่</button>
         <button type="button" className={button} disabled={locked} onClick={()=>void loadDraft()}>โหลดร่างจาก Supabase</button>

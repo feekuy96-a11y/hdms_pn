@@ -113,10 +113,11 @@ const validatorCode = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
 
-function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boolean } = {}) {
+function testClosureEdge({ serviceConfigured = true, publicationEnabled = false }: { serviceConfigured?: boolean; publicationEnabled?: boolean } = {}) {
   const clients: string[] = [];
   const verifiedTokens: string[] = [];
   const queries: string[] = [];
+  const publicationCalls: unknown[] = [];
   const drafts = new Map<string, unknown>();
   const exampleId = "event-synthetic";
   const module = { exports: {} };
@@ -137,7 +138,7 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
                 if (value === "invalid-fixture") return { error: new Error("Invalid or expired"), data: { user: null } };
                 return { error: null, data: { user: {
                   is_anonymous: value === "anonymous-fixture",
-                  app_metadata: { role: value === "wrong-role-fixture" ? "admin" : "road_closure_editor" },
+                  app_metadata: { role: value === "wrong-role-fixture" ? "admin" : "road_closure_editor", road_closure_publish: value === "publisher-fixture" },
                   user_metadata: { role: "road_closure_editor" },
                 } } };
               },
@@ -145,6 +146,11 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
           };
           expect(key).toBe("service-fixture");
           return {
+            rpc: async (name: string, payload: unknown) => {
+              expect(name).toBe("doh_publish_closure_a2");
+              publicationCalls.push(payload);
+              return { data:{status:"published",noticeId:"synthetic-public-id",replayed:false}, error:null };
+            },
             from: (table: string) => {
               queries.push(table);
               return {
@@ -168,6 +174,7 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
         SUPABASE_URL: "https://test.invalid",
         SUPABASE_ANON_KEY: "anon-fixture",
         SUPABASE_SERVICE_ROLE_KEY: serviceConfigured ? "service-fixture" : undefined,
+        HDMS_CLOSURE_PUBLICATION_ENABLED: publicationEnabled ? "true" : undefined,
       } as Record<string, string | undefined>)[name] },
       serve: (callback: typeof handler) => { handler = callback; },
     },
@@ -184,7 +191,12 @@ function testClosureEdge({ serviceConfigured = true }: { serviceConfigured?: boo
     method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: JSON.stringify({ action, args: [{ eventId: exampleId, draft }] }),
   }));
-  return { call, clients, queries, verifiedTokens, drafts, exampleId, sample };
+  const publication = {routeLabel:"public route", startLabel:"public start", endLabel:"public end", notice:"public note", expiresAt:"2090-01-01T00:00:00.000Z"};
+  const publish = (token?: string) => handler(new Request("https://example.invalid/hdms-api", {
+    method:"POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({action:"publishClosureNoticeAction", args:[{eventId:exampleId, draft:{...sample,begins:"2020-01-01T00:00"}, publication}]}),
+  }));
+  return { call, clients, queries, verifiedTokens, drafts, exampleId, sample, publish, publicationCalls };
 }
 
 test("closure Edge denies missing, invalid, anonymous and wrong role before privileged database access", async () => {
@@ -218,4 +230,26 @@ test("closure Edge verifies operator before private read and insert, preserves e
   expect((await unconfigured.call("getClosureDraftAction", token)).status).toBe(503);
   expect(unconfigured.clients).toEqual(["anon-fixture"]);
   expect(unconfigured.queries).toEqual([]);
+});
+
+test("closure publication stays off by default and only a verified publisher can invoke the atomic RPC", async () => {
+  const disabled = testClosureEdge();
+  expect((await disabled.publish("publisher-fixture")).status).toBe(503);
+  expect(disabled.clients).toEqual([]);
+  const anonymous = testClosureEdge({publicationEnabled:true});
+  expect((await anonymous.publish()).status).toBe(401);
+  expect(anonymous.clients).toEqual([]);
+  const editor = testClosureEdge({publicationEnabled:true});
+  expect((await editor.publish("editor-fixture")).status).toBe(403);
+  expect(editor.clients).toEqual(["anon-fixture"]);
+  const publisher = testClosureEdge({publicationEnabled:true});
+  const result = await publisher.publish("publisher-fixture");
+  expect(result.status).toBe(200);
+  expect(await result.json()).toMatchObject({status:"published",noticeId:"synthetic-public-id"});
+  expect(publisher.publicationCalls).toEqual([{
+    p_event_id:publisher.exampleId, p_draft:{...publisher.sample,begins:"2020-01-01T00:00"},
+    p_expires_at:"2090-01-01T00:00:00.000Z",
+    p_public:{route_label:"public route",start_label:"public start",end_label:"public end",notice:"public note"},
+  }]);
+  expect(publisher.queries).toEqual([]);
 });

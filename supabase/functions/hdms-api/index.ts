@@ -695,7 +695,11 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const authorization = req.headers.get("Authorization");
     const isClosureDraftAction = action === "getClosureDraftAction" || action === "saveClosureDraftAction";
-    if (isClosureDraftAction) {
+    const isClosurePublicationAction = action === "publishClosureNoticeAction";
+    if (isClosurePublicationAction && Deno.env.get("HDMS_CLOSURE_PUBLICATION_ENABLED") !== "true") {
+      return reply({ error: "ยังไม่เปิดการเผยแพร่ประกาศปิดทาง" }, 503);
+    }
+    if (isClosureDraftAction || isClosurePublicationAction) {
       // Keep the legacy gateway behavior, but authorize the new private operations before creating a privileged DB client.
       const accessToken = /^Bearer\s+(\S+)$/i.exec(authorization ?? "")?.[1];
       if (!accessToken) return reply({ error: "ต้องใช้เซสชัน Supabase ที่ยืนยันแล้ว" }, 401);
@@ -704,6 +708,9 @@ Deno.serve(async (req) => {
       if (error || !data.user) return reply({ error: "เซสชัน Supabase ไม่ถูกต้องหรือหมดอายุ" }, 401);
       if (data.user.is_anonymous === true || data.user.app_metadata?.role !== "road_closure_editor") {
         return reply({ error: "บัญชีนี้ไม่มีสิทธิ์จัดการร่างปิดทาง" }, 403);
+      }
+      if (isClosurePublicationAction && data.user.app_metadata?.road_closure_publish !== true) {
+        return reply({ error: "บัญชีนี้ไม่มีสิทธิ์เผยแพร่ประกาศปิดทาง" }, 403);
       }
       if (!serviceKey) return reply({ error: "ช่องทางจัดการร่างปิดทางยังไม่พร้อม" }, 503);
     }
@@ -929,6 +936,32 @@ Deno.serve(async (req) => {
       return reply({ success: true });
     }
     if (action === "syncReportingRowAction") return reply(await syncReportingRow(p));
+    if (isClosurePublicationAction) {
+      const eventId = text(p?.eventId, "Event ID");
+      const draft = closureImportDraft(p?.draft, eventId);
+      const selected = p?.publication;
+      const label = (value: unknown, max: number) =>
+        typeof value === "string" && value.trim().length > 0 && value.trim().length <= max ? value.trim() : null;
+      const routeLabel = label(selected?.routeLabel, 140);
+      const startLabel = label(selected?.startLabel, 180);
+      const endLabel = label(selected?.endLabel, 180);
+      const notice = typeof selected?.notice === "string" ? selected.notice.trim() : null;
+      const expiresAt = selected?.expiresAt;
+      const parsedExpires = typeof expiresAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(expiresAt)
+        ? Date.parse(expiresAt) : NaN;
+      const starts = draft && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.begins)
+        ? Date.parse(draft.begins + ":00+07:00") : NaN;
+      if (!draft || JSON.stringify(draft).length > 1_050_000 || !routeLabel || !startLabel || !endLabel ||
+          notice === null || notice.length > 500 || !Number.isFinite(parsedExpires) ||
+          !Number.isFinite(starts) || starts > Date.now()) {
+        fail("ตรวจแนวปิดทาง ข้อความเผยแพร่ และวันเวลาเริ่มปิด/หมดอายุ", 422);
+      }
+      const result = await check(db.rpc("doh_publish_closure_a2", {
+        p_event_id: eventId, p_draft: draft, p_expires_at: expiresAt,
+        p_public: { route_label: routeLabel, start_label: startLabel, end_label: endLabel, notice },
+      }));
+      return reply(result);
+    }
     if (isClosureDraftAction) {
       const eventId = text(p?.eventId, "Event ID");
       if (eventId.length > 128) fail("Invalid event ID", 422);
