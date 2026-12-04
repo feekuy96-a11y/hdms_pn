@@ -15,9 +15,10 @@ export const LONGDO_VECTOR_PROFILES = ["osm", "political", "traffic"] as const;
 export type LongdoVectorProfile = typeof LONGDO_VECTOR_PROFILES[number];
 export type LongdoVectorFailurePhase = "handshake-timeout" | "paint-timeout" | "renderer-reported-failure";
 
-type RendererReason = "invalid-init" | "webgl2-unavailable" | "sdk-script-load" | "sdk-unavailable" | "sdk-init" | "paint-check-error" | "paint-unconfirmed" | "webgl-context-lost";
+type RendererReason = "profile-switch-unsupported" | "invalid-init" | "webgl2-unavailable" | "sdk-script-load" | "sdk-unavailable" | "sdk-init" | "paint-check-error" | "paint-unconfirmed" | "webgl-context-lost";
 function boundedRendererReason(value: unknown): RendererReason | undefined {
   switch (value) {
+    case "profile-switch-unsupported":
     case "invalid-init":
     case "webgl2-unavailable":
     case "sdk-script-load":
@@ -45,8 +46,14 @@ export function readLongdoVectorPreview() {
   return readCombinedBasemapMode() || (values.length === 1 && values[0] === "longdo-osm");
 }
 
+type ReadyCallback = () => void;
+type FailureCallback = (phase: LongdoVectorFailurePhase) => void;
+export type LongdoVectorStage = (() => void) & {
+  switchProfile(profile: LongdoVectorProfile, onReady: ReadyCallback, onFailure: FailureCallback): boolean;
+};
+
 /** The SDK runs in one disposable frame, behind Leaflet's unchanged event panes. */
-export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: (phase: LongdoVectorFailurePhase) => void, profile: LongdoVectorProfile = "osm", combined = false) {
+export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => void, onFailure: (phase: LongdoVectorFailurePhase) => void, profile: LongdoVectorProfile = "osm", combined = false): LongdoVectorStage {
   const container = map.getContainer();
   const oldIsolation = container.style.isolation;
   delete container.dataset.hdmsLongdoVectorFailurePhase;
@@ -85,6 +92,10 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   let failed = false;
   let ready = false;
   let connected = false;
+  let active = false;
+  let credited = false;
+  let switchable = false;
+  let generation = 0;
   let raf = 0;
   // Keep the two network stages independent: renderer startup must not consume the SDK budget.
   // A cold renderer document can arrive just after 24s. Give its handshake a
@@ -109,6 +120,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     iframe.contentWindow.postMessage({
       channel: CHANNEL, type, lat, lon: lng, zoom: map.getZoom(),
       ...(type === "init" ? { key, profile } : {}),
+      ...(generation ? { generation, profile } : {}),
     }, RENDERER_ORIGIN);
   }
   function schedule() {
@@ -119,6 +131,7 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   function receive(event: MessageEvent) {
     if (closed || failed || event.origin !== RENDERER_ORIGIN || event.source !== iframe.contentWindow || event.data?.channel !== CHANNEL) return;
     if (combined && event.data.profile !== profile) return;
+    if (generation && event.data.generation !== generation) return;
     if (event.data.type === "listen" && !connected) {
       connected = true;
       clearTimeout(timeout);
@@ -128,12 +141,17 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
     if (event.data.type === "failed" && connected) return fail("renderer-reported-failure", boundedRendererReason(event.data.reason));
     if (event.data.type !== "painted" || !connected || ready) return;
     ready = true;
+    if (!active) switchable = combined && event.data.profileSwitch === 1;
+    active = true;
     clearTimeout(timeout);
     if (raster) raster.style.visibility = "hidden";
     if (shield) shield.remove();
     else iframe.style.visibility = "visible";
     iframe.dataset.hdmsLongdoVector = "active";
-    map.attributionControl?.addAttribution(CREDIT);
+    if (!credited) {
+      credited = true;
+      map.attributionControl?.addAttribution(CREDIT);
+    }
     onReady();
   }
 
@@ -145,19 +163,43 @@ export function stageLongdoVector(map: LeafletMap, key: string, onReady: () => v
   if (shield) container.prepend(iframe, shield);
   else container.prepend(iframe);
 
-  return () => {
+  const stop = () => {
     if (closed) return;
     closed = true;
     clearTimeout(timeout);
     cancelAnimationFrame(raf);
     window.removeEventListener("message", receive);
     map.off("move zoom moveend zoomend resize", schedule);
-    if (ready) {
-      if (raster) raster.style.visibility = oldVisibility;
-      map.attributionControl?.removeAttribution(CREDIT);
-    }
+    if (active && raster) raster.style.visibility = oldVisibility;
+    if (credited) map.attributionControl?.removeAttribution(CREDIT);
     iframe.remove();
     shield?.remove();
     container.style.isolation = oldIsolation;
   };
+
+  return Object.assign(stop, {
+    switchProfile(next: LongdoVectorProfile, nextReady: ReadyCallback, nextFailure: FailureCallback) {
+      if (!switchable || closed || failed || !iframe.contentWindow || !LONGDO_VECTOR_PROFILES.includes(next)) return false;
+      onReady = nextReady;
+      onFailure = nextFailure;
+      if (next === profile) {
+        if (ready) onReady();
+        return true;
+      }
+      profile = next;
+      generation++;
+      ready = false;
+      iframe.dataset.hdmsLongdoVector = "pending";
+      iframe.dataset.hdmsLongdoProfile = next;
+      // An in-place switch may clear the old canvas. Reveal the already loaded raster
+      // beneath the untouched Leaflet overlays until this generation verifies paint.
+      if (raster) raster.style.visibility = oldVisibility;
+      if (shield) container.prepend(shield);
+      clearTimeout(timeout);
+      timeout = setTimeout(() => fail("paint-timeout"), VECTOR_PAINT_TIMEOUT_MS);
+      const { lat, lng } = map.getCenter();
+      iframe.contentWindow.postMessage({ channel: CHANNEL, type: "switch", profile, generation, lat, lon: lng, zoom: map.getZoom() }, RENDERER_ORIGIN);
+      return true;
+    },
+  });
 }

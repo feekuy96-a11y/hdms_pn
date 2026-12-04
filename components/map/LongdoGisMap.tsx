@@ -7,7 +7,7 @@ import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
 import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
-import { longdoVectorKey, readCombinedBasemapMode, readLongdoVectorPreview, stageLongdoVector, type LongdoVectorProfile } from "./stage-longdo-v3";
+import { longdoVectorKey, readCombinedBasemapMode, readLongdoVectorPreview, stageLongdoVector, type LongdoVectorProfile, type LongdoVectorStage } from "./stage-longdo-v3";
 import { LongdoPublicPlaceControl } from "./LongdoPublicPlaceControl";
 import { LONGDO_PLACES_AVAILABLE } from "@/lib/longdo-public-places";
 import { MapCurrentWeatherCard } from "./MapCurrentWeatherCard";
@@ -220,7 +220,7 @@ export function LongdoGisMap({
   const baseLayersRef = useRef<Partial<Record<MapBaseKey, import("leaflet").TileLayer>>>({});
   const currentBaseKeyRef = useRef<MapBaseKey>("longdo");
   const cancelBaseMapLoadRef = useRef<(() => void) | null>(null);
-  const stopLongdoVectorRef = useRef<(() => void) | null>(null);
+  const stopLongdoVectorRef = useRef<LongdoVectorStage | null>(null);
 
   const terrainPreview = useSyncExternalStore(subscribeTerrainPreview, readTerrainPreview, noTerrainPreview);
   const longdoVectorPreview = useSyncExternalStore(subscribeTerrainPreview, readLongdoVectorPreview, noTerrainPreview);
@@ -645,23 +645,25 @@ export function LongdoGisMap({
       const combined = readCombinedBasemapMode();
       if (!combined && (key !== "longdo-osm" || !readLongdoVectorPreview() || stopLongdoVectorRef.current)) return;
       const profile: LongdoVectorProfile = key === "longdo-osm" ? "osm" : key === "longdo-political" ? "political" : "traffic";
-      stopLongdoVectorRef.current?.();
-      stopLongdoVectorRef.current = null;
       setActiveBaseMap(currentBaseKeyRef.current);
       cancelBaseMapLoadRef.current?.();
       setPendingBaseMap(key);
       setBaseMapStatus(`กำลังโหลดแผนที่ ${MAP_BASE_LABELS[key]}…`);
-      stopLongdoVectorRef.current = stageLongdoVector(map, longdoVectorKey(), () => {
+      const ready = () => {
         setActiveBaseMap(key);
         setPendingBaseMap(null);
         setBaseMapStatus(null);
-      }, () => {
+      };
+      const failure = () => {
         stopLongdoVectorRef.current?.();
         stopLongdoVectorRef.current = null;
         setActiveBaseMap(currentBaseKeyRef.current);
         setPendingBaseMap(null);
         setBaseMapStatus(`โหลด ${MAP_BASE_LABELS[key]} ไม่สำเร็จ ยังแสดง ${MAP_BASE_LABELS[currentBaseKeyRef.current]}`);
-      }, profile, combined);
+      };
+      if (combined && stopLongdoVectorRef.current?.switchProfile(profile, ready, failure)) return;
+      stopLongdoVectorRef.current?.();
+      stopLongdoVectorRef.current = stageLongdoVector(map, longdoVectorKey(), ready, failure, profile, combined);
       return;
     }
     if (stopLongdoVectorRef.current) {

@@ -7,18 +7,19 @@ const source = readFileSync(new URL("../docs/map-modules/assets/longdo-v3-render
 const origin = "https://feekuy96-a11y.github.io";
 const preset = Object.freeze({ name: "traffic composite preset" });
 const colorData = Uint8ClampedArray.from([0, 0, 0, 255, 32, 0, 0, 255, 0, 64, 0, 255, 0, 0, 128, 255]);
-function renderer(profile = "traffic") {
-  const callbacks = {}, signals = [], timers = new Map();
+function renderer(profile = "traffic", reuse = false) {
+  const callbacks = {}, signals = [], messages = [], timers = new Map();
   const native = new Map();
   const state = { layers: {}, colors: new Uint8ClampedArray(16), delta: 0, add: null, adds: 0,
     throwAdd: false, styleLoaded: false, source: false, sourceLoaded: false,
-    rendererAvailable: false, rendererReads: 0 };
+    rendererAvailable: false, rendererReads: 0, baseRequests: [], removeCount: 0, mapCount: 0, sdkLoads: 0 };
   let interval = 0, deadline;
-  const parent = { postMessage(data, target) { assert.equal(target, origin); signals.push(data.type); } };
+  const parent = { postMessage(data, target) { assert.equal(target, origin); signals.push(data.type); messages.push(data); } };
   const sdk = {
-    EventName: { Ready: "ready", Idle: "idle" },
+    EventName: { Ready: "ready", Idle: "idle", ...(reuse ? { LayerChange: "layerChange" } : {}) },
     Layers: { OSM: "base", POLITICAL: "political", TRAFFIC: preset },
     Map: function () {
+      state.mapCount++;
       const nativeRenderer = {
         on(name, cb) { native.set(name, cb); },
         off(name, cb) { assert.equal(native.get(name), cb); native.delete(name); },
@@ -40,6 +41,16 @@ function renderer(profile = "traffic") {
           state.adds++;
         }, list() { return state.layers; },
       };
+      if (reuse) {
+        this.Layers.setBase = (base) => { state.baseRequests.push(base); };
+        this.Layers.remove = (overlay) => {
+          assert.equal(overlay, preset);
+          state.removeCount++;
+          state.source = false;
+          state.layers = {};
+        };
+        this.repaint = () => {};
+      }
       this.resize = this.zoom = () => {};
       this.location = ({ x }) => ({ lon: Number.isFinite(x) ? (x - 100) * state.delta / 32 : 0 });
     },
@@ -54,7 +65,7 @@ function renderer(profile = "traffic") {
     setTimeout(cb, ms) { assert.equal(ms, 20_000); deadline = cb; },
     document: {
       body: { dataset: {} }, getElementById: () => host,
-      head: { append(script) { script.onload(); } },
+      head: { append(script) { state.sdkLoads++; script.onload(); } },
       createElement(name) {
         if (name === "script") return {};
         return { getContext(type) {
@@ -66,8 +77,10 @@ function renderer(profile = "traffic") {
   };
   vm.runInNewContext(source, context);
   callbacks.message({ origin, source: parent, data: { type: "init", channel: "hdms-longdo-osm-v3", profile: activeProfile, key: "TEST_FIXTURE_ONLY_000", lat: 6.85, lon: 101.25, zoom: 14 } });
-  return { signals, state, callbacks, native, deadline: () => deadline(), tick: () => [...timers.values()].forEach(cb => cb()),
+  return { signals, messages, state, callbacks, native, deadline: () => deadline(), tick: () => [...timers.values()].forEach(cb => cb()),
     view: (lon) => callbacks.message({ origin, source: parent, data: { type: "view", channel: "hdms-longdo-osm-v3", lon, lat: 6.85, zoom: 14 } }),
+    switchProfile: (profile, generation, sender = parent) => callbacks.message({ origin, source: sender,
+      data: { type:"switch",channel:"hdms-longdo-osm-v3",profile,generation,lon:101.25,lat:6.85,zoom:14 } }),
     emit: (name, data) => native.get(name)?.(data) };
 }
 const trafficLayers = () => Object.fromEntries(["traffic-forward", "traffic-reverse"].map(id => [id, { source: "traffic" }]));
@@ -181,4 +194,51 @@ test("provider add failure and incompatible MapLibre SDK retain fallback; OSM do
   assert.equal(osm.state.add, null);
   assert.equal(osm.state.rendererReads, 0);
   assert.deepEqual(osm.signals, ["listen", "painted"]);
+});
+
+test("one renderer accepts latest switch only, proves the new base and verifies independent traffic", () => {
+  const x = renderer("osm", true);
+  Object.assign(x.state, {rendererAvailable:true, styleLoaded:true, colors:colorData, delta});
+  x.callbacks.ready();
+  x.callbacks.idle();
+  assert.equal(x.messages.at(-1).profileSwitch, 1);
+  x.switchProfile("political", 1, {});
+  x.switchProfile("unknown", 1);
+  assert.deepEqual(x.state.baseRequests, []);
+  x.switchProfile("political", 1);
+  x.emit("idle");
+  assert.equal(x.signals.length, 2, "old paint is not evidence for the next profile");
+  x.switchProfile("osm", 2);
+  x.callbacks.layerChange("political");
+  x.emit("styledata");
+  x.emit("idle");
+  assert.equal(x.signals.length, 2, "stale layer signal is not enough");
+  x.callbacks.layerChange("base");
+  x.emit("idle");
+  assert.equal(x.messages.at(-1).profile, "osm");
+  assert.equal(x.messages.at(-1).generation, 2);
+  assert.deepEqual(x.state.baseRequests, ["political", "base"]);
+  assert.equal(x.native.size, 0, "finished generation detaches listeners");
+
+  x.switchProfile("traffic", 3);
+  assert.equal(x.state.adds, 1);
+  Object.assign(x.state,{source:true, sourceLoaded:true, layers:trafficLayers()});
+  x.emit("idle");
+  assert.equal(x.messages.at(-1).generation, 2, "traffic identifiers without tile content cannot pass");
+  x.emit("sourcedata", runningSource());
+  x.emit("idle");
+  assert.equal(x.messages.at(-1).profile, "traffic");
+  assert.equal(x.messages.at(-1).generation, 3);
+
+  x.switchProfile("political", 4);
+  assert.equal(x.state.removeCount, 1);
+  x.callbacks.layerChange("political");
+  x.emit("styledata");
+  x.emit("idle");
+  assert.equal(x.messages.at(-1).profile, "political");
+  assert.equal(x.messages.at(-1).generation, 4);
+  assert.equal(x.state.mapCount, 1);
+  assert.equal(x.state.sdkLoads, 1);
+  x.switchProfile("osm", 4);
+  assert.equal(x.messages.at(-1).profile, "political", "replayed generations cannot switch");
 });

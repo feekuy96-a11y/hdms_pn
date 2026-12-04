@@ -7,7 +7,17 @@
   const query = new URLSearchParams(location.search).getAll("profile");
   const profile = query.length === 0 ? "osm" : query.length === 1 ? query[0] : "";
   if (!["osm", "political", "traffic"].includes(profile)) return;
-  const send = (type, reason) => window.parent.postMessage({ channel, type, profile, ...(reason ? { reason } : {}) }, origin);
+  const profiles = ["osm", "political", "traffic"];
+  let generation = 0;
+  let currentProfile = profile;
+  let switchProfile;
+  let stopSwitch = () => {};
+  const send = (type, reason) => window.parent.postMessage({
+    channel, type, profile: currentProfile,
+    ...(generation ? { generation } : {}),
+    ...(type === "painted" && switchProfile ? { profileSwitch: 1 } : {}),
+    ...(reason ? { reason } : {}),
+  }, origin);
   let started = false;
   let map;
   let live = false;
@@ -17,7 +27,7 @@
   const fail = (reason) => {
     if (failed) return;
     failed = true;
-    try { stopTraffic(); } finally { send("failed", reason); }
+    try { stopTraffic(); stopSwitch(); } finally { send("failed", reason); }
   };
   let ready = false;
   let view;
@@ -89,6 +99,31 @@
           renderer.on("idle", onTrafficRendererIdle);
           return true;
         };
+        const verifyCanvas = () => {
+      const renderedCanvas = host.querySelector("canvas");
+      if (!renderedCanvas) return;
+      const sample = document.createElement("canvas");
+      sample.width = 40; sample.height = 30;
+      const ctx = sample.getContext("2d", {willReadFrequently:true});
+      if (!ctx || !renderedCanvas.width || !renderedCanvas.height) return;
+      try {
+        ctx.drawImage(renderedCanvas, 0, 0, 40, 30);
+        const data = ctx.getImageData(0, 0, 40, 30).data;
+        const distinct = new Set();
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i+3] > 200) distinct.add(`${data[i] >> 4},${data[i+1] >> 4},${data[i+2] >> 4}`);
+        }
+        if (distinct.size < 4) return;
+      } catch { return fail("paint-check-error"); }
+      const x = host.clientWidth / 2, y = host.clientHeight / 2;
+      let lngDelta;
+      try {
+        lngDelta = Math.abs(map.location({x:x+16,y}).lon - map.location({x:x-16,y}).lon);
+      } catch { return; }
+      const expected = 32 * 360 / (256 * 2 ** view.zoom);
+      if (!Number.isFinite(lngDelta) || Math.abs(lngDelta - expected) > 0.08 * expected) return;
+          return true;
+        };
         const verifyPaint = () => {
           if (!ready || failed || live) return;
           if (profile === "traffic") {
@@ -107,31 +142,101 @@
                   trafficRenderer.getLayer("traffic-reverse")?.source !== "traffic") return;
             } catch { return fail("paint-check-error"); }
           }
-          const renderedCanvas = host.querySelector("canvas");
-          if (!renderedCanvas) return;
-          const sample = document.createElement("canvas");
-          sample.width = 40; sample.height = 30;
-          const ctx = sample.getContext("2d", {willReadFrequently:true});
-          if (!ctx || !renderedCanvas.width || !renderedCanvas.height) return;
-          try {
-            ctx.drawImage(renderedCanvas, 0, 0, 40, 30);
-            const data = ctx.getImageData(0, 0, 40, 30).data;
-            const distinct = new Set();
-            for (let i = 0; i < data.length; i += 4) {
-              if (data[i+3] > 200) distinct.add(`${data[i] >> 4},${data[i+1] >> 4},${data[i+2] >> 4}`);
-            }
-            if (distinct.size < 4) return;
-          } catch { return fail("paint-check-error"); }
-          const x = host.clientWidth / 2, y = host.clientHeight / 2;
-          let lngDelta;
-          try {
-            lngDelta = Math.abs(map.location({x:x+16,y}).lon - map.location({x:x-16,y}).lon);
-          } catch { return; }
-          const expected = 32 * 360 / (256 * 2 ** view.zoom);
-          if (!Number.isFinite(lngDelta) || Math.abs(lngDelta - expected) > 0.08 * expected) return;
+          if (!verifyCanvas()) return;
           live = true;
           stopTraffic();
+          try { prepareProfileSwitch(); } catch { /* Retain the working disposable-frame path. */ }
           send("painted");
+        };
+        // Reuse is capability-negotiated. Older parents and child bundles still use
+        // the classic disposable-frame path. A renderer must prove the requested
+        // style/overlay and then pass the same real canvas/viewport test as startup.
+        const prepareProfileSwitch = () => {
+          if (!sdk.EventName.LayerChange || !sdk.Layers.POLITICAL || !sdk.Layers.TRAFFIC ||
+            typeof map.Layers.setBase !== "function" || typeof map.Layers.remove !== "function" ||
+            typeof map.repaint !== "function") return;
+          let renderer;
+          try { renderer = map.Renderer; } catch { return; }
+          if (!renderer || ["on", "off", "isStyleLoaded", "isSourceLoaded", "getSource", "getLayer"].some(
+            method => typeof renderer[method] !== "function")) return;
+          let confirmedBase = base;
+          let switchState;
+          map.Event.bind(sdk.EventName.LayerChange, added => {
+            // Longdo supplies the added Layer for this event. Never infer a
+            // profile change from a generic SDK Idle or already-colored pixels.
+            if (switchState && added === switchState.targetBase) {
+              confirmedBase = added;
+              switchState.layerChanged = true;
+            }
+          });
+          const trafficState = () => ({
+            source: renderer.getSource("traffic"),
+            forward: renderer.getLayer("traffic-forward"),
+            reverse: renderer.getLayer("traffic-reverse"),
+          });
+          switchProfile = (next) => {
+            stopSwitch();
+            const switchBase = next === "political" ? sdk.Layers.POLITICAL : sdk.Layers.OSM;
+            const wantTraffic = next === "traffic";
+            const changeBase = switchBase !== confirmedBase || (switchState ? !switchState.layerChanged : false);
+            const phase = { targetBase: switchBase, layerChanged: !changeBase };
+            switchState = phase;
+            const removedTraffic = trafficAdded;
+            let addedTraffic = false;
+            let trafficTileSeen = false;
+            let styleChanged = !changeBase;
+            const isCurrent = () => switchState === phase && !failed;
+            const onStyle = () => { if (isCurrent()) styleChanged = true; };
+            const onSource = event => {
+              if (isCurrent() && addedTraffic && event.sourceId === "traffic" && event.tile &&
+                  (event.sourceDataType === undefined || event.sourceDataType === "content")) trafficTileSeen = true;
+            };
+            const onIdle = () => {
+              if (!isCurrent() || !phase.layerChanged || !styleChanged) return;
+              try {
+                if (!renderer.isStyleLoaded()) return;
+                const t = trafficState();
+                if (wantTraffic) {
+                  if (!addedTraffic) {
+                    // The previous profile must not leak a stale traffic source
+                    // into the next generation's successful tile proof.
+                    if (t.source || t.forward || t.reverse) return;
+                    addedTraffic = true;
+                    trafficAdded = true;
+                    map.Layers.add(sdk.Layers.TRAFFIC);
+                    return;
+                  }
+                  if (!trafficTileSeen || !t.source || !renderer.isSourceLoaded("traffic") ||
+                      t.forward?.source !== "traffic" || t.reverse?.source !== "traffic") return;
+                } else if (t.source || t.forward || t.reverse) return;
+                if (!verifyCanvas()) return;
+                stopSwitch();
+                switchState = undefined;
+                send("painted");
+              } catch { fail("paint-check-error"); }
+            };
+            stopSwitch = () => {
+              renderer.off("styledata", onStyle);
+              renderer.off("sourcedata", onSource);
+              renderer.off("idle", onIdle);
+              stopSwitch = () => {};
+            };
+            renderer.on("styledata", onStyle);
+            renderer.on("sourcedata", onSource);
+            renderer.on("idle", onIdle);
+            try {
+              if (removedTraffic) {
+                trafficAdded = false;
+                map.Layers.remove(sdk.Layers.TRAFFIC);
+                // Removal may replace the style and emit styledata by itself.
+                // When changing bases, require a new post-setBase style event.
+                if (changeBase) styleChanged = false;
+              }
+              if (changeBase) map.Layers.setBase(switchBase);
+              else if (!wantTraffic && !removedTraffic) map.repaint();
+              else if (wantTraffic && !removedTraffic) onIdle();
+            } catch { fail("profile-switch-unsupported"); }
+          };
         };
         map.Event.bind(sdk.EventName.Ready, () => {
           if (ready) return;
@@ -154,7 +259,18 @@
     if (event.origin !== origin || event.source !== window.parent || data?.channel !== channel) return;
     if (![data.lat, data.lon, data.zoom].every(Number.isFinite)) return;
     if (data.type === "init" && !started && (data.profile ?? "osm") === profile) { started = true; view = data; start(data.key); }
-    if (data.type === "view" && started) { view = data; apply(); }
+    if (data.type === "view" && started && (!generation || (data.generation === generation && data.profile === currentProfile))) {
+      view = data;
+      apply();
+    }
+    if (data.type === "switch" && live && switchProfile && profiles.includes(data.profile) &&
+        Number.isSafeInteger(data.generation) && data.generation > generation) {
+      generation = data.generation;
+      currentProfile = data.profile;
+      view = data;
+      apply();
+      switchProfile(currentProfile);
+    }
   });
   send("listen");
 })();
