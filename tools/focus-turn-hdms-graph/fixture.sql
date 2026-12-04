@@ -6,6 +6,7 @@ create table doh_flood_routes (
 create table doh_detour_routes (
   id varchar(50) primary key, is_active boolean not null, deleted_at timestamptz,
   flood_id_ref varchar(50), description text not null default 'step',
+  direction_mode text not null default 'TWO_WAY',
   updated_at timestamptz not null default now()
 );
 -- Narrow shim for the underlying display aggregate. It models the relevant
@@ -131,3 +132,11 @@ select focus_fixture.expect('native restore recreates segment but does not reatt
  (select event_id='EL' from doh_event_segments where flood_id='LF') and not focus_fixture.visible('L'));
 select focus_fixture.expect('unchanged unrelated review still current',focus_fixture.visible('Independent'));
 \echo Actual checkout eligibility/soft-delete graph fixture: 11 checks passed.
+
+-- Reference-only cutover/no-history-inference fixture. Stamps for empty parents
+-- are explicit; a missing or incomplete stamp set cannot be treated as epoch 0.
+create table focus_fixture.coverage (detour_id text primary key,generation bigint not null);
+insert into focus_fixture.coverage select id,nextval('focus_fixture.epoch') from doh_detour_routes;
+insert into focus_fixture.membership
+ select 'detour_id',id,nextval('focus_fixture.epoch') from doh_detour_routes
+ on conflict(kind,id) do nothing;
