@@ -1,9 +1,12 @@
 import type * as Leaflet from "leaflet";
+import { publicClosurePhotoSource } from "../../lib/public-closure-notices";
 
 export interface PublishedClosureOverlay {
   line: [number, number][];
   startLabel: string;
   endLabel: string;
+  startPhoto?: string;
+  endPhoto?: string;
 }
 
 export const PUBLISHED_CLOSURE_ORANGE = "#c2410c";
@@ -19,7 +22,7 @@ function validPoint(point: unknown): point is [number, number] {
 export function mountPublishedClosureOverlay(
   L: typeof Leaflet, map: Leaflet.Map, closure: PublishedClosureOverlay,
 ): (() => void) | undefined {
-  const { line, startLabel, endLabel } = closure;
+  const { line, startLabel, endLabel, startPhoto, endPhoto } = closure;
   if (!Array.isArray(line) || line.length < 2 || !line.every(validPoint) || !startLabel.trim() || !endLabel.trim()) return;
   const group = L.layerGroup().addTo(map);
   const renderer = L.svg();
@@ -31,12 +34,30 @@ export function mountPublishedClosureOverlay(
     renderer, className: "hdms-published-closure-line", color: PUBLISHED_CLOSURE_ORANGE, weight: 5, opacity: 1, interactive: false,
   }).addTo(group);
 
-  function addEndpoint(coordinate: Leaflet.LatLngTuple, label: string) {
-    const popup = document.createElement("span");
-    popup.textContent = label;
+  function addEndpoint(coordinate: Leaflet.LatLngTuple, label: string, photos: Array<[string | undefined,string]>) {
+    const popup = document.createElement("div");
+    const title = document.createElement("p");
+    title.textContent = label;
+    popup.append(title);
+    const deferredImages: Array<[HTMLImageElement,string]> = [];
+    for (const [source,alt] of photos) {
+      const url = publicClosurePhotoSource(source);
+      if (!url) continue;
+      const image = document.createElement("img");
+      image.alt=alt;image.loading="lazy";image.decoding="async";image.referrerPolicy="no-referrer";
+      image.style.cssText="display:block;max-width:100%;max-height:11rem;object-fit:contain;margin-top:.5rem";
+      image.addEventListener("error",()=>{
+        const unavailable=document.createElement("span");
+        unavailable.textContent="ยังโหลดรูปนี้ไม่ได้";
+        image.replaceWith(unavailable);
+      },{once:true});
+      deferredImages.push([image,url]);
+      popup.append(image);
+    }
     const icon = L.divIcon({ className: "hdms-published-closure-endpoint", html: iconHtml, iconSize: [44, 44], iconAnchor: [22, 22] });
     const marker = L.marker(coordinate, { icon, interactive: false, keyboard: false, draggable: false, zIndexOffset: 900 })
       .bindPopup(popup).addTo(group);
+    marker.once("popupopen",()=>{for(const [image,url] of deferredImages)image.src=url;});
     const button = marker.getElement()?.querySelector("button");
     if (!button) return;
     button.setAttribute("aria-label", label);
@@ -49,10 +70,10 @@ export function mountPublishedClosureOverlay(
   const a = coordinates[0], b = coordinates[coordinates.length - 1];
   // Coincident confirmed endpoints share one marker; never nudge operational geometry.
   if (a[0] === b[0] && a[1] === b[1]) {
-    addEndpoint(a, `ต้นทาง ${startLabel} · ปลายทาง ${endLabel}`);
+    addEndpoint(a, `ต้นทาง ${startLabel} · ปลายทาง ${endLabel}`, [[startPhoto,"รูปจุดเริ่มปิดทาง A"],[endPhoto,"รูปจุดสิ้นสุดปิดทาง B"]]);
   } else {
-    addEndpoint(a, `ต้นทาง ${startLabel}`);
-    addEndpoint(b, `ปลายทาง ${endLabel}`);
+    addEndpoint(a, `ต้นทาง ${startLabel}`, [[startPhoto,"รูปจุดเริ่มปิดทาง A"]]);
+    addEndpoint(b, `ปลายทาง ${endLabel}`, [[endPhoto,"รูปจุดสิ้นสุดปิดทาง B"]]);
   }
   return () => { group.remove(); renderer.remove(); };
 }

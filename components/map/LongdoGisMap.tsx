@@ -1550,7 +1550,10 @@ export function LongdoGisMap({
   // the coordinate-picking and dragging/vertex-edit flows.
   const isEditingMap = Boolean(adminPickMode || vertexEditable || editableOfficeId ||
     draftWaypoints.length || draftReverseWaypoints.length || draftPickMarkers.some((marker) => marker.draggable !== false));
-  const showReadOnlyTools = mapReady && !isFocusMode && !isEditingMap;
+  // An embedded road-closure preview only needs its map and endpoint popups.
+  // General location/layer controls can cover a real A/B marker at mobile widths.
+  const isPublishedClosurePreview = Boolean(publishedClosureOverlay);
+  const showReadOnlyTools = mapReady && !isFocusMode && !isEditingMap && !isPublishedClosurePreview;
 
   return (
     <div data-hdms-map data-active-base-map={activeBaseMap} data-public-filter-counts={`flood:${highlightFloodIds.length};detour:${highlightDetourIds.length}`} className={`relative ${className} ${isMapPopupOpen ? "doh-map-popup-open" : ""} overflow-hidden w-full h-full`}>
@@ -1560,13 +1563,13 @@ export function LongdoGisMap({
         style={{ position: "absolute", inset: 0 }}
       />
 
-      {(WEATHER_TEST_ENABLED || WEATHER_PUBLIC_ENABLED || weatherLiveTest) && publicMode && !isFocusMode && !isMapPopupOpen && isLayerControlCollapsed && (
+      {(WEATHER_TEST_ENABLED || WEATHER_PUBLIC_ENABLED || weatherLiveTest) && publicMode && !isFocusMode && !isMapPopupOpen && isLayerControlCollapsed && !isPublishedClosurePreview && (
         <MapCurrentWeatherCard key={focusCoordinates?.join(",") ?? "pattani"} focusCoordinates={focusCoordinates} liveTest={weatherLiveTest} mapLocation={weatherMapLocation} />
       )}
 
       {showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
 
-      <MapLegendOverlay
+      {!isPublishedClosurePreview&&<MapLegendOverlay
         publicMode={publicMode}
         placeControl={LONGDO_PLACES_AVAILABLE && activeBaseMap === "longdo" && showReadOnlyTools && leafletMapRef.current
           ? <LongdoPublicPlaceControl map={leafletMapRef.current} /> : undefined}
@@ -1619,7 +1622,7 @@ export function LongdoGisMap({
         locationStatus={locationStatus}
         previewPointPhoto={previewPointPhoto}
         setPreviewPointPhoto={setPreviewPointPhoto}
-      />
+      />}
     </div>
   );
 }
