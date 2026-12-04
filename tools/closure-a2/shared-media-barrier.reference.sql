@@ -97,10 +97,10 @@ RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
 AS $status$
   SELECT COALESCE((SELECT CASE
-    WHEN c.notice_id IS NOT NULL AND n.published_at IS NOT NULL AND n.published_at<=statement_timestamp()
-      AND n.expires_at>statement_timestamp() AND n.revoked_at IS NULL
+    WHEN c.notice_id IS NOT NULL AND n.published_at IS NOT NULL AND n.published_at<=pg_catalog.clock_timestamp()
+      AND n.expires_at>pg_catalog.clock_timestamp() AND n.revoked_at IS NULL
       THEN pg_catalog.jsonb_build_object('status','published','noticeId',c.notice_id)
-    WHEN c.notice_id IS NOT NULL OR p.expires_at<=statement_timestamp()
+    WHEN c.notice_id IS NOT NULL OR p.expires_at<=pg_catalog.clock_timestamp()
       THEN pg_catalog.jsonb_build_object('status','inactive')
     ELSE pg_catalog.jsonb_build_object('status','pending','ready',
       (SELECT count(*) FROM hdms_a2_private.closure_media_slot s WHERE s.event_id=p.event_id AND s.drive_url IS NOT NULL))
