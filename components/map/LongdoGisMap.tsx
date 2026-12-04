@@ -638,7 +638,7 @@ export function LongdoGisMap({
   }, [adminPickMode]);
 
   // Spend no network on vector startup before the citizen's default raster
-  // has a real image and the shared map effects have had a browser paint.
+  // has a real image, its first tile batch settled, and shared map effects painted.
   useEffect(() => {
     const map = leafletMapRef.current;
     const raster = baseLayersRef.current.longdo;
@@ -646,7 +646,7 @@ export function LongdoGisMap({
     let firstFrame = 0, secondFrame = 0, idle: number | undefined, started = false;
     const hasIdle = typeof window.requestIdleCallback === "function" && typeof window.cancelIdleCallback === "function";
     const stopWarmup = () => {
-      raster.off("tileload", schedule);
+      raster.off("load", schedule);
       document.removeEventListener("visibilitychange", onVisibility);
       if (firstFrame) cancelAnimationFrame(firstFrame);
       if (secondFrame) cancelAnimationFrame(secondFrame);
@@ -669,17 +669,17 @@ export function LongdoGisMap({
     }
     function schedule() {
       const pane = map.getPane("tilePane") as HTMLElement | undefined;
-      if (started || !pane || !Array.from(pane.querySelectorAll<HTMLImageElement>("img.leaflet-tile-loaded"))
+      if (started || !pane || raster!.isLoading() || !Array.from(pane.querySelectorAll<HTMLImageElement>("img.leaflet-tile-loaded"))
         .some(tile => tile.complete && tile.naturalWidth > 0)) return;
       started = true;
-      raster!.off("tileload", schedule);
+      raster!.off("load", schedule);
       firstFrame = requestAnimationFrame(() => {
         secondFrame = requestAnimationFrame(() => {
           idle = hasIdle ? window.requestIdleCallback(prepare) : window.setTimeout(prepare, 100);
         });
       });
     }
-    raster.on("tileload", schedule);
+    raster.on("load", schedule);
     document.addEventListener("visibilitychange", onVisibility);
     schedule();
     return stopWarmup;
