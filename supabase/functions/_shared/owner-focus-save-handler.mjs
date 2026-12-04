@@ -33,7 +33,7 @@ async function boundedJson(request) {
  * browser token decoder; store must prove owner association and commit both CAS
  * writes atomically in the same checked witnessed transaction.
  */
-export function createOwnerFocusSaveHandler({enabled,ownerOrigin,auth,store}) {
+export function createOwnerFocusSaveHandler({enabled,ownerOrigin,auth,store,prepare=prepareOwnerFocusSave,save=saveVerifiedFocusTurn}) {
   return async request=>{
     const origin=request.headers.get("Origin");
     const cors=exactOrigin(ownerOrigin)&&origin===ownerOrigin;
@@ -64,9 +64,9 @@ export function createOwnerFocusSaveHandler({enabled,ownerOrigin,auth,store}) {
     if (!body || typeof body!=="object" || Object.keys(body).length!==2) return no("invalid",400);
     const owner={userId:user.id}; // Bearer/metadata never enter the transactional command.
     const result=body.action==="SAVE" && Object.hasOwn(body,"command")
-      ? await saveVerifiedFocusTurn({enabled:true,owner,command:body.command,store})
+      ? await save({enabled:true,owner,command:body.command,store})
       : body.action==="PREVIEW" && Object.hasOwn(body,"scope")
-        ? await prepareOwnerFocusSave({owner,scope:body.scope,store})
+        ? await prepare({owner,scope:body.scope,store})
         : {status:"invalid"};
     return reply(result,({ready:200,published:200,conflict:409,denied:403,invalid:422,unavailable:503,reopen:409})[result.status]??503);
   };
