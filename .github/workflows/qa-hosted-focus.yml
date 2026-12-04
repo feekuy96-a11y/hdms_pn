@@ -1,0 +1,41 @@
+name: Hosted Focus commissioning QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-hosted-focus.yml
+      - supabase/functions/**/hosted-focus-*
+      - supabase/functions/hdms-owner-focus-turns/**
+      - supabase/functions/hdms-public-confirmed-turns/**
+      - tools/focus-commissioning/**
+permissions:
+  contents: read
+jobs:
+  isolated-commissioning:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-hosted-commissioning'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/hdms-owner-focus-turns/index.ts supabase/functions/hdms-public-confirmed-turns/index.ts
+      - name: Test real graph epochs, scope and runtime access in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-focus-commission >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-focus-commission --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-focus-commission pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          {
+            cat tools/focus-commissioning/fixture-before.sql tools/focus-commissioning/install.sql
+            node --input-type=module -e "import {READ_HOSTED_WITNESS_SQL as q} from './supabase/functions/_shared/hosted-focus-witness.mjs'; console.log('prepare focus (text,text) as '+q+';')"
+            cat tools/focus-commissioning/fixture-after.sql
+          } | docker exec -i hdms-focus-commission psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
+          node --test tests/backend/direct-focus-slot.test.mjs
