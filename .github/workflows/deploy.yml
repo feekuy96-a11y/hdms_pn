@@ -27,7 +27,7 @@ jobs:
       - run: npm ci
       - name: Load public configuration
         run: |
-          node -e 'const fs=require("fs"),c=require("./.github/hdms-public.json");fs.appendFileSync(process.env.GITHUB_ENV,`NEXT_PUBLIC_SUPABASE_URL=${c.supabaseUrl}\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${c.supabasePublishableKey}\n`);'
+          node -e 'const fs=require("fs"),c=require("./.github/hdms-public.json");fs.appendFileSync(process.env.GITHUB_ENV,`NEXT_PUBLIC_SUPABASE_URL=${c.supabaseUrl}\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${c.supabasePublishableKey}\nNEXT_PUBLIC_HDMS_CONFIRMED_TURNS_READ_ORIGIN=${new URL(c.supabaseUrl).origin}\n`);'
           REPO="${GITHUB_REPOSITORY#*/}"
           if [[ "$REPO" == *.github.io ]]; then
             echo "BASE_PATH=" >> "$GITHUB_ENV"
@@ -42,6 +42,9 @@ jobs:
       - run: npm run lint && npm run typecheck && npm run build:pages
         env:
           NEXT_PUBLIC_HDMS_PUBLIC_OFFLINE: "1"
+          # Keep both disabled until scoped server commissioning is consciously approved.
+          NEXT_PUBLIC_HDMS_DIRECT_FOCUS_OWNER: ${{ vars.HDMS_DIRECT_FOCUS_RELEASE == '1' && (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
+          NEXT_PUBLIC_HDMS_CONFIRMED_FOCUS_TURNS: ${{ vars.HDMS_DIRECT_FOCUS_RELEASE == '1' && (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
           # The separate QA URL still requires one explicit ?preview=basemaps parameter.
           NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
           NEXT_PUBLIC_HDMS_LONGDO_PLACES_KEY: ${{ secrets.HDMS_LONGDO_PLACES_BROWSER_KEY }}
