@@ -259,7 +259,7 @@ for (const portal of ["public", "admin"] as const) {
 }
 
 
-for (const earlySelection of [false, true]) test(`public map keeps one renderer and only fetches SDK after selection (${earlySelection ? "before" : "after"} handshake)`, async ({ page, baseURL }) => {
+for (const earlySelection of [false, true]) test(`public map prepares a blank renderer and only fetches SDK after selection (${earlySelection ? "before" : "after"} handshake)`, async ({ page, baseURL }) => {
   test.skip(process.env.NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY !== "1", "Use the isolated renderer standby fixture");
   const origin = new URL(baseURL!).origin;
   const combined = "https://hdms-pattani-longdo-renderer.gentlesparrow16.chatgpt.site/hdms-v3/combined-b50db168/index.html";
