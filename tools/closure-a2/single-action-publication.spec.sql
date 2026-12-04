@@ -6,7 +6,11 @@ CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE SQL AS $$ SELECT NULL::uuid $$;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE SQL AS $$ SELECT '{}'::jsonb $$;
 CREATE TABLE public.doh_flood_events(id text PRIMARY KEY);
+CREATE TABLE public.doh_flood_routes(id text PRIMARY KEY, route_no text NOT NULL, deleted_at timestamptz);
+CREATE TABLE public.doh_event_segments(event_id text REFERENCES public.doh_flood_events, flood_id text REFERENCES public.doh_flood_routes);
 INSERT INTO public.doh_flood_events VALUES ('event-good'),('event-rollback'),('event-existing'),('event-race');
+INSERT INTO public.doh_flood_routes VALUES ('test-flood','42',NULL);
+INSERT INTO public.doh_event_segments SELECT id,'test-flood' FROM public.doh_flood_events;
 \i supabase/migrations/20261130150000_public_road_closure_notices.sql
 \i supabase/migrations/20261204082500_road_closure_records.sql
 \i tools/closure-a2/single-action-publication.reference.sql
@@ -28,6 +32,7 @@ SET ROLE service_role;
 DO $$
 DECLARE p jsonb; q jsonb;
 BEGIN
+  ASSERT public.doh_publish_closure_a2('event-good',fixture_draft('event-good')||'{"route":"999"}',fixture_public(),fixture_expire())->>'status'='invalid_route';
   p := public.doh_publish_closure_a2('event-good',fixture_draft('event-good'),fixture_public(),fixture_expire());
   ASSERT p->>'status'='published' AND p->>'replayed'='false';
   q := public.doh_publish_closure_a2('event-good',fixture_draft('event-good')||'{"savedAt":"retry"}',fixture_public(),fixture_expire());

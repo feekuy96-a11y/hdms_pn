@@ -31,6 +31,12 @@ BEGIN
   -- Serializes all publish requests for the same canonical event; the row lock also prevents its deletion.
   PERFORM 1 FROM public.doh_flood_events WHERE id = p_event_id FOR UPDATE;
   IF NOT FOUND THEN RETURN pg_catalog.jsonb_build_object('status','missing'); END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.doh_event_segments s JOIN public.doh_flood_routes f ON f.id=s.flood_id
+    WHERE s.event_id=p_event_id AND f.deleted_at IS NULL
+      AND pg_catalog.btrim(f.route_no) = pg_catalog.btrim(p_draft->>'route')
+  ) THEN RETURN pg_catalog.jsonb_build_object('status','invalid_route'); END IF;
+  IF NOT FOUND THEN RETURN pg_catalog.jsonb_build_object('status','missing'); END IF;
   v_now := pg_catalog.clock_timestamp();
 
   SELECT n.* INTO v_notice

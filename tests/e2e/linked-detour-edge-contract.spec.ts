@@ -191,10 +191,10 @@ function testClosureEdge({ serviceConfigured = true, publicationEnabled = false 
     method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: JSON.stringify({ action, args: [{ eventId: exampleId, draft }] }),
   }));
-  const publication = {routeLabel:"public route", startLabel:"public start", endLabel:"public end", notice:"public note", expiresAt:"2090-01-01T00:00:00.000Z"};
-  const publish = (token?: string) => handler(new Request("https://example.invalid/hdms-api", {
+  const expiresAt = "2090-01-01T00:00:00.000Z";
+  const publish = (token?: string, withPhoto = false) => handler(new Request("https://example.invalid/hdms-api", {
     method:"POST", headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: JSON.stringify({action:"publishClosureNoticeAction", args:[{eventId:exampleId, draft:{...sample,begins:"2020-01-01T00:00"}, publication}]}),
+    body: JSON.stringify({action:"publishClosureNoticeAction", args:[{eventId:exampleId, draft:{...sample,begins:"2020-01-01T00:00",a:{...sample.a,photo:withPhoto?"data:image/jpeg;base64,QUJD":""}}, expiresAt}]}),
   }));
   return { call, clients, queries, verifiedTokens, drafts, exampleId, sample, publish, publicationCalls };
 }
@@ -249,7 +249,14 @@ test("closure publication stays off by default and only a verified publisher can
   expect(publisher.publicationCalls).toEqual([{
     p_event_id:publisher.exampleId, p_draft:{...publisher.sample,begins:"2020-01-01T00:00"},
     p_expires_at:"2090-01-01T00:00:00.000Z",
-    p_public:{route_label:"public route",start_label:"public start",end_label:"public end",notice:"public note"},
+    p_public:{route_label:"ทล.42",start_label:"กม.12+500",end_label:"กม.13+000",notice:"ปิดการจราจรทั้งสองทิศทาง"},
   }]);
+  expect(publisher.queries).toEqual([]);
+});
+
+test("closure operator save with a photo cannot silently publish before the photo is ready", async () => {
+  const publisher = testClosureEdge({publicationEnabled:true});
+  expect((await publisher.publish("publisher-fixture", true)).status).toBe(503);
+  expect(publisher.publicationCalls).toEqual([]);
   expect(publisher.queries).toEqual([]);
 });

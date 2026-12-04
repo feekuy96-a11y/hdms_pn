@@ -939,26 +939,23 @@ Deno.serve(async (req) => {
     if (isClosurePublicationAction) {
       const eventId = text(p?.eventId, "Event ID");
       const draft = closureImportDraft(p?.draft, eventId);
-      const selected = p?.publication;
-      const label = (value: unknown, max: number) =>
-        typeof value === "string" && value.trim().length > 0 && value.trim().length <= max ? value.trim() : null;
-      const routeLabel = label(selected?.routeLabel, 140);
-      const startLabel = label(selected?.startLabel, 180);
-      const endLabel = label(selected?.endLabel, 180);
-      const notice = typeof selected?.notice === "string" ? selected.notice.trim() : null;
-      const expiresAt = selected?.expiresAt;
+      const expiresAt = p?.expiresAt;
       const parsedExpires = typeof expiresAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(expiresAt)
         ? Date.parse(expiresAt) : NaN;
       const starts = draft && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.begins)
         ? Date.parse(draft.begins + ":00+07:00") : NaN;
-      if (!draft || JSON.stringify(draft).length > 1_050_000 || !routeLabel || !startLabel || !endLabel ||
-          notice === null || notice.length > 500 || !Number.isFinite(parsedExpires) ||
-          !Number.isFinite(starts) || starts > Date.now()) {
-        fail("ตรวจแนวปิดทาง ข้อความเผยแพร่ และวันเวลาเริ่มปิด/หมดอายุ", 422);
+      if (!draft || JSON.stringify(draft).length > 1_050_000 || !/^\d{1,8}$/.test(draft.route.trim()) ||
+          !Number.isFinite(parsedExpires) || !Number.isFinite(starts) || starts > Date.now()) {
+        return reply({error:"ตรวจแนวปิดทาง สายทาง และวันเวลาเริ่มปิด/หมดอายุ"}, 422);
+      }
+      // Fail closed while the shared upload/promotion completion barrier is not bound.
+      if (draft.a.photo || draft.b.photo) {
+        return reply({error:"ยังไม่พร้อมเผยแพร่รูป A/B ผ่านช่องทางจัดเก็บเดิม"}, 503);
       }
       const result = await check(db.rpc("doh_publish_closure_a2", {
         p_event_id: eventId, p_draft: draft, p_expires_at: expiresAt,
-        p_public: { route_label: routeLabel, start_label: startLabel, end_label: endLabel, notice },
+        p_public: { route_label: `ทล.${draft.route.trim()}`, start_label: `กม.${draft.a.km}`,
+          end_label: `กม.${draft.b.km}`, notice: "ปิดการจราจรทั้งสองทิศทาง" },
       }));
       return reply(result);
     }
