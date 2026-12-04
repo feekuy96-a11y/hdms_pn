@@ -1,0 +1,390 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+// Reproduce the source-only A2 overlay, never deploy or contact production.
+// Hunk source: github.com/feekuy96-a11y/hdms_pn compare 2273520f...2bb24fb.
+const inputHash = "028350da6af52d9c6ea8d12a5d13692c205886d450cf780125e50bfa4c69e290";
+const outputHash = "2c580fa48f01d66765b2fafbb3c73dc63f5761c9bdd98d13595e9fbae7b3920c";
+const hunks = [
+  {
+    "head": "@@ -1,4 +1,6 @@",
+    "old": [
+      "import { createClient } from \"npm:@supabase/supabase-js@2.118.0\";",
+      "",
+      "const headers = {",
+      "  \"Access-Control-Allow-Origin\": \"*\","
+    ],
+    "new": [
+      "import { createClient } from \"npm:@supabase/supabase-js@2.118.0\";",
+      "import { closureImportDraft } from \"./closure-import-draft.ts\";",
+      "import { certifyClosureJpeg } from \"./closure-photo-jpeg.ts\";",
+      "",
+      "const headers = {",
+      "  \"Access-Control-Allow-Origin\": \"*\","
+    ]
+  },
+  {
+    "head": "@@ -20,6 +22,9 @@ const detourDir = (value: unknown) => {",
+    "old": [
+      "  fail(\"Invalid detour direction; refusing to overwrite it with two-way\", 422);",
+      "};",
+      "const typeTable = (type: unknown) => type === \"FLOOD\" ? \"doh_flood_routes\" : type === \"DETOUR\" ? \"doh_detour_routes\" : fail(\"Invalid record type\");",
+      "",
+      "const googleCoordPair = (value: unknown, label: string): [number, number] => {",
+      "  if (!Array.isArray(value) || value.length !== 2) fail(`Invalid ${label} coordinate`, 422);"
+    ],
+    "new": [
+      "  fail(\"Invalid detour direction; refusing to overwrite it with two-way\", 422);",
+      "};",
+      "const typeTable = (type: unknown) => type === \"FLOOD\" ? \"doh_flood_routes\" : type === \"DETOUR\" ? \"doh_detour_routes\" : fail(\"Invalid record type\");",
+      "const stableJson = (value: any): string => JSON.stringify(value, (_key, item) =>",
+      "  item && typeof item === \"object\" && !Array.isArray(item)",
+      "    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);",
+      "",
+      "const googleCoordPair = (value: unknown, label: string): [number, number] => {",
+      "  if (!Array.isArray(value) || value.length !== 2) fail(`Invalid ${label} coordinate`, 422);"
+    ]
+  },
+  {
+    "head": "@@ -534,16 +539,39 @@ async function callAppsScript(action: string, payload: Record<string, unknown>,",
+    "old": [
+      "  return result;",
+      "}",
+      "",
+      "async function uploadExternalMedia(payload: any) {",
+      "  const { mimeType, bytes } = decodeImageDataUrl(payload.dataUrl);",
+      "  const url = text(Deno.env.get(\"SUPABASE_URL\"), \"Supabase URL\");",
+      "  const key = text(Deno.env.get(\"SUPABASE_SERVICE_ROLE_KEY\"), \"Service role key\");",
+      "  const db = createClient(url, key, { auth: { persistSession: false } });",
+      "  const ext = mimeType === \"image/jpeg\" ? \"jpg\" : mimeType.split(\"/\")[1];",
+      "  const path = `${crypto.randomUUID()}.${ext}`;",
+      "  const { error } = await db.storage.from(\"hdms-media-staging\").upload(path, bytes, { contentType: mimeType, upsert: false });",
+      "  if (error) fail(\"ไม่สามารถพักรูปใน Supabase ได้\", 502);",
+      "  const publicUrl = db.storage.from(\"hdms-media-staging\").getPublicUrl(path).data.publicUrl;",
+      "  const queued = await db.from(\"doh_external_jobs\").insert({ kind: \"MEDIA\", payload: {",
+      "    path, url: publicUrl, fileName: payload.fileName, ownerType: payload.ownerType,",
+      "    ownerId: payload.ownerId, mimeType,"
+    ],
+    "new": [
+      "  return result;",
+      "}",
+      "",
+      "type ClosureUploadSlot = {actorId:string;eventId:string;side:\"A\"|\"B\";jobId:string;path:string};",
+      "async function uploadExternalMedia(payload: any,slot?:ClosureUploadSlot) {",
+      "  const { mimeType, bytes } = decodeImageDataUrl(payload.dataUrl);",
+      "  const url = text(Deno.env.get(\"SUPABASE_URL\"), \"Supabase URL\");",
+      "  const key = text(Deno.env.get(\"SUPABASE_SERVICE_ROLE_KEY\"), \"Service role key\");",
+      "  const db = createClient(url, key, { auth: { persistSession: false } });",
+      "  const ext = mimeType === \"image/jpeg\" ? \"jpg\" : mimeType.split(\"/\")[1];",
+      "  const path = slot?.path ?? `${crypto.randomUUID()}.${ext}`;",
+      "  if (slot) {",
+      "    const found = await db.from(\"doh_external_jobs\").select(\"id\").eq(\"id\",slot.jobId).maybeSingle();",
+      "    if (found.error) fail(\"ยังตรวจสถานะรูปเดิมไม่ได้\",502);",
+      "    if (found.data) return {mediaId:path};",
+      "  }",
+      "  const { error } = await db.storage.from(\"hdms-media-staging\").upload(path, bytes, { contentType: mimeType, upsert: false });",
+      "  if (error) {",
+      "    if (!slot) fail(\"ไม่สามารถพักรูปใน Supabase ได้\", 502);",
+      "    const prior = await db.storage.from(\"hdms-media-staging\").download(path);",
+      "    if (prior.error || !prior.data) fail(\"ไม่สามารถพักรูปปิดทางได้\",502);",
+      "    const priorBytes = new Uint8Array(await prior.data!.arrayBuffer());",
+      "    if (priorBytes.length!==bytes.length || !priorBytes.every((v,i)=>v===bytes[i])) {",
+      "      fail(\"รูปที่พักไว้ไม่ตรงกับคำขอรอบนี้\",409);",
+      "    }",
+      "  }",
+      "  const publicUrl = db.storage.from(\"hdms-media-staging\").getPublicUrl(path).data.publicUrl;",
+      "  if (slot) {",
+      "    const response = await db.rpc(\"doh_queue_closure_a2_photo\", {",
+      "      p_actor_id:slot.actorId,p_event_id:slot.eventId,p_side:slot.side,p_job_id:slot.jobId,p_path:path,p_staged_url:publicUrl,",
+      "    });",
+      "    // Do not delete on an ambiguous response: a successful queue or another identical",
+      "    // concurrent retry may have already committed this exact job.",
+      "    if (response.error || response.data!==true) fail(\"ยังยืนยันคิวรูปปิดทางไม่ได้\",502);",
+      "    return {mediaId:path};",
+      "  }",
+      "  const queued = await db.from(\"doh_external_jobs\").insert({ kind: \"MEDIA\", payload: {",
+      "    path, url: publicUrl, fileName: payload.fileName, ownerType: payload.ownerType,",
+      "    ownerId: payload.ownerId, mimeType,"
+    ]
+  },
+  {
+    "head": "@@ -603,13 +631,23 @@ async function processExternalJobs(db: any) {",
+    "old": [
+      "}",
+      "",
+      "async function processStagedMedia(db: any, job: any) {",
+      "  const { path, url, ownerType, fileName, ownerId, mimeType } = job.payload;",
+      "  const tempUrl = text(url, \"Temporary URL\");",
+      "  let fileId = job.external_id;",
+      "  // Find a persisted reference before transferring. A failed route save leaves only a",
+      "  // temporary object; retries can resolve it after the record is saved.",
+      "  let rows: any[] = [];",
+      "  if (ownerType === \"PROJECT\") {",
+      "    const result = await db.from(\"doh_mitigation_projects\").select(\"project_id,before_image_url,after_image_url,updated_at\").eq(\"project_id\", ownerId);",
+      "    if (result.error) throw result.error;",
+      "    rows = (result.data || []).filter((r: any) => r.before_image_url === tempUrl || r.after_image_url === tempUrl);"
+    ],
+    "new": [
+      "}",
+      "",
+      "async function processStagedMedia(db: any, job: any) {",
+      "  const { path, url, ownerType, fileName, ownerId, mimeType, closureSide } = job.payload;",
+      "  const closurePhoto = ownerType === \"CLOSURE_A2\";",
+      "  const closureScope = closurePhoto ? { p_event_id: ownerId, p_side: closureSide, p_job_id: job.id, p_path: path } : null;",
+      "  const tempUrl = text(url, \"Temporary URL\");",
+      "  let fileId = job.external_id;",
+      "  // Find a persisted reference before transferring. A failed route save leaves only a",
+      "  // temporary object; retries can resolve it after the record is saved.",
+      "  let rows: any[] = [];",
+      "  if (closureScope) {",
+      "    if (Deno.env.get(\"HDMS_CLOSURE_PUBLICATION_ENABLED\") !== \"true\") {",
+      "      throw new Error(\"Closure A2 media processing is disabled\");",
+      "    }",
+      "    const matched = await db.rpc(\"doh_lookup_closure_a2_photo\", closureScope);",
+      "    if (matched.error) throw matched.error;",
+      "    if (matched.data !== true) throw new Error(\"Closure A2 media has no saved record yet\");",
+      "    rows = [true];",
+      "  } else if (ownerType === \"PROJECT\") {",
+      "    const result = await db.from(\"doh_mitigation_projects\").select(\"project_id,before_image_url,after_image_url,updated_at\").eq(\"project_id\", ownerId);",
+      "    if (result.error) throw result.error;",
+      "    rows = (result.data || []).filter((r: any) => r.before_image_url === tempUrl || r.after_image_url === tempUrl);"
+    ]
+  },
+  {
+    "head": "@@ -640,15 +678,23 @@ async function processStagedMedia(db: any, job: any) {",
+    "old": [
+      "    const bytes = new Uint8Array(await downloaded.data.arrayBuffer());",
+      "    let binary = \"\";",
+      "    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));",
+      "    const uploaded = await uploadExternalMediaToDrive({ dataUrl: `data:${mimeType};base64,${btoa(binary)}`, fileName, ownerType, ownerId, operationId: job.id });",
+      "    fileId = uploaded.mediaId;",
+      "    const saved = await db.from(\"doh_external_jobs\").update({ external_id: fileId }).eq(\"id\", job.id);",
+      "    if (saved.error) throw saved.error;",
+      "  }",
+      "  const driveUrl = googleDrivePublicImageUrl(fileId);",
+      "  const promoted = await db.rpc(\"doh_promote_staged_media\", { p_temp_url: tempUrl, p_drive_url: driveUrl });",
+      "  if (promoted.error) throw promoted.error;",
+      "  if (!promoted.data?.total) throw new Error(\"Temporary media reference changed during transfer\");",
+      "  const removed = await db.storage.from(\"hdms-media-staging\").remove([path]);",
+      "  if (removed.error) throw removed.error;",
+      "}"
+    ],
+    "new": [
+      "    const bytes = new Uint8Array(await downloaded.data.arrayBuffer());",
+      "    let binary = \"\";",
+      "    for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));",
+      "    const uploaded = await uploadExternalMediaToDrive({ dataUrl: `data:${mimeType};base64,${btoa(binary)}`, fileName, ownerType, ownerId: closurePhoto ? job.id : ownerId, operationId: job.id });",
+      "    fileId = uploaded.mediaId;",
+      "    const saved = await db.from(\"doh_external_jobs\").update({ external_id: fileId }).eq(\"id\", job.id);",
+      "    if (saved.error) throw saved.error;",
+      "  }",
+      "  const driveUrl = googleDrivePublicImageUrl(fileId);",
+      "  if (closureScope) {",
+      "    const placed = await db.rpc(\"doh_complete_closure_a2_photo\", { ...closureScope, p_drive_url: driveUrl });",
+      "    if (placed.error) throw placed.error;",
+      "    if (![\"pending\",\"published\",\"inactive\",\"exists\",\"invalid_route\",\"missing\"].includes(placed.data?.status)) {",
+      "      throw new Error(\"Closure A2 media binding changed during transfer\");",
+      "    }",
+      "  } else {",
+      "    const promoted = await db.rpc(\"doh_promote_staged_media\", { p_temp_url: tempUrl, p_drive_url: driveUrl });",
+      "    if (promoted.error) throw promoted.error;",
+      "    if (!promoted.data?.total) throw new Error(\"Temporary media reference changed during transfer\");",
+      "  }",
+      "  const removed = await db.storage.from(\"hdms-media-staging\").remove([path]);",
+      "  if (removed.error) throw removed.error;",
+      "}"
+    ]
+  },
+  {
+    "head": "@@ -690,10 +736,30 @@ Deno.serve(async (req) => {",
+    "old": [
+      "    const key = Deno.env.get(\"SUPABASE_ANON_KEY\")!;",
+      "    const serviceKey = Deno.env.get(\"SUPABASE_SERVICE_ROLE_KEY\");",
+      "    const authorization = req.headers.get(\"Authorization\");",
+      "    // Public reads use the anon/publishable key. Mutations intentionally use the",
+      "    // server-only service role because this deployment is configured to allow",
+      "    // direct /admin access without a login session. Never expose serviceKey to",
+      "    // the browser or include it in a response.",
+      "    const mutation = !READ_ONLY_EDGE_ACTIONS.has(action);",
+      "    const db = createClient(url, mutation && serviceKey ? serviceKey : key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: !mutation && authorization ? { Authorization: authorization } : {} } });",
+      "    const check = async (query: PromiseLike<{ data: any; error: any }>) => {"
+    ],
+    "new": [
+      "    const key = Deno.env.get(\"SUPABASE_ANON_KEY\")!;",
+      "    const serviceKey = Deno.env.get(\"SUPABASE_SERVICE_ROLE_KEY\");",
+      "    const authorization = req.headers.get(\"Authorization\");",
+      "    const isClosureDraftAction = action === \"getClosureDraftAction\" || action === \"saveClosureDraftAction\";",
+      "    const isClosurePublicationAction = action === \"publishClosureNoticeAction\" || action === \"getClosurePublicationAction\";",
+      "    let closureActorId: string | undefined;",
+      "    if (isClosurePublicationAction && Deno.env.get(\"HDMS_CLOSURE_PUBLICATION_ENABLED\") !== \"true\") {",
+      "      return reply({ error: \"ยังไม่เปิดการเผยแพร่ประกาศปิดทาง\" }, 503);",
+      "    }",
+      "    if (isClosureDraftAction || isClosurePublicationAction) {",
+      "      // Keep the legacy gateway behavior, but authorize the new private operations before creating a privileged DB client.",
+      "      const accessToken = /^Bearer\\s+(\\S+)$/i.exec(authorization ?? \"\")?.[1];",
+      "      if (!accessToken) return reply({ error: \"ต้องใช้เซสชัน Supabase ที่ยืนยันแล้ว\" }, 401);",
+      "      const auth = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).auth;",
+      "      const { data, error } = await auth.getUser(accessToken);",
+      "      if (error || !data.user) return reply({ error: \"เซสชัน Supabase ไม่ถูกต้องหรือหมดอายุ\" }, 401);",
+      "      if (data.user.is_anonymous === true || data.user.app_metadata?.role !== \"road_closure_editor\") {",
+      "        return reply({ error: \"บัญชีนี้ไม่มีสิทธิ์จัดการร่างปิดทาง\" }, 403);",
+      "      }",
+      "      if (isClosurePublicationAction && data.user.app_metadata?.road_closure_publish !== true) {",
+      "        return reply({ error: \"บัญชีนี้ไม่มีสิทธิ์เผยแพร่ประกาศปิดทาง\" }, 403);",
+      "      }",
+      "      if (!serviceKey) return reply({ error: \"ช่องทางจัดการร่างปิดทางยังไม่พร้อม\" }, 503);",
+      "      closureActorId=data.user.id??undefined;",
+      "      if (isClosurePublicationAction && !closureActorId) return reply({error:\"ยังยืนยันบัญชีผู้เผยแพร่ไม่ได้\"},401);",
+      "    }",
+      "    // Legacy public reads and other actions retain their established behavior. Never send the server-only service key to clients.",
+      "    const mutation = !READ_ONLY_EDGE_ACTIONS.has(action);",
+      "    const db = createClient(url, mutation && serviceKey ? serviceKey : key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: !mutation && authorization ? { Authorization: authorization } : {} } });",
+      "    const check = async (query: PromiseLike<{ data: any; error: any }>) => {"
+    ]
+  },
+  {
+    "head": "@@ -903,7 +969,10 @@ Deno.serve(async (req) => {",
+    "old": [
+      "      }",
+      "      return reply(data);",
+      "    }",
+      "    if (action === \"uploadExternalMediaAction\") return reply(await uploadExternalMedia(p));",
+      "    if (action === \"deleteExternalMediaAction\") {",
+      "      const mediaId = text(p?.mediaId, \"Media ID\");",
+      "      if (/^[0-9a-f-]{36}\\.(jpg|png|webp)$/.test(mediaId)) {"
+    ],
+    "new": [
+      "      }",
+      "      return reply(data);",
+      "    }",
+      "    if (action === \"uploadExternalMediaAction\") {",
+      "      if (p?.ownerType === \"CLOSURE_A2\") return reply({error:\"ใช้ทางบันทึกรูปปิดทางที่ได้รับอนุญาตเท่านั้น\"},403);",
+      "      return reply(await uploadExternalMedia(p));",
+      "    }",
+      "    if (action === \"deleteExternalMediaAction\") {",
+      "      const mediaId = text(p?.mediaId, \"Media ID\");",
+      "      if (/^[0-9a-f-]{36}\\.(jpg|png|webp)$/.test(mediaId)) {"
+    ]
+  },
+  {
+    "head": "@@ -915,6 +984,89 @@ Deno.serve(async (req) => {",
+    "old": [
+      "      return reply({ success: true });",
+      "    }",
+      "    if (action === \"syncReportingRowAction\") return reply(await syncReportingRow(p));",
+      "    if (action === \"retryExternalJobAction\") {",
+      "      const jobId = text(p, \"Job ID\");",
+      "      if (!/^[0-9a-f-]{36}$/i.test(jobId)) fail(\"Invalid job ID\");"
+    ],
+    "new": [
+      "      return reply({ success: true });",
+      "    }",
+      "    if (action === \"syncReportingRowAction\") return reply(await syncReportingRow(p));",
+      "    if (action === \"getClosurePublicationAction\") {",
+      "      const eventId = text(p?.eventId,\"Event ID\");",
+      "      if(eventId.length>128) return reply({error:\"เหตุการณ์ไม่ถูกต้อง\"},422);",
+      "      return reply(await check(db.rpc(\"doh_get_closure_a2_photo_progress\",{p_actor_id:closureActorId,p_event_id:eventId})));",
+      "    }",
+      "    if (action === \"publishClosureNoticeAction\") {",
+      "      const eventId = text(p?.eventId, \"Event ID\");",
+      "      const draft = closureImportDraft(p?.draft, eventId);",
+      "      const expiresAt = p?.expiresAt;",
+      "      const parsedExpires = typeof expiresAt === \"string\" && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(expiresAt)",
+      "        ? Date.parse(expiresAt) : NaN;",
+      "      const starts = draft && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$/.test(draft.begins)",
+      "        ? Date.parse(draft.begins + \":00+07:00\") : NaN;",
+      "      if (!draft || JSON.stringify(draft).length > 1_050_000 || !/^\\d{1,8}$/.test(draft.route.trim()) ||",
+      "          !Number.isFinite(parsedExpires) || !Number.isFinite(starts) || starts > Date.now()) {",
+      "        return reply({error:\"ตรวจแนวปิดทาง สายทาง และวันเวลาเริ่มปิด/หมดอายุ\"}, 422);",
+      "      }",
+      "      const publicFields = { route_label: `ทล.${draft.route.trim()}`, start_label: `กม.${draft.a.km}`,",
+      "        end_label: `กม.${draft.b.km}`, notice: \"ปิดการจราจรทั้งสองทิศทาง\" };",
+      "      const selected = p?.selectedMedia;",
+      "      if (selected && (typeof selected!==\"object\" || Object.keys(selected).some(key=>key!==\"A\"&&key!==\"B\"))) {",
+      "        return reply({error:\"รูปปิดทางไม่ตรงจุด\"},422);",
+      "      }",
+      "      const photos: Partial<Record<\"A\"|\"B\",string>> = {};",
+      "      const hashes: Partial<Record<\"A\"|\"B\",string>> = {};",
+      "      try {",
+      "        for (const side of [\"A\",\"B\"] as const) {",
+      "          const candidate=selected?.[side];",
+      "          if (candidate===undefined) continue;",
+      "          if (typeof candidate!==\"string\" || candidate!==draft[side.toLowerCase() as \"a\"|\"b\"].photo) throw new Error(\"Wrong slot\");",
+      "          photos[side]=await certifyClosureJpeg(candidate);",
+      "          hashes[side]=[...new Uint8Array(await crypto.subtle.digest(\"SHA-256\",new TextEncoder().encode(photos[side]!)))]",
+      "            .map(x=>x.toString(16).padStart(2,\"0\")).join(\"\");",
+      "        }",
+      "      } catch { return reply({error:\"ตรวจรูปที่เลือกเผยแพร่ไม่สำเร็จ\"},422); }",
+      "      if (Object.keys(photos).length) {",
+      "        const reserved = await check(db.rpc(\"doh_reserve_closure_a2_photos\", {",
+      "          p_actor_id:closureActorId,p_event_id:eventId,p_draft:draft,p_public:publicFields,",
+      "          p_expires_at:expiresAt,p_photo_intent:hashes,",
+      "        }));",
+      "        if (reserved?.status !== \"pending\") return reply(reserved??{status:\"unknown\"});",
+      "        if (!Array.isArray(reserved.slots) || reserved.slots.length!==Object.keys(photos).length ||",
+      "            new Set(reserved.slots.map((slot:any)=>slot.side)).size!==reserved.slots.length) {",
+      "          return reply({error:\"คิวรูปไม่ตรงจุด\"},503);",
+      "        }",
+      "        for(const reservation of reserved.slots) {",
+      "          const side=reservation.side;",
+      "          if ((side!==\"A\"&&side!==\"B\") || !photos[side] || typeof reservation.path!==\"string\" ||",
+      "              !/^[a-f0-9-]{36}\\.jpg$/.test(reservation.path) || !/^[a-f0-9-]{36}$/.test(String(reservation.jobId))) {",
+      "            return reply({error:\"คิวรูปไม่ตรงจุด\"},503);",
+      "          }",
+      "          if (!reservation.promoted) await uploadExternalMedia({dataUrl:photos[side]},{",
+      "            actorId:closureActorId!,eventId,side,jobId:reservation.jobId,path:reservation.path,",
+      "          });",
+      "        }",
+      "        scheduleExternalJobs(db);",
+      "        return reply({status:\"pending\"},202);",
+      "      }",
+      "      const result = await check(db.rpc(\"doh_publish_closure_a2_without_selected_photos\", {",
+      "        p_event_id: eventId, p_draft: draft, p_expires_at: expiresAt, p_public:publicFields,",
+      "      }));",
+      "      return reply(result);",
+      "    }",
+      "    if (isClosureDraftAction) {",
+      "      const eventId = text(p?.eventId, \"Event ID\");",
+      "      if (eventId.length > 128) fail(\"Invalid event ID\", 422);",
+      "      if (action === \"saveClosureDraftAction\") {",
+      "        const draft = closureImportDraft(p?.draft, eventId);",
+      "        if (!draft || JSON.stringify(draft).length > 1_050_000) fail(\"ตรวจหลัก กม. แนว A–B และทิศทางของร่าง\", 422);",
+      "        const parent = await check(db.from(\"doh_flood_events\").select(\"id\").eq(\"id\", eventId).maybeSingle());",
+      "        if (!parent) fail(\"ไม่พบเหตุการณ์ที่ผูกกับร่าง\", 404);",
+      "        // Insert only. A repeated request or an existing notice must never update an old record.",
+      "        const { error } = await db.from(\"doh_road_closure_records\").insert({ event_id: eventId, payload: draft });",
+      "        if (error && error.code !== \"23505\") fail(\"บันทึกร่างปิดทางไม่สำเร็จ\", 422);",
+      "      }",
+      "      const stored = await check(db.from(\"doh_road_closure_records\").select(\"event_id,payload,revision\").eq(\"event_id\", eventId).maybeSingle());",
+      "      if (!stored) return reply({ status: \"missing\", eventId });",
+      "      if (action === \"saveClosureDraftAction\") {",
+      "        const requested = closureImportDraft(p?.draft, eventId);",
+      "        if (stableJson(stored.payload) !== stableJson(requested)) return reply({ status: \"exists\", eventId });",
+      "      }",
+      "      return reply({ status: \"draft\", eventId, payload: stored.payload, revision: stored.revision });",
+      "    }",
+      "    if (action === \"retryExternalJobAction\") {",
+      "      const jobId = text(p, \"Job ID\");",
+      "      if (!/^[0-9a-f-]{36}$/i.test(jobId)) fail(\"Invalid job ID\");"
+    ]
+  }
+];
+const sha = (value) => createHash("sha256").update(value).digest("hex");
+const [file] = process.argv.slice(2);
+const original = readFileSync(file && file !== "-" ? file : 0, "utf8");
+if (sha(original) !== inputHash) throw Error("v26 source digest mismatch; do not assemble");
+const merged = original.split("\n");
+for (const hunk of hunks) {
+  const matches = merged.flatMap((line, index) =>
+    line === hunk.old[0] && hunk.old.every((v, offset) => merged[index + offset] === v) ? [index] : []);
+  if (matches.length !== 1) throw Error(`Expected exactly one match for ${hunk.head}`);
+  merged.splice(matches[0], hunk.old.length, ...hunk.new);
+}
+const result = merged.join("\n");
+if (sha(result) !== outputHash) throw Error("Transposed digest mismatch; do not deploy");
+const actionSet = (s) => new Set(Array.from(s.matchAll(/"([A-Za-z]+Action)"/g), m => m[1]));
+const oldActions = actionSet(original);
+const newActions = [...actionSet(result)].filter(action => !oldActions.has(action)).sort();
+const allowed = ["getClosureDraftAction","getClosurePublicationAction","publishClosureNoticeAction","saveClosureDraftAction"];
+if (JSON.stringify(newActions) !== JSON.stringify(allowed)) throw Error("Unexpected action surface");
+process.stdout.write(result);
