@@ -13,6 +13,7 @@ import {
   type GisFocusFilterSnapshot,
   type GisFocusOriginSnapshot,
   type GisFocusState,
+  type GisFocusTargetType,
   type GisFocusViewportSnapshot,
 } from "@/lib/gis-focus-mode";
 
@@ -59,40 +60,24 @@ export function useSharedGisFocus({
     };
   }, [filters, mapViewportApiRef, preFocusViewportRef]);
 
-  const enterFloodFocus = useCallback(
-    (floodId: string) => {
-      if (isEditingBlocked || !floodId) return;
+  const enterTargetFocus = useCallback(
+    (targetType: GisFocusTargetType, targetId: string, direction?: GisFocusDirection) => {
+      if (isEditingBlocked || !targetId) return;
       mapViewportApiRef.current?.closePopup();
       onBeforeEnterFocus?.();
-      setGisFocus((prev) =>
-        enterGisFocus(prev, {
-          targetType: "FLOOD",
-          targetId: floodId,
-          direction: "FORWARD",
-          showLinkedDetour: false,
-          linkedDetourId: null,
-          captureSnapshot: captureFocusOriginSnapshot,
-        })
-      );
+      setGisFocus((prev) => enterGisFocus(prev, {
+        targetType, targetId, direction, captureSnapshot: captureFocusOriginSnapshot,
+      }));
     },
     [captureFocusOriginSnapshot, isEditingBlocked, mapViewportApiRef, onBeforeEnterFocus]
   );
-
+  const enterFloodFocus = useCallback(
+    (floodId: string) => enterTargetFocus("FLOOD", floodId),
+    [enterTargetFocus]
+  );
   const enterDetourFocus = useCallback(
-    (detourId: string, direction: GisFocusDirection = "FORWARD") => {
-      if (isEditingBlocked || !detourId) return;
-      mapViewportApiRef.current?.closePopup();
-      onBeforeEnterFocus?.();
-      setGisFocus((prev) =>
-        enterGisFocus(prev, {
-          targetType: "DETOUR",
-          targetId: detourId,
-          direction,
-          captureSnapshot: captureFocusOriginSnapshot,
-        })
-      );
-    },
-    [captureFocusOriginSnapshot, isEditingBlocked, mapViewportApiRef, onBeforeEnterFocus]
+    (detourId: string, direction?: GisFocusDirection) => enterTargetFocus("DETOUR", detourId, direction),
+    [enterTargetFocus]
   );
 
   const updateFocusOptions = useCallback(
