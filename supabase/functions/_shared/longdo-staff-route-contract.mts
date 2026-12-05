@@ -85,6 +85,10 @@ const reply = (status: number, value: unknown) => Response.json(value, { status,
   "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
 } });
 
+export function isLongdoStaffCredential(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{12,128}$/.test(value);
+}
+
 export function createLongdoStaffRouteContract(options: {
   enabled?: string;
   entitlementConfirmed?: boolean;
@@ -115,7 +119,7 @@ export function createLongdoStaffRouteContract(options: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const key = options.getServerCredential();
-      if (!key || !/^[A-Za-z0-9_-]{12,128}$/.test(key)) return reply(503, { error: "unavailable" });
+      if (!isLongdoStaffCredential(key)) return reply(503, { error: "unavailable" });
       const url = new URL(endpoint);
       url.search = new URLSearchParams({
         flon: String(from[0]), flat: String(from[1]), tlon: String(to[0]), tlat: String(to[1]),
