@@ -53,7 +53,7 @@ function validRecord(value: DraftRecord | null): value is DraftRecord {
 export function privateDraftRequest(input: Extract<Read, { action: "listDrafts" }>): Promise<DraftPage>;
 export function privateDraftRequest(input: Exclude<Read, { action: "listDrafts" }> | PendingDraftWrite): Promise<DraftRecord>;
 export async function privateDraftRequest(input: Read | PendingDraftWrite): Promise<DraftPage | DraftRecord> {
-  if (!privateAggregateAvailable()) throw new SplitDetourApiError(403, "ฟอร์มร่างแยกฝั่งใช้ได้จากเครื่องเจ้าหน้าที่ที่ตั้งค่าไว้เท่านั้น");
+  if (!privateAggregateAvailable()) throw new SplitDetourApiError(403, "ฟอร์มทางเลี่ยงแยกฝั่งใช้ได้จากเครื่องเจ้าหน้าที่ที่ตั้งค่าไว้เท่านั้น");
   return draftRequestFromResponse(input, () => fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/api/local-split-detour-drafts/`, {
       method: "POST", credentials: "omit", cache: "no-store",
       headers: { "Content-Type": "application/json", "x-hdms-local": "1" },
@@ -67,12 +67,12 @@ export async function draftRequestFromResponse(input: DraftRequestInput, send: (
   catch { throw new SplitDetourApiError(503, "ยังยืนยันผลไม่ได้ กรุณาลองอีกครั้งด้วยข้อมูลเดิม"); }
   if (response.status === 401 || response.status === 403) onDenied?.();
   if (!response.ok) throw new SplitDetourApiError(response.status, response.status === 409
-    ? "ร่างถูกแก้ไขแล้วหรือทิศทางขัดกับข้อมูลที่บันทึก กรุณาตรวจร่างล่าสุด"
-    : "เปิดหรือบันทึกร่างไม่สำเร็จ");
+    ? "รายการถูกแก้ไขแล้วหรือทิศทางขัดกับข้อมูลที่บันทึก กรุณาตรวจรายการล่าสุด"
+    : "เปิดหรือบันทึกข้อมูลไม่สำเร็จ");
   const v = await response.json().catch(() => null);
   if (input.action === "listDrafts" && Array.isArray(v?.items) && v.items.every(validSummary) &&
     (v.cursor === undefined || typeof v.cursor === "string")) return v;
   if (input.action !== "listDrafts" && validRecord(v) &&
     (!("detourId" in input) || v.detourId === input.detourId)) return v;
-  throw new SplitDetourApiError(502, "ได้รับข้อมูลร่างในรูปแบบที่ระบบไม่รองรับ");
+  throw new SplitDetourApiError(502, "ได้รับข้อมูลในรูปแบบที่ระบบไม่รองรับ");
 }
