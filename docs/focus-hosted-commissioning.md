@@ -7,11 +7,12 @@ selected, validated point and its direction, with the existing Supabase session.
 
 ## Executable order
 
-1. Review required CI and the isolated commissioning checks for this exact SHA. Review the
-   live **definitions only** in the authorized console using `pg_get_functiondef` for
-   `public.doh_detour_has_active_event_link(text,boolean)` and the column/index/policy/trigger
-   catalogs for `doh_detour_routes`, `doh_flood_routes`, `doh_event_detour_links`, and
-   `doh_event_segments`. Confirm that eligibility depends only on the four captured relations
+1. Review required CI and the isolated commissioning checks for this exact SHA. Run the metadata-only preflight in the authorized catalog console:
+   `psql -XAtq -v ON_ERROR_STOP=1 -f tools/focus-commissioning/preflight.sql`.
+   Do not install when `shape_ok` is false. A true result checks required graph columns,
+   function presence, and installer name collisions only; review the reported eligibility
+   definition, RLS policies and trigger metadata and compare against the active contract.
+   No account or operational rows are accessed by the preflight. Confirm that eligibility depends only on the four captured relations
    and that import/restore never disables the new triggers, including replication mode.
    Check lock time and volume of graph updates on staging. If the actual graph or current
    privileges differ, stop; do not apply this SQL or add broad grants to make it pass.
