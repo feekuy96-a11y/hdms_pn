@@ -38,6 +38,9 @@ test("actual dedicated entry stays inert by default, then verifies one signed ap
       assert.equal(init.cache,"no-store"); approvalCalls++; if(spent)return json(false); spent=true;return json(true);
     }
     assert.equal(url.origin,"https://api.longdo.com");
+    assert.equal(url.pathname,"/RouteService/geojson/route");
+    assert.equal(init.method,"GET"); assert.equal(init.redirect,"error");
+    assert.deepEqual(Object.fromEntries(url.searchParams),{flon:String(a[0]),flat:String(a[1]),tlon:String(b[0]),tlat:String(b[1]),mode:"t",type:"1",locale:"th",maxresult:"3",key:"mock-router-key"});
     assert.equal(url.searchParams.get("flon"),String(a[0])); assert.equal(url.searchParams.get("tlon"),String(b[0]));
     assert.equal(init.cache,"no-store"); providerCalls++;
     return json({type:"FeatureCollection",features:[{type:"Feature",geometry:{type:"LineString",coordinates:[a,b]}}]});
@@ -59,10 +62,19 @@ test("actual dedicated entry stays inert by default, then verifies one signed ap
     assert.deepEqual([approvalCalls,providerCalls],[0,0]);
     assert.equal(reads.includes("SUPABASE_SERVICE_ROLE_KEY"),false);
     assert.equal(reads.includes("HDMS_LONGDO_FIRST_ROUTE_KEY"),false);
+    env.delete("HDMS_LONGDO_FIRST_ROUTE_KEY");
+    assert.equal((await handler(await request())).status,503);
+    env.set("HDMS_LONGDO_FIRST_ROUTE_KEY","invalid?");
+    assert.equal((await handler(await request())).status,503);
+    assert.deepEqual([approvalCalls,providerCalls],[0,0]);
+    assert.equal(reads.includes("SUPABASE_SERVICE_ROLE_KEY"),false);
+    env.set("HDMS_LONGDO_FIRST_ROUTE_KEY","mock-router-key");
     const result=await handler(await request());
     assert.equal(result.status,200);
     assert.equal(result.headers.get("cache-control"),"private, no-store");
-    assert.deepEqual((await result.json()).alternatives[0].steps,[[a,b]]);
+    const preview=await result.json();
+    assert.equal(preview.direction,"ab");
+    assert.deepEqual(preview.alternatives[0].steps,[[a,b]]);
     assert.equal((await handler(await request())).status,403);
     assert.deepEqual([approvalCalls,providerCalls],[2,1]);
   } finally {
