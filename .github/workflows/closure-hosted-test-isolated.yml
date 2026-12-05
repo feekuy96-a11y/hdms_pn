@@ -1,0 +1,42 @@
+name: Closure hosted test rehearsal
+on:
+  pull_request:
+    paths: ['.github/workflows/closure-hosted-test-isolated.yml', 'supabase/functions/hdms-closure-test-workspace/**', 'supabase/migrations/20261205070000_closure_test_workspace.sql', 'tests/e2e/hosted-closure-sandbox.spec.ts', 'components/closure/ClosureSandbox.tsx']
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    if: github.head_ref == 'dot/closure-hosted-test' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED: "1"
+      PLAYWRIGHT_STATIC: "1"
+      BASE_PATH: /hdms_pn
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls;'
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205070000_closure_test_workspace.sql -f tools/closure-sandbox/hosted-check.sql
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/hdms-closure-test-workspace/index.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/hosted-closure-sandbox.spec.ts --retries=0
