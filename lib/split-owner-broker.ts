@@ -51,7 +51,12 @@ export function createOwnerBrokerRequest(
       headers: { "Content-Type": "application/json", "x-hdms-owner-request": "1" },
       body: JSON.stringify(input), signal: AbortSignal.timeout("operationId" in input ? 60_000 : 20_000),
     }), onDenied);
-    if ("details" in result) resolveSameOriginMedia(result, readOrigin());
+    if ("details" in result) {
+      const revisions = result.directionRevisions;
+      if (!revisions || ![revisions.ab, revisions.ba].every(value => Number.isInteger(value) && value >= 0 && value < 2147483647))
+        throw new SplitDetourApiError(502, "ไม่ได้รับรุ่นข้อมูลแยกฝั่งที่รองรับ");
+      resolveSameOriginMedia(result, readOrigin());
+    }
     return result;
   }) as DraftRequester;
 }

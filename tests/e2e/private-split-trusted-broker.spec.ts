@@ -53,11 +53,16 @@ test("all four same-origin broker photos survive directional reopen and caption 
     start: { coord: from, url: ref(n) }, end: { coord: to, url: ref(n + 1) }, line: [from, to], roadSide,
   });
   const record = {
-    detourId, revision: 1, shared: { name: "สมมุติ", mode: "TWO_WAY", status: "DRAFT" },
+    detourId, revision: 9, directionRevisions: { ab: 1, ba: 3 }, shared: { name: "สมมุติ", mode: "TWO_WAY", status: "DRAFT" },
     details: { ab: side([101.30, 6.90], [101.35, 6.92], "left", 0), ba: side([101.351, 6.921], [101.301, 6.901], "right", 2) },
   };
   const request = createOwnerBrokerRequest(() => true, () => {}, async () => Response.json(record), () => owner);
   const saved = await request({ action: "readDraft", detourId });
+  expect(saved.directionRevisions).toEqual({ ab: 1, ba: 3 });
+  for (const directionRevisions of [undefined, { ab: 1 }, { ab: -1, ba: 3 }, { ab: 1, ba: "3" }]) {
+    const old = createOwnerBrokerRequest(() => true, () => {}, async () => Response.json({ ...record, directionRevisions }), () => owner);
+    await expect(old({ action: "readDraft", detourId })).rejects.toMatchObject({ status: 502 });
+  }
   const refs = (["ab", "ba"] as const).flatMap(direction => {
     const entry = saved.details[direction]!;
     const draft = importDividedDirectionDraft({

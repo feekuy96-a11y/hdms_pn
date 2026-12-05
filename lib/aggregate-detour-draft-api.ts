@@ -3,11 +3,12 @@ import { SplitDetourApiError, type SplitDetourDirection, type SplitDetourDirecti
 export type DraftMode = "TWO_WAY" | "FORWARD_ONLY" | "REVERSE_ONLY";
 export type DraftShared = { name: string; mode: DraftMode; eventId?: string };
 export type DraftSummary = { detourId: string; revision: number; shared: DraftShared & { status: "DRAFT" } };
-export type DraftRecord = DraftSummary & { details: Partial<Record<SplitDetourDirection, SplitDetourSavedDirection>> };
+export type DraftRecord = DraftSummary & { directionRevisions?: Record<SplitDetourDirection, number>; details: Partial<Record<SplitDetourDirection, SplitDetourSavedDirection>> };
 type Write =
   | { action: "createDraft"; shared: DraftShared }
   | { action: "updateDraftShared"; detourId: string; expectedRevision: number; shared: DraftShared }
-  | { action: "saveDraftDirection"; detourId: string; expectedRevision: number; direction: SplitDetourDirection; details: SplitDetourDirectionInput };
+  | ({ action: "saveDraftDirection"; detourId: string; direction: SplitDetourDirection; details: SplitDetourDirectionInput } &
+    ({ expectedRevision: number } | { expectedDirectionRevision: number }));
 export type PendingDraftWrite = Write & { operationId: string };
 type Read = { action: "listDrafts"; cursor?: string; limit: number } | { action: "readDraft"; detourId: string };
 export type DraftPage = { items: DraftSummary[]; cursor?: string };

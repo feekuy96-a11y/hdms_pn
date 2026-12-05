@@ -1,0 +1,80 @@
+name: Managed split form isolated QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-managed-split-form.yml
+      - components/admin/tabs/AggregateDividedDetourDraft.tsx
+      - components/admin/tabs/ManagedOwnerSplitEditor.tsx
+      - lib/aggregate-detour-draft-api.ts
+      - lib/split-owner-broker.ts
+      - tests/e2e/private-split-managed-save.spec.ts
+      - tests/fixtures/owner-split-trusted/**
+permissions:
+  contents: read
+jobs:
+  isolated-managed-ui:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/private-split-form-direction-revisions'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      BASE_PATH: /hdms_pn
+      PLAYWRIGHT_STATIC: "1"
+      HDMS_TEST_MANAGED_SPLIT_FORM: "1"
+      NEXT_PUBLIC_HDMS_OWNER_SPLIT_EDITOR_READY_ORIGIN: https://hdms-owner-detour-editor.fixture42.chatgpt.site/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: bd01ffe2e8d87729d38f813f2179480ec2b4184f
+          path: .isolated-admin-entry
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 470dbb6a5e77373ab0cb6e68cc98968b2f28f07e
+          path: .isolated-split-proof
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9ce40c757f35d9807c6ded2818003543e6ac5dda
+          path: .isolated-split-receiver
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Stage and build only in disposable checkout
+        run: |
+          git -C .isolated-admin-entry show --format= HEAD -- components/admin/tabs/DetourManagementTab.tsx lib/admin-owner-detour-entry.ts | git apply -
+          rm -rf .isolated-admin-entry
+          node .isolated-split-proof/tools/protected-split-side-persistence/stage-source.mjs .isolated-split-receiver
+          rm .isolated-split-receiver/supabase/functions/hdms-split-detour-drafts/index.ts
+          mv .isolated-split-receiver "$RUNNER_TEMP/hdms-split-receiver"
+          echo "SPLIT_PROOF_FIXTURE=$RUNNER_TEMP/hdms-split-receiver" >> "$GITHUB_ENV"
+          rm -rf .isolated-split-proof
+          mkdir -p app/qa-managed-split
+          cp tests/fixtures/owner-split-trusted/managed-form.tsx app/qa-managed-split/page.tsx
+          cp tests/fixtures/owner-split-trusted/managed-layout.tsx app/layout.tsx
+          npm run build:pages
+      - name: Save and reopen both sides through the managed form and real disposable database
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-split-browser >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-split-browser --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-split-browser pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          (
+            cd "$SPLIT_PROOF_FIXTURE"
+            printf '%s\n' 'create role anon; create role authenticated; create role service_role; create table public.doh_flood_events(id text primary key);'
+            cat supabase/migrations/20261202142500_private_split_detour_tables.sql \
+              supabase/migrations/20261202142600_private_split_detour_rpc.sql \
+              tools/private-split-actor-attribution/stage3-actor-rpc.sql
+          ) | docker exec -i hdms-split-browser psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
+          npx playwright test tests/e2e/private-split-managed-save.spec.ts tests/e2e/private-split-trusted-broker.spec.ts --workers=2
