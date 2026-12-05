@@ -762,7 +762,7 @@ export function DividedDetourLocalEditor({ map, persistence, onEditingChange, ro
           <div className={layout.actions} role="group" aria-label="บันทึกและยกเลิกฝั่งนี้">
             <button type="button" className={`${buttonStyle} ${layout.save}`}
               disabled={persistence ? !completeDraft : !draftIsValid(active.value)}
-              onClick={saveCurrent}>{persistence ? `บันทึกทิศ ${desc[0]}` : "เก็บร่างทิศนี้ในหน้านี้"}</button>
+              onClick={saveCurrent}>{persistence ? `บันทึกข้อมูลทิศ ${desc[0]}` : "เก็บร่างทิศนี้ในหน้านี้"}</button>
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>
           </fieldset>
