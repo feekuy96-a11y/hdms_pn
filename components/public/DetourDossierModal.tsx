@@ -195,7 +195,7 @@ export function DetourDossierModal({
                 <span>⚠️</span>ยังไม่ได้ยืนยันทิศทางเดินรถ กรุณาตรวจสอบกับเจ้าหน้าที่ก่อนเดินทาง
               </p>
             )}
-            <DetourEndpointDetailsCard detour={viewingDetourModal} direction={modalDetourDirection} />
+            <DetourEndpointDetailsCard detour={viewingDetourModal} direction={modalDetourDirection} includeDestination />
           </section>
 
           <DetourRouteMiniMap detour={viewingDetourModal} direction={modalDetourDirection} />
