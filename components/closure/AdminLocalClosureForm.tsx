@@ -9,6 +9,7 @@ import { haversineDistanceKm } from "@/lib/gis/geo-math";
 import { compressImageToAdaptiveBase64 } from "@/lib/gis/image-compress";
 import { parseRouteCoordinates } from "@/components/public/public-route-helpers";
 import { readLocalClosure, safeLocalPhoto, saveLocalClosure, type ClosureCoordinate, type ClosureStop, type LocalClosureRecord } from "@/lib/closure-local-record";
+import { ClosureDetailsFields } from "./ClosureStopFields";
 import { LocalClosureMap } from "./LocalClosureMap";
 
 const field="min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)]";
@@ -132,9 +133,8 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
           </fieldset>;
         })}
       </div>
-      <label className="text-sm">เริ่มปิด (วันและเวลาไทย)<input className={field} type="datetime-local" value={record.begins} onChange={e=>update({begins:e.target.value})}/></label>
-      <label className="text-sm">เหตุผลที่ปิด<textarea className={field} value={record.reason} maxLength={500} onChange={e=>update({reason:e.target.value})}/></label>
-      <label className="text-sm">รายละเอียดเพิ่มเติม<textarea className={field} value={record.note} maxLength={500} onChange={e=>update({note:e.target.value})}/></label>
+      <ClosureDetailsFields begins={record.begins} reason={record.reason} note={record.note}
+        field={field} locked={false} onChange={(name, value) => { if (name !== "ends") update({ [name]: value }); }}/>
       <fieldset className="grid gap-1"><legend className="text-sm font-bold">ทางเลี่ยงที่เกี่ยวข้อง</legend>
         {detours.length===0&&<p className="text-xs">ยังไม่มีทางเลี่ยงที่ผูกกับเหตุการณ์นี้</p>}
         {detours.map(detour=><label key={detour.id} className="flex min-h-11 items-center gap-2 break-words text-sm">
