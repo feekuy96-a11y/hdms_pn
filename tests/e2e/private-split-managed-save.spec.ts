@@ -68,7 +68,7 @@ test("managed form saves each direction using its own revision and reopens both 
   await expect(entry).toHaveAttribute("href", origin + "/");
   await click(entry);
   await expect(page).toHaveURL(origin + "/");
-  await expect(page.getByRole("alert")).toContainText("ยังไม่พบสิทธิ์เจ้าของ");
+  await expect(page.getByRole("region", { name: "สิทธิ์แบบฟอร์มทางเลี่ยงแยกฝั่ง" }).getByRole("alert")).toContainText("ยังไม่พบสิทธิ์เจ้าของ");
   await expect(page.getByRole("button", { name: "เปิดรายการร่างแยกฝั่ง" })).toHaveCount(0);
   enabled = true;
   await page.reload();
@@ -79,20 +79,22 @@ test("managed form saves each direction using its own revision and reopens both 
   }
   await reopen();
   const sideName = { ab: "A → B", ba: "B → A" };
+  const photoTab = { start: /\(ต้นทาง\)$/, end: /\(ปลายทาง\)$/ };
   const starts = { ab: "6.92, 101.32", ba: "6.90, 101.30" };
   const ends = { ab: "6.93, 101.33", ba: "6.91, 101.31" };
   async function openSide(side: Side) {
-    const editor = page.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง" });
+    const editor = page.getByRole("region", { name: "จัดการทางเลี่ยงแยกฝั่ง" });
     await click(editor.getByRole("button", { name: sideName[side], exact: false }));
-    return editor.getByRole("region", { name: "แผงแก้ร่างทิศ " + sideName[side] });
+    return editor.getByRole("region", { name: "แผงแก้ไขทิศ " + sideName[side] });
   }
   for (const side of ["ba", "ab"] as const) {
     const panel = await openSide(side);
     await panel.getByRole("textbox", { name: /^ต้นทาง/ }).fill(starts[side]);
     await panel.getByRole("textbox", { name: /^ปลายทาง/ }).fill(ends[side]);
-    await click(panel.getByRole("button", { name: "ใช้เส้นตรงระหว่างหมุดเป็นแนวร่าง" }));
-    for (const input of await panel.locator('input[type="file"]').all()) {
-      await input.setInputFiles({ name: "fixture.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await click(panel.getByRole("button", { name: "ใช้เส้นตรงระหว่างหมุด" }));
+    for (const point of ["start", "end"] as const) {
+      await click(panel.getByRole("button", { name: photoTab[point] }));
+      await panel.getByLabel(/^รูป(ต้นทาง|ปลายทาง) [AB]$/).setInputFiles({ name: "fixture.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
     }
     await click(panel.getByRole("button", { name: "บันทึกทิศ " + sideName[side], exact: true }));
     await expect(panel).toHaveCount(0);
@@ -104,9 +106,10 @@ test("managed form saves each direction using its own revision and reopens both 
     const panel = await openSide(side);
     await expect(panel.getByRole("textbox", { name: /^ต้นทาง/ })).toHaveValue(starts[side].split(", ").map(Number).join(", "));
     await expect(panel.getByRole("textbox", { name: /^ปลายทาง/ })).toHaveValue(ends[side].split(", ").map(Number).join(", "));
-    await expect(panel.getByRole("img", { name: /^รูปที่บันทึกไว้ ต้นทาง/ })).toHaveAttribute("src", origin + "/api/owner/split-media/fixture-" + side + "-start");
-    await expect(panel.getByRole("img", { name: /^รูปที่บันทึกไว้ ปลายทาง/ })).toHaveAttribute("src", origin + "/api/owner/split-media/fixture-" + side + "-end");
-    await expect(panel.getByRole("img", { name: /รูปที่บันทึกไว้/ })).toHaveCount(2);
+    for (const point of ["start", "end"] as const) {
+      await click(panel.getByRole("button", { name: photoTab[point] }));
+      await expect(panel.getByRole("img", { name: /^รูปที่บันทึกไว้/ })).toHaveAttribute("src", origin + "/api/owner/split-media/fixture-" + side + "-" + point);
+    }
     await click(panel.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }));
   }
   await expect.poll(() => photos.size).toBe(4);
