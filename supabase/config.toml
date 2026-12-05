@@ -2,3 +2,10 @@
 # Public reads and mutations are handled by the function body. Mutations use
 # the server-only service role because /admin is intentionally login-free.
 verify_jwt = false
+
+# Separate Focus surfaces; the owner entry verifies the existing Auth session and route scope.
+[functions.hdms-owner-focus-turns]
+verify_jwt = false
+
+[functions.hdms-public-confirmed-turns]
+verify_jwt = false
