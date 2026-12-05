@@ -16,11 +16,12 @@ const toEditor = (saved?: SplitDetourSavedDirection): DividedDetourDirectionDraf
     end: { url: saved.end.url, caption: saved.end.caption, photoCoord: saved.end.photoCoord, area: saved.end.area } },
 });
 
-export function AggregateDividedDetourDraft({ shared, referenceResolved, selected, record, onRecord, onHydrate, hasUnsavedStandardGeometry, map, editing, onEditingChange, onSaveGuard, requestDraft = privateDraftRequest, routeServices, metadataFields = loopbackMetadataFields }: {
+export function AggregateDividedDetourDraft({ shared, referenceResolved, selected, record, onRecord, onHydrate, hasUnsavedStandardGeometry, map, editing, onEditingChange, onSaveGuard, requestDraft = privateDraftRequest, routeServices, metadataFields = loopbackMetadataFields, sideRevisions = false }: {
   shared: DraftShared; referenceResolved: boolean; selected: boolean; requestDraft?: DraftRequester;
   routeServices?: SplitRouteServices | null;
   /** The qualified host can explicitly choose the receiver with the side metadata contract. */
   metadataFields?: boolean;
+  sideRevisions?: boolean;
   editing: boolean; onEditingChange: (editing: boolean) => void; onSaveGuard: (guard: boolean) => void;
   hasUnsavedStandardGeometry: boolean;
   record: DraftRecord | null; onRecord: (next: DraftRecord | null) => void;
@@ -79,8 +80,13 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
       const sharedToCreate = record ? undefined : validatedShared();
       const [start, end] = await Promise.all([endpoint("start"), endpoint("end")]);
       const target = record ?? await write(prepareDraftWrite({ action: "createDraft", shared: sharedToCreate! }, unresolved.current));
+      if (sideRevisions && !target.directionRevisions)
+        throw new SplitDetourApiError(502, "ไม่ได้รับรุ่นข้อมูลแยกฝั่งที่รองรับ");
+      const revision = sideRevisions
+        ? { expectedDirectionRevision: target.directionRevisions![direction] }
+        : { expectedRevision: target.revision };
       await write(prepareDraftWrite({ action: "saveDraftDirection", detourId: target.detourId,
-        expectedRevision: target.revision, direction, details: { start, end, line: draft.line,
+        ...revision, direction, details: { start, end, line: draft.line,
           roadSide: draft.roadSide, routeNote: draft.routeNote, guidance: draft.guidance,
           ...(metadataFields ? { durationMinutes: draft.durationMinutes ?? null, surfaceCondition: draft.surfaceCondition ?? null,
             googleMapsUrl: draft.googleMapsUrl ?? null } : {}) } }, unresolved.current));

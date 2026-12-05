@@ -1,0 +1,40 @@
+name: Managed split form isolated QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-managed-split-form.yml
+      - components/admin/tabs/AggregateDividedDetourDraft.tsx
+      - components/admin/tabs/ManagedOwnerSplitEditor.tsx
+      - lib/aggregate-detour-draft-api.ts
+      - lib/split-owner-broker.ts
+      - tests/e2e/private-split-managed-save.spec.ts
+      - tests/fixtures/owner-split-trusted/managed-form.tsx
+permissions:
+  contents: read
+jobs:
+  isolated-managed-ui:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/private-split-form-direction-revisions'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      BASE_PATH: /hdms_pn
+      PLAYWRIGHT_STATIC: "1"
+      HDMS_TEST_MANAGED_SPLIT_FORM: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Stage and build only in disposable checkout
+        run: |
+          mkdir -p app/qa-managed-split
+          cp tests/fixtures/owner-split-trusted/managed-form.tsx app/qa-managed-split/page.tsx
+          npm run build:pages
+      - name: Save and reopen both sides through the managed form (synthetic)
+        run: npx playwright test tests/e2e/private-split-managed-save.spec.ts tests/e2e/private-split-trusted-broker.spec.ts --workers=2
