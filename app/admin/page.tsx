@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DividedDraftMapContext, localDraftPickMode, type DraftMapOverlay } from "@/components/admin/tabs/divided-detour-local-map";
 import type { LonLat, VertexEditEvent } from "@/lib/line-edit";
 import dynamic from "next/dynamic";
+const ClosureSandbox = dynamic(() => import("@/components/closure/ClosureSandbox").then(m => m.ClosureSandbox), { ssr: false });
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getAdminOperationalDataAction,
@@ -47,7 +48,23 @@ import { usePollingActivity } from "@/lib/use-polling-activity";
 import { websiteEmblemClip } from "@/lib/website-emblem";
 import { useSystemFavicon } from "@/lib/use-system-favicon";
 
+function HostedClosureTestEntry() {
+  const [showTest, setShowTest] = useState<boolean | null>(null);
+  useEffect(() => {
+    setShowTest(new URLSearchParams(window.location.search).get("workspace") === "test");
+  }, []);
+  if (showTest === null) return null;
+  if (!showTest) return <AdminWorkspace />;
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl) return <p role="alert">พื้นที่ทดสอบยังไม่เปิด</p>;
+  return <ClosureSandbox endpoint={new URL("/functions/v1/hdms-closure-test-workspace", supabaseUrl).toString()} />;
+}
+
 export default function AdminPage() {
+  return process.env.NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED === "1" ? <HostedClosureTestEntry /> : <AdminWorkspace />;
+}
+
+function AdminWorkspace() {
   const [mapSearch, setMapSearch] = useState("");
   const [registryFloodFilter, setRegistryFloodFilter] = useState<AdminRegistryMapFilter | null>(null);
   const [registryDetourFilter, setRegistryDetourFilter] = useState<AdminRegistryMapFilter | null>(null);
