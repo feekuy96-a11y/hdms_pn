@@ -30,10 +30,10 @@ switch (Deno.env.get("FOCUS_FIXTURE_PHASE")) {
     await assert.rejects(readDb.transaction(ro, identify), { code: "28000" });
     break;
   case "qualified": {
-    assert.deepEqual((await writeDb.transaction(rw, identify)).rows, [
+    assert.deepEqual(Array.from((await writeDb.transaction(rw, identify)).rows), [
       { role: writer, ssl: true, can_insert: true, can_update_graph: false },
     ]);
-    assert.deepEqual((await readDb.transaction(ro, identify)).rows, [
+    assert.deepEqual(Array.from((await readDb.transaction(ro, identify)).rows), [
       { role: reader, ssl: true, can_insert: false, can_update_graph: false },
     ]);
     assert.throws(() => readDb.transaction(rw, identify), /invalid_focus_transaction/);
