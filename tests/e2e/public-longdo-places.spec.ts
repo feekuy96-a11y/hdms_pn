@@ -21,6 +21,8 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   if (isMobile) await page.setViewportSize({width:320,height:568});
   let searches=0, reverse=0, fail=false;
   const reversePoints:string[] = [];
+  let releaseSecondLookup!: () => void;
+  const secondLookup = new Promise<void>(resolve => { releaseSecondLookup = resolve; });
   await page.route(/https:\/\/(?:ms\.longdo\.com|(?:[a-z]+\.)?tile\.openstreetmap\.org)\//,r=>
     r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/></svg>'}));
   const longName = "โรงพยาบาลปัตตานี (ทดสอบ) อาคารบริการการแพทย์เฉพาะทางและศูนย์ประสานงานผู้ป่วยนอกเมืองปัตตานี";
@@ -30,10 +32,11 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
     return r.fulfill({json:{data:[{id:"pattani",name:longName,address:"ถนนหนองจิก ตำบลสะบารัง อำเภอเมืองปัตตานี จังหวัดปัตตานี",lon:101.249,lat:6.869},{id:"second",name:"สถานพยาบาลอีกแห่ง",lon:101.25,lat:6.86}]},headers:cors});
   });
   await page.route("https://api.longdo.com/map/services/address?**",async r=>{
-    reverse++;
+    const requestNumber = ++reverse;
     const params = new URL(r.request().url()).searchParams;
     reversePoints.push(`${params.get("lon")},${params.get("lat")}`);
-    if (reverse === 1) await new Promise(resolve => setTimeout(resolve, 4_500));
+    if (requestNumber === 1) await new Promise(resolve => setTimeout(resolve, 4_500));
+    if (requestNumber === 2) await secondLookup;
     return r.fulfill({status:fail?429:200,json:{province:"จ.ปัตตานี",district:"อ.เมืองปัตตานี",subdistrict:"ต.บาราเฮาะ"},headers:cors});
   });
   await page.goto(root);
@@ -92,8 +95,16 @@ test("Longdo search and explicit reverse lookup preserve the operational map",as
   await expect(page.locator(".hdms-longdo-selected-point")).toHaveCount(1);
   expect(reverse).toBe(1);
   fail=true;
-  await dialog.getByRole("button",{name:"ใช้กึ่งกลางแผนที่",exact:true}).click();
+  const useCenter = dialog.getByRole("button",{name:"ใช้กึ่งกลางแผนที่",exact:true});
+  try {
+    await useCenter.click();
+    await expect.poll(() => reverse).toBe(2);
+    await useCenter.click();
+  } finally {
+    releaseSecondLookup();
+  }
   await expect(dialog.getByText(/Longdo Map ยังไม่ส่งชื่อพื้นที่/)).toBeVisible();
+  expect(reverse).toBe(2);
   const pointLabel = await dialog.getByText(/^พิกัด /).innerText();
   fail=false;
   await dialog.getByRole("button",{name:"ลองดึงชื่อพื้นที่อีกครั้ง",exact:true}).click();

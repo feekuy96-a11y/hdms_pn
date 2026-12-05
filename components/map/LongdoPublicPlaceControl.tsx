@@ -65,6 +65,9 @@ export function LongdoPublicPlaceControl({ map }: { map:LeafletMap }) {
     return controller;
   }
   function loadArea(point:Point) {
+    // The provider receives six decimal places, so skip a duplicate pending lookup.
+    if (result.kind === "area" && result.state === "pending" &&
+      result.point.every((value, index) => value.toFixed(6) === point[index].toFixed(6))) return;
     setArmed(false);
     open();
     setSelectedPoint(point);
