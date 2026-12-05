@@ -58,12 +58,12 @@ export function OwnerSplitBrokerGate({ renderVerifiedEditor, platformSignOutPath
   return <section aria-label="สิทธิ์แบบฟอร์มทางเลี่ยงแยกฝั่ง" className="space-y-3 rounded-xl border border-surface bg-surface-panel p-4">
     <h2 className="font-heading font-bold">ทางเลี่ยงแยกฝั่ง</h2>
     {state.phase === "checking" && <p role="status">กำลังตรวจเซสชันเจ้าของ</p>}
-    {state.phase === "denied" && <p role="alert">ยังไม่พบสิทธิ์เจ้าของสำหรับเปิดร่างส่วนตัว</p>}
-    {state.phase === "offline" && <p role="status">ยังติดต่อระบบยืนยันสิทธิ์ไม่ได้ ไม่มีการส่งข้อมูลร่าง</p>}
+    {state.phase === "denied" && <p role="alert">ยังไม่พบสิทธิ์เจ้าของสำหรับเปิดข้อมูลส่วนตัว</p>}
+    {state.phase === "offline" && <p role="status">ยังติดต่อระบบยืนยันสิทธิ์ไม่ได้ ไม่มีการส่งข้อมูล</p>}
     {(state.phase === "denied" || state.phase === "offline") && <button type="button" className="min-h-11 px-3 underline" onClick={() => void check()}>ตรวจสิทธิ์อีกครั้ง</button>}
     {state.phase === "ready" && <>
       <p role="status">{state.session.canWrite && renderVerifiedEditor ?
-        "ยืนยันเซสชันเจ้าของแล้ว" : "ยืนยันเซสชันเจ้าของแล้ว แต่ยังไม่เปิดแก้ไขหรือบันทึกร่าง"}</p>
+        "ยืนยันเซสชันเจ้าของแล้ว" : "ยืนยันเซสชันเจ้าของแล้ว แต่ยังไม่เปิดแก้ไขหรือบันทึกข้อมูล"}</p>
       {platformExit && <a className="inline-flex min-h-11 items-center px-3 underline" href={platformExit}>ออกจากเซสชันเจ้าของ</a>}
       {state.session.canWrite && renderVerifiedEditor ? renderVerifiedEditor(request) : null}
     </>}

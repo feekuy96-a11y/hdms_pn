@@ -45,7 +45,7 @@ export function createOwnerBrokerRequest(
   return (async (input: DraftRequestInput) => {
     // Don't transmit even read/metadata payloads before the dedicated broker
     // actually enables its private draft service. No legacy/loopback fallback.
-    if (!allow()) throw new SplitDetourApiError(403, "สิทธิ์เปิดหรือบันทึกร่างยังไม่พร้อม");
+    if (!allow()) throw new SplitDetourApiError(403, "สิทธิ์เปิดหรือบันทึกข้อมูลยังไม่พร้อม");
     const result = await draftRequestFromResponse(input, () => call(ownerBrokerDraftPath, {
       method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
       headers: { "Content-Type": "application/json", "x-hdms-owner-request": "1" },
