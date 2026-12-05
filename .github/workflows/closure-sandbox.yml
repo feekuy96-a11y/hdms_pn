@@ -25,11 +25,16 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Test two sessions against the shared sandbox
         run: |
-          node tools/closure-sandbox/serve.mjs &
-          SERVER=$!
-          trap 'kill "$SERVER"' EXIT
-          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:43125/hdms_pn/admin/test-closures/ >/dev/null && break; sleep 1; done
-          PLAYWRIGHT_BASE_URL=http://127.0.0.1:43125 npm run test:e2e -- tests/e2e/closure-sandbox.spec.ts --workers=1 --retries=0
+          for project in desktop-chromium mobile-chromium; do
+            # Each profile starts from an empty process, with no fixture shipped in the artifact.
+            rm -f closure-test-only.json
+            node tools/closure-sandbox/serve.mjs &
+            SERVER=$!
+            for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:43125/hdms_pn/admin/test-closures/ >/dev/null && break; sleep 1; done
+            PLAYWRIGHT_BASE_URL=http://127.0.0.1:43125 npm run test:e2e -- tests/e2e/closure-sandbox.spec.ts --project="$project" --workers=1 --retries=0
+            kill "$SERVER"
+            wait "$SERVER" || true
+          done
       - run: |
           mkdir -p sandbox-package/out/admin
           cp tools/closure-sandbox/{serve.mjs,README.txt} sandbox-package/

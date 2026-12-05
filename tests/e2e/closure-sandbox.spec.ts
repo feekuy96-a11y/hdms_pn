@@ -21,12 +21,23 @@ test("empty closure workspace lets two unauthenticated sessions save edit and de
     await expect(one.getByRole("status")).toHaveText("ส่งข้อมูลแล้ว");
     await expect(map.locator("line")).toHaveAttribute("stroke","#c2410c");
     await expect(two.getByText("รายการจำลอง 1",{exact:true})).toBeVisible({timeout:7000});
+    await one.getByRole("button",{name:"แก้ไข",exact:true}).click();
     await two.getByRole("button",{name:"แก้ไข",exact:true}).click();
     await two.getByLabel("ชื่อรายการทดสอบ").fill("แก้โดยอีกหน้าต่าง");
     await two.getByRole("button",{name:"บันทึก"}).click();
+    await expect(two.getByText("แก้โดยอีกหน้าต่าง",{exact:true})).toBeVisible();
+    await one.getByLabel("ชื่อรายการทดสอบ").fill("ข้อมูลเก่า");
+    await one.getByRole("button",{name:"บันทึก"}).click();
+    await expect(one.getByRole("alert")).toContainText("บันทึกไม่สำเร็จ");
+    await one.getByRole("button",{name:"ยกเลิก"}).click();
     await expect(one.getByText("แก้โดยอีกหน้าต่าง",{exact:true})).toBeVisible({timeout:7000});
     await one.getByRole("button",{name:"ลบ",exact:true}).click();
     await expect(two.getByTestId("closure-test-map").locator("line")).toHaveCount(0,{timeout:7000});
+    await two.getByRole("button",{name:"คืนข้อมูล",exact:true}).click();
+    await expect(one.getByTestId("closure-test-map").locator("line")).toHaveCount(1,{timeout:7000});
+    const stored = await two.request.get(route+"api/").then(response=>response.json());
+    expect(stored[0].a.position).toEqual(expect.arrayContaining([expect.any(Number), expect.any(Number)]));
+    await two.getByRole("button",{name:"ลบ",exact:true}).click();
     const denied=await two.request.get("/hdms_pn/admin/");
     expect(denied.status()).toBe(404);
   } finally { await ctx1.close(); await ctx2.close(); }

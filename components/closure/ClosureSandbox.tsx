@@ -8,13 +8,13 @@ const field = "min-h-10 w-full rounded border border-slate-600 bg-slate-900 px-2
 const button = "min-h-10 rounded border border-slate-500 px-3 text-sm disabled:opacity-50";
 const emptyStop = (): ClosureStop => ({ position: null, km: "", area: "", landmark: "", photo: "" });
 type Draft = { label: string; a: ClosureStop; b: ClosureStop; begins: string; ends: string; reason: string; note: string };
-type Row = Draft & { id: string };
+type Row = Draft & { id: string; revision: number; hidden: boolean };
 const blank = (): Draft => ({ label: "", a: emptyStop(), b: emptyStop(), begins: "", ends: "", reason: "", note: "" });
 
 export function ClosureSandbox() {
   const [rows, setRows] = useState<Row[]>([]);
   const [draft, setDraft] = useState<Draft>(blank);
-  const [id, setId] = useState("");
+  const [target, setTarget] = useState<{ id: string; revision: number }>({ id: "", revision: 0 });
   const [pick, setPick] = useState<"a" | "b" | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -33,7 +33,7 @@ export function ClosureSandbox() {
 
   function edit(row?: Row) {
     setOpen(true);
-    setId(row?.id ?? "");
+    setTarget({ id: row?.id ?? "", revision: row?.revision ?? 0 });
     setDraft(row ?? blank());
     setPick(null);
     setStatus("");
@@ -54,16 +54,16 @@ export function ClosureSandbox() {
       setError("กรอกชื่อรายการและปักจุด A/B ให้ครบ");
       return;
     }
-    await write("save", id, draft);
+    await write("save", target, draft);
   }
 
-  async function write(action: "save" | "delete", target: string, record?: Draft) {
+  async function write(action: "save" | "delete" | "restore", target: { id: string; revision: number }, record?: Draft) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       const response = await fetch("./api/", { method: "POST", headers: {"Content-Type": "application/json"},
-        cache: "no-store", body: JSON.stringify({ action, id: target, draft: record }) });
+        cache: "no-store", body: JSON.stringify({ action, ...target, draft: record }) });
       if (!response.ok) throw Error("write failed");
       const next = await response.json() as Row[];
       setRows(next);
@@ -73,7 +73,7 @@ export function ClosureSandbox() {
     } catch { setError("บันทึกไม่สำเร็จ ข้อมูลอาจถูกเปลี่ยนจากอีกหน้าต่าง กรุณาลองใหม่"); }
     finally { setBusy(false); }
   }
-  const paths = open ? [{ ...draft, id: "draft" }] : rows;
+  const paths = open ? [{ ...draft, id: "draft" }] : rows.filter(row => !row.hidden);
   return <main className="mx-auto grid min-h-dvh max-w-4xl gap-4 bg-slate-950 p-4 text-white">
     <header><h1 className="text-xl font-bold">แจ้งปิดการจราจร</h1>
       <p className="text-sm text-slate-400">ทดสอบ</p></header>
@@ -109,8 +109,10 @@ export function ClosureSandbox() {
       <button type="button" className={button} onClick={() => edit()}>แจ้งปิดการจราจร</button>
       {rows.map(row => <div key={row.id} className="flex items-center justify-between gap-2 rounded border border-slate-700 p-2">
         <span>{row.label}</span><div className="flex gap-2">
-          <button className={button} type="button" disabled={busy} onClick={() => edit(row)}>แก้ไข</button>
-          <button className={button} type="button" disabled={busy} onClick={() => void write("delete",row.id)}>ลบ</button>
+          {row.hidden ? <button className={button} type="button" disabled={busy} onClick={() => void write("restore",row)}>คืนข้อมูล</button> : <>
+            <button className={button} type="button" disabled={busy} onClick={() => edit(row)}>แก้ไข</button>
+            <button className={button} type="button" disabled={busy} onClick={() => void write("delete",row)}>ลบ</button>
+          </>}
         </div>
       </div>)}
     </section>}

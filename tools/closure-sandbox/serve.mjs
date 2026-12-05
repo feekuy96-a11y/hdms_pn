@@ -41,19 +41,20 @@ createServer(async (req,res)=>{
         if (size > 8192) return end(413);
         chunks.push(chunk);
       }
-      const { action,id,draft } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      if (typeof id !== "string" || id.length > 36) return end(400);
+      const { action,id,revision,draft } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (typeof id !== "string" || id.length > 36 || !Number.isSafeInteger(revision) || revision < 0) return end(400);
       const i=rows.findIndex(r=>r.id===id), next=rows.slice();
-      if (action === "delete") {
-        if (i < 0) return end(404);
-        next.splice(i,1);
+      if (id && (i < 0 || rows[i].revision !== revision)) return end(409);
+      if (action === "delete" || action === "restore") {
+        if (i < 0 || rows[i].hidden === (action === "delete")) return end(409);
+        next[i] = {...rows[i], revision:revision+1, hidden:action === "delete"};
       } else if (action === "save") {
         const valid=clean(draft);
-        if (!valid || (id && i < 0)) return end(400);
+        if (!valid || (i >= 0 && rows[i].hidden) || (i < 0 && revision !== 0)) return end(400);
         if (i < 0) {
           if (next.length >= 100) return end(429);
-          next.push({...valid,id:randomUUID()});
-        } else next[i]={...valid,id};
+          next.push({...valid,id:randomUUID(),revision:1,hidden:false});
+        } else next[i]={...valid,id,revision:revision+1,hidden:false};
       } else return end(400);
       writeFileSync(state + ".tmp",JSON.stringify(next),{mode:0o600});
       renameSync(state + ".tmp",state);
