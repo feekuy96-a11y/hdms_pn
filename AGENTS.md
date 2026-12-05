@@ -10,6 +10,7 @@
 - For previously solved work, open [AI playbooks](docs/ai-playbooks/README.md) and read only the relevant entry. Reuse the proven approach, verify current evidence, and add a short regression lesson once confirmed.
 - Start with the [AI code router](docs/CODEBASE_MAP.md#quick-route) to choose the smallest source and test scope. Use the [detailed codebase map](docs/CODEBASE_MAP.md#full-file-map) only when more context is needed.
 - Use the repo's [Ponytail skill](.agents/skills/ponytail/SKILL.md) for HDMS implementation, cleanup, and review. Default to `full`; do not replace project rules or required CI gates.
+- For Longdo work, open [HDMS Longdo](.agents/skills/hdms-longdo/SKILL.md) to choose the provider skill, find the relevant files, and distinguish map access from REST permissions.
 - Before editing, start here and read the current guide for **every affected topic** in the table below, not just the first match. If the scope expands, read the newly relevant guide before editing that area. For example, a road-closure form with a map pin and saved state needs the UI, Map/GIS, and Data guides. Report any required guide or verification you could not check.
 - Inspect only files needed for the assigned task. Preserve unrelated working-tree changes.
 - At each stage, use the [pre-CI checklist](docs/PRE_CI_CHECKLIST.md) to define expected results, trace dependencies, choose tests and record evidence. Use the GitHub CI gates required for the actual scope before release; focused local checks do not replace it.
