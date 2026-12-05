@@ -1,3 +1,5 @@
+import { buildExactPublishedTurnContext } from "../../lib/confirmed-turn-public-context.mjs";
+import { projectPublicConfirmedTurns, type PublishedTurnContext } from "../../lib/public-confirmed-turn-projection";
 import { test, expect } from "@playwright/test";
 import {
   enterGisFocus,
@@ -2057,3 +2059,90 @@ for (const admin of [false, true]) {
     await expect(page.locator("[data-focus-linked-flood-id]")).toHaveCount(0);
   });
 }
+
+test("real citizen Focus shows only current reviewed point #2 through actual map and touch flow @confirmed-focus-current-main", async ({ page, context, isMobile }) => {
+  test.skip(process.env.HDMS_QA_CONFIRMED_FOCUS_MOUNT !== "1", "Requires isolated CI-only configuration");
+  const payload = createMockPayload();
+  const route = payload.detourRoutes[0];
+  route.geometry_revision = 1;
+  const forward = "เลี้ยวซ้ายที่แยกสมมุติขาไป";
+  const reverse = "เลี้ยวขวาที่แยกสมมุติขากลับ";
+  route.description = `ขาไป:\n1. จุด A\n2. ${forward}\n3. จุด B\nขากลับ:\n1. จุด B\n2. ${reverse}\n3. จุด A`;
+  // The approval scope must not be created from a synthetic row with no revision.
+  expect(await buildExactPublishedTurnContext({ ...route, geometry_revision: undefined,
+    explicit_line: route.coordinates_json }, { routeId: route.id, direction: "FORWARD" })).toBeNull();
+  let state: "current" | "stale" | "withdrawn" = "current";
+  let reads = 0;
+  await page.route("**/functions/v1/hdms-api", req => req.fulfill({ json: payload }));
+  await page.route("https://confirmed-turn-ci.invalid/functions/v1/hdms-public-confirmed-turns?*", async req => {
+    const url = new URL(req.request().url());
+    const direction = url.searchParams.get("direction") === "FORWARD" ? "FORWARD" as const : "REVERSE" as const;
+    const isForward = direction === "FORWARD";
+    const scope={routeId:route.id,direction};
+    const publicContext=await buildExactPublishedTurnContext({...route,
+      explicit_line:isForward?route.coordinates_json:route.reverse_coordinates_json},scope) as PublishedTurnContext | null;
+    if (!publicContext) throw new Error("Fixture published scope is invalid");
+    const revision=publicContext.revision;
+    expect(url.searchParams.get("routeId")).toEqual("D-2043");
+    expect(url.searchParams.get("revision")).toEqual(revision);
+    reads++;
+    const guidance = publicContext.guidance[0];
+    expect(guidance.number).toBe(2);
+    const staff = { status:"CURRENT" as const, confirmation:"VERIFIED" as const, draftId:"D2-private-synthetic", direction,
+      contextFingerprint:"c".repeat(64), guidance:[{ ...guidance, id:"staff-private-two" }],
+      turns:[{ id:"staff-private-two", number:2, coordinate:(isForward ? [101.145,6.795] : [101.15,6.796]) as [number,number] }] };
+    const receipt = { status:"REVIEWED" as const, routeId:"D-2043", direction, publicRevision:revision,
+      draftId:staff.draftId, staffFingerprint:staff.contextFingerprint,
+      approved:[{ staffStepId:"staff-private-two", publicStepId:guidance.id, coordinate:staff.turns[0].coordinate }] };
+    const projected = projectPublicConfirmedTurns(publicContext, staff, receipt);
+    expect(projected?.turns.map(item => item.number)).toEqual([2]);
+    expect(JSON.stringify(projected)).not.toMatch(/staff-private|D2-private/);
+    const result = state === "withdrawn" ? null : state === "stale" ? { ...projected, revision: "d".repeat(64) } : projected;
+    await req.fulfill({ status: 200, body: JSON.stringify(result), headers: { "content-type":"application/json", "cache-control":"no-store", "access-control-allow-origin":new URL(page.url()).origin } });
+  });
+  await page.goto(base + "/");
+  const marks = page.locator(".hdms-public-confirmed-turn");
+  await expect(marks).toHaveCount(0);
+  expect(reads).toBe(0);
+  await page.locator(".doh-detour-symbol").first().press("Enter");
+  await page.locator(".doh-detour-popup").getByRole("button",{name:"ดูตำแหน่งบนแผนที่", exact:true}).click();
+  const bar = page.getByTestId("gis-focus-mode-bar");
+  await expect(bar).toBeVisible();
+  await expect(marks).toHaveCount(1);
+  const mark = page.getByRole("button",{name:`จุดเลี้ยว 2: ${forward}`, exact:true});
+  await expect(mark).toBeVisible();
+  if (isMobile) await mark.tap(); else await mark.press("Enter");
+  const summary = page.getByRole("region", {name:"ตำแหน่งจุดเลี้ยว 2"});
+  await expect(summary).toContainText("6.795000, 101.145000");
+  await expect(summary).toContainText(forward);
+  await page.locator(".hdms-public-confirmed-turn-popup .leaflet-popup-close-button").click();
+
+  if (isMobile) await bar.getByRole("button",{name:"ตัวเลือกเส้นทาง",exact:true}).click();
+  await bar.getByTestId("gis-focus-dir-reverse").click();
+  const rev = page.getByRole("button",{name:`จุดเลี้ยว 2: ${reverse}`,exact:true});
+  await expect(rev).toBeVisible();
+  await expect(mark).toHaveCount(0);
+  if (isMobile) {
+    // Expanded route options may intentionally cover the precise marker. Use the real read-only control.
+    await page.getByText("จุดเลี้ยวที่ยืนยัน", { exact:true }).tap();
+    await page.getByRole("button", { name:`ดูจุดเลี้ยว 2: ${reverse}`, exact:true }).tap();
+  } else await rev.click();
+  await expect(summary).toContainText("6.796000, 101.150000");
+  await page.locator(".hdms-public-confirmed-turn-popup .leaflet-popup-close-button").click();
+  state = "stale";
+  await bar.getByTestId("gis-focus-dir-forward").click();
+  await expect(marks).toHaveCount(0);
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(3);
+  state = "withdrawn";
+  await bar.getByTestId("gis-focus-dir-reverse").click();
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(4);
+  await expect(marks).toHaveCount(0);
+  state = "current";
+  await bar.getByTestId("gis-focus-dir-forward").click();
+  await expect(mark).toBeVisible();
+  await context.setOffline(true);
+  try { await expect(marks).toHaveCount(0); } finally { await context.setOffline(false); }
+  await bar.getByTestId("gis-focus-exit-btn").click();
+  await expect(bar).toHaveCount(0);
+  await expect(marks).toHaveCount(0);
+});

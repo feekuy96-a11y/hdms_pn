@@ -1,0 +1,25 @@
+name: Protected Focus owner session and save QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-owner-focus-session.yml
+      - components/admin/tabs/VerifiedOwnerFocusSave.tsx
+      - supabase/functions/_shared/owner-focus-save-handler.mjs
+      - supabase/functions/_shared/prepare-owner-focus-save.mjs
+      - tests/backend/save-verified-focus-turn.test.mjs
+permissions:
+  contents: read
+jobs:
+  owner-session:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/verified-owner-focus-session'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/backend/save-verified-focus-turn.test.mjs
