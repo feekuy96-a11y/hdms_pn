@@ -49,15 +49,19 @@ import { websiteEmblemClip } from "@/lib/website-emblem";
 import { useSystemFavicon } from "@/lib/use-system-favicon";
 
 function HostedClosureTestEntry() {
-  const [showTest, setShowTest] = useState<boolean | null>(null);
+  const [mode, setMode] = useState<"normal" | "edit" | "map" | null>(null);
   useEffect(() => {
-    setShowTest(new URLSearchParams(window.location.search).get("workspace") === "test");
+    const params = new URLSearchParams(window.location.search);
+    setMode(params.get("workspace") !== "test" ? "normal" : params.get("view") === "map" ? "map" : "edit");
   }, []);
-  if (showTest === null) return null;
-  if (!showTest) return <AdminWorkspace />;
+  if (mode === null) return null;
+  if (mode === "normal") return <AdminWorkspace />;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) return <p role="alert">ไม่สามารถเปิดหน้านี้ได้</p>;
-  return <ClosureSandbox endpoint={new URL("/functions/v1/hdms-closure-test-workspace", supabaseUrl).toString()} />;
+  const endpoint = new URL("/functions/v1/hdms-closure-test-workspace", supabaseUrl);
+  endpoint.searchParams.set("media", "1");
+  if (mode === "map") endpoint.searchParams.set("view", "map");
+  return <ClosureSandbox endpoint={endpoint.toString()} viewOnly={mode === "map"} />;
 }
 
 export default function AdminPage() {

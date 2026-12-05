@@ -1,12 +1,12 @@
 name: Closure hosted test rehearsal
 on:
   pull_request:
-    paths: ['.github/workflows/closure-hosted-test-isolated.yml', 'supabase/functions/hdms-closure-test-workspace/**', 'supabase/migrations/20261205070000_closure_test_workspace.sql', 'tests/e2e/hosted-closure-sandbox.spec.ts', 'components/closure/ClosureSandbox.tsx']
+    paths: ['.github/workflows/closure-hosted-test-isolated.yml', 'supabase/functions/hdms-closure-test-workspace/**', 'supabase/migrations/*_closure_test_workspace*.sql', 'tests/e2e/hosted-closure-sandbox.spec.ts', 'components/closure/ClosureSandbox*.tsx', 'components/closure/closure-sandbox-photo.ts', 'app/admin/page.tsx', 'tools/closure-sandbox/**']
 permissions:
   contents: read
 jobs:
   rehearsal:
-    if: github.head_ref == 'dot/closure-hosted-test' && github.event.pull_request.head.repo.full_name == github.repository
+    if: startsWith(github.head_ref, 'dot/closure-hosted-') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -26,11 +26,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls;'
-          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205070000_closure_test_workspace.sql -f tools/closure-sandbox/hosted-check.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205070000_closure_test_workspace.sql -f supabase/migrations/20261205120000_closure_test_workspace_photos.sql -f tools/closure-sandbox/hosted-check.sql -f tools/closure-sandbox/closure-test-media-check.sql
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/hdms-closure-test-workspace/index.ts
+      - run: deno check --config supabase/functions/hdms-closure-test-workspace/deno.json supabase/functions/hdms-closure-test-workspace/index.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 24

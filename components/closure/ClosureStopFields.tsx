@@ -3,13 +3,13 @@ import type { ClosureStop } from "@/lib/closure-local-record";
 
 type Side = "a" | "b";
 
-export function ClosureStopFields({ stops, field, button, locked, onChange, onPhoto, onRemovePhoto, photoHint, hideExample }:  {
+export function ClosureStopFields({ stops, field, button, locked, onChange, onPhoto, onRemovePhoto, photoHint, hideExample, crossOrigin }:  {
   stops: Record<Side, ClosureStop>;
   field: string; button: string; locked: boolean;
   onChange: (side: Side, patch: Partial<ClosureStop>) => void;
   onPhoto?: (side: Side, file: File) => void;
   onRemovePhoto?: (side: Side) => void;
-  photoHint?: string; hideExample?: boolean;
+  photoHint?: string; hideExample?: boolean; crossOrigin?: "anonymous";
 }) {
   return <div className="grid gap-3 sm:grid-cols-2">
     {(["a", "b"] as const).map(side => {
@@ -24,7 +24,7 @@ export function ClosureStopFields({ stops, field, button, locked, onChange, onPh
           <input className={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={!onPhoto}
             onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onPhoto?.(side, file); }}/></label>
         {photoHint && <p className="text-xs">{photoHint}</p>}
-        {p.photo && <><img src={p.photo} alt={`รูปจุดปิด ${label}`} className="h-24 w-full rounded object-contain"/>
+        {p.photo && <><img crossOrigin={crossOrigin} src={p.photo} alt={`รูปจุดปิด ${label}`} className="h-24 w-full rounded object-contain"/>
           <button type="button" className={button} onClick={() => onRemovePhoto?.(side)}>นำรูป {label} ออก</button></>}
       </fieldset>;
     })}
