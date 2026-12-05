@@ -1,10 +1,10 @@
 import { haversineDistanceKm } from "./geo-math";
 
-export function pointToSegmentDistanceMeters(
+function pointSegmentProjection(
   pt: [number, number],
   segStart: [number, number],
   segEnd: [number, number]
-): number {
+) {
   const cosLat = Math.cos(((segStart[1] + segEnd[1]) * 0.5 * Math.PI) / 180);
   const mPerDegLat = 111320;
   const mPerDegLon = 111320 * cosLat;
@@ -15,12 +15,14 @@ export function pointToSegmentDistanceMeters(
   const dy = (segEnd[1] - segStart[1]) * mPerDegLat;
 
   const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px, py);
-
-  const t = Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq));
+  const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, (px * dx + py * dy) / lenSq));
   const projX = t * dx;
   const projY = t * dy;
-  return Math.hypot(px - projX, py - projY);
+  return { t, meters: Math.hypot(px - projX, py - projY) };
+}
+
+export function pointToSegmentDistanceMeters(pt: [number, number], start: [number, number], end: [number, number]): number {
+  return pointSegmentProjection(pt, start, end).meters;
 }
 
 function segmentsIntersect2D(
@@ -59,7 +61,8 @@ function detectFloodStatusConflicts(
   }>,
   targetStatuses: Set<string>,
   direction: "FORWARD" | "REVERSE" = "FORWARD",
-  thresholdMeters = 22
+  thresholdMeters = 22,
+  coverage: "sampled" | "admin" = "sampled"
 ): ClosedRoadConflict[] {
   if (!Array.isArray(detourCoords) || detourCoords.length < 2) return [];
   const startPt = detourCoords[0];
@@ -107,6 +110,20 @@ function detectFloodStatusConflicts(
           hitPoint = midD;
           break;
         }
+        if (coverage === "admin") {
+          // A short parallel flood can lie between the detour samples. Check its endpoints
+          // against the whole detour segment, honoring the access-point exemption on the detour.
+          for (const point of [f1, f2]) {
+            const { t, meters } = pointSegmentProjection(point, d1, d2);
+            if (meters > thresholdMeters) continue;
+            const projected: [number, number] = [d1[0] + t * (d2[0] - d1[0]), d1[1] + t * (d2[1] - d1[1])];
+            if (haversineDistanceKm(projected, startPt) >= 0.045 && haversineDistanceKm(projected, endPt) >= 0.045) {
+              hitPoint = projected;
+              break;
+            }
+          }
+          if (hitPoint) break;
+        }
       }
     }
 
@@ -144,9 +161,10 @@ export function detectClosedRoadConflicts(
     coordinates_json: string | [number, number][];
   }>,
   direction: "FORWARD" | "REVERSE" = "FORWARD",
-  thresholdMeters = 22
+  thresholdMeters = 22,
+  coverage: "sampled" | "admin" = "sampled"
 ): ClosedRoadConflict[] {
-  return detectFloodStatusConflicts(detourCoords, floodRoutes, new Set(["CLOSED"]), direction, thresholdMeters);
+  return detectFloodStatusConflicts(detourCoords, floodRoutes, new Set(["CLOSED"]), direction, thresholdMeters, coverage);
 }
 
 /**
@@ -165,14 +183,16 @@ export function detectPassabilityFloodWarnings(
     coordinates_json: string | [number, number][];
   }>,
   direction: "FORWARD" | "REVERSE" = "FORWARD",
-  thresholdMeters = 22
+  thresholdMeters = 22,
+  coverage: "sampled" | "admin" = "sampled"
 ): ClosedRoadConflict[] {
   return detectFloodStatusConflicts(
     detourCoords,
     floodRoutes,
     new Set(["WARNING", "ONE_LANE"]),
     direction,
-    thresholdMeters
+    thresholdMeters,
+    coverage
   );
 }
 
