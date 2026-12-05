@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   isolated-commissioning:
-    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-hosted-commissioning'
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/focus-hosted-commissioning' || github.event.pull_request.head.ref == 'dot/focus-catalog-preflight')
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -35,8 +35,12 @@ jobs:
             sleep 1
           done
           {
-            cat tools/focus-commissioning/fixture-before.sql tools/focus-commissioning/install.sql
+            cat tools/focus-commissioning/fixture-before.sql
+            cat tools/focus-commissioning/preflight.sql
+            cat tools/focus-commissioning/install.sql
+            cat tools/focus-commissioning/preflight.sql
             node --input-type=module -e "import {READ_HOSTED_WITNESS_SQL as q} from './supabase/functions/_shared/hosted-focus-witness.mjs'; console.log('prepare focus (text,text) as '+q+';')"
             cat tools/focus-commissioning/fixture-after.sql
-          } | docker exec -i hdms-focus-commission psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
+          } | docker exec -i hdms-focus-commission psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 | tee "$RUNNER_TEMP/focus-db.log"
+          node --input-type=module -e 'import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; const rows=readFileSync(process.argv[1],"utf8").split("\n").filter(x=>x.startsWith("{")).map(JSON.parse); assert.equal(rows.length,2); assert.equal(rows[0].shape_ok,true); assert.deepEqual(rows[0].missing_columns,[]); assert.equal(rows[1].shape_ok,false); assert.ok(rows[1].installer_collisions.includes("schema:hdms_focus_direct")); assert.ok(rows[1].installer_collisions.includes("role:hdms_focus_reader")); assert.ok(rows[1].installer_collisions.includes("trigger:doh_detour_routes.hdms_focus_graph_row"));' "$RUNNER_TEMP/focus-db.log"
           node --test tests/backend/direct-focus-slot.test.mjs
