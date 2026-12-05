@@ -25,7 +25,7 @@ export function ClosureSandbox({ endpoint }: { endpoint: string }) {
     const refresh = () => void fetch(endpoint, { cache: "no-store" }).then(response => {
       if (!response.ok) throw Error("unavailable");
       return response.json() as Promise<Row[]>;
-    }).then(setRows).catch(() => setError("เปิดชุดทดสอบผ่านเซิร์ฟเวอร์สำหรับชุดนี้เท่านั้น"));
+    }).then(setRows).catch(() => setError("โหลดข้อมูลไม่สำเร็จ"));
     refresh();
     const timer = setInterval(refresh, 4000);
     return () => clearInterval(timer);
@@ -75,15 +75,14 @@ export function ClosureSandbox({ endpoint }: { endpoint: string }) {
   }
   const paths = open ? [{ ...draft, id: "draft" }] : rows.filter(row => !row.hidden);
   return <main className="mx-auto grid min-h-dvh max-w-4xl gap-4 bg-slate-950 p-4 text-white">
-    <header><h1 className="text-xl font-bold">แจ้งปิดการจราจร</h1>
-      <p className="text-sm text-slate-400">ทดสอบ</p></header>
+    <header><h1 className="text-xl font-bold">บันทึกการปิดจราจร</h1></header>
     {error && <p role="alert">{error}</p>}
     {status && <p role="status">{status}</p>}
     {open && <div className="flex gap-2">
       <button className={button} type="button" aria-pressed={pick === "a"} onClick={() => setPick("a")}>ปักจุด A</button>
       <button className={button} type="button" aria-pressed={pick === "b"} onClick={() => setPick("b")}>ปักจุด B</button>
     </div>}
-    <svg role="img" data-testid="closure-test-map" aria-label="แผนที่จำลองช่องว่าง" viewBox="0 0 100 100" preserveAspectRatio="none"
+    <svg role="img" data-testid="closure-test-map" aria-label="แผนที่" viewBox="0 0 100 100" preserveAspectRatio="none"
       onPointerDown={point} className="h-64 w-full touch-none rounded border border-slate-700 bg-slate-900">
       {paths.map(row => <g key={row.id}>
         {row.a.position && row.b.position && <line x1={row.a.position[0]} y1={row.a.position[1]} x2={row.b.position[0]}
@@ -96,7 +95,7 @@ export function ClosureSandbox({ endpoint }: { endpoint: string }) {
       </g>)}
     </svg>
     {open ? <form onSubmit={e => void save(e)} className="grid gap-3">
-      <label>ชื่อรายการทดสอบ <input className={field} required maxLength={80} value={draft.label}
+      <label>ชื่อรายการ <input className={field} required maxLength={80} value={draft.label}
         onChange={e => setDraft(d => ({...d, label:e.target.value}))}/></label>
       <ClosureStopFields stops={draft} field={field} button={button} locked={busy}
         onChange={(side, patch) => setDraft(d => ({ ...d, [side]: { ...d[side], ...patch } }))}
@@ -105,7 +104,7 @@ export function ClosureSandbox({ endpoint }: { endpoint: string }) {
         field={field} locked={busy} onChange={(name,value) => setDraft(d => ({ ...d, [name]:value }))}/>
       <div className="flex gap-2"><button className={button} disabled={busy}>บันทึก</button>
         <button type="button" className={button} disabled={busy} onClick={() => {setOpen(false);setPick(null);setError("");}}>ยกเลิก</button></div>
-    </form> : <section aria-label="รายการทดสอบ" className="grid gap-2">
+    </form> : <section aria-label="รายการ" className="grid gap-2">
       <button type="button" className={button} onClick={() => edit()}>แจ้งปิดการจราจร</button>
       {rows.map(row => <div key={row.id} className="flex items-center justify-between gap-2 rounded border border-slate-700 p-2">
         <span>{row.label}</span><div className="flex gap-2">

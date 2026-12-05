@@ -56,7 +56,7 @@ function HostedClosureTestEntry() {
   if (showTest === null) return null;
   if (!showTest) return <AdminWorkspace />;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!supabaseUrl) return <p role="alert">พื้นที่ทดสอบยังไม่เปิด</p>;
+  if (!supabaseUrl) return <p role="alert">ไม่สามารถเปิดหน้านี้ได้</p>;
   return <ClosureSandbox endpoint={new URL("/functions/v1/hdms-closure-test-workspace", supabaseUrl).toString()} />;
 }
 
