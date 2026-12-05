@@ -30,7 +30,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/hdms-closure-test-workspace/index.ts
+      - run: deno check --config supabase/functions/hdms-closure-test-workspace/deno.json supabase/functions/hdms-closure-test-workspace/index.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 24

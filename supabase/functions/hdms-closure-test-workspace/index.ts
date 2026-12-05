@@ -1,3 +1,5 @@
+import jpeg from "npm:jpeg-js@0.4.4";
+
 const maxPhotoBytes = 65536;
 const maxEncodedPhoto = 4 * Math.ceil(maxPhotoBytes / 3);
 const maxMediaBody = 2 * maxEncodedPhoto + 8192 + 128;
@@ -11,7 +13,7 @@ function toBase64(bytes: Uint8Array) {
   for (let offset=0; offset<bytes.length; offset+=8192) text+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
   return btoa(text);
 }
-async function jpegSlot(draft: unknown, side: "a"|"b"): Promise<string|null> {
+function jpegSlot(draft: unknown, side: "a"|"b"): string|null {
   const stop = (draft as Record<string, Record<string, unknown>>)[side];
   if (!Object.hasOwn(stop,"photo")) return null;
   if (stop.photo === "") return "";
@@ -21,12 +23,11 @@ async function jpegSlot(draft: unknown, side: "a"|"b"): Promise<string|null> {
   const bytes = fromBase64(encoded);
   if (bytes.length < 16 || bytes.length > maxPhotoBytes || toBase64(bytes)!==encoded ||
       bytes[0]!==255 || bytes[1]!==216 || bytes[2]!==255 || bytes.at(-2)!==255 || bytes.at(-1)!==217) throw Error("invalid JPEG");
-  const {decode,encode} = await import("npm:jpeg-js@0.4.4");
-  const image = decode(bytes,{useTArray:true,maxResolutionInMP:1,maxMemoryUsageInMB:24,tolerantDecoding:false});
+  const image = jpeg.decode(bytes,{useTArray:true,maxResolutionInMP:1,maxMemoryUsageInMB:24,tolerantDecoding:false});
   if (!image.width || !image.height || image.width>1024 || image.height>1024) throw Error("invalid JPEG dimensions");
   // Store a fresh JPEG only, never embedded EXIF/GPS or bytes beyond its image.
   for (const quality of [72,55,40,25]) {
-    const clean = encode({width:image.width,height:image.height,data:image.data},quality).data;
+    const clean = jpeg.encode({width:image.width,height:image.height,data:image.data},quality).data;
     if (clean.length >= 16 && clean.length <= maxPhotoBytes) return toBase64(clean);
   }
   throw Error("JPEG exceeds size limit");
@@ -119,8 +120,8 @@ Deno.serve(async (req) => {
       payload=op==="save"?clean(row.draft):null;
       if((op==="save"&&!payload)||(!id&&(op!=="save"||revision!==0)))return end(400);
       if(media&&op==="save"){
-        photoA=await jpegSlot(row.draft,"a");
-        photoB=await jpegSlot(row.draft,"b");
+        photoA=jpegSlot(row.draft,"a");
+        photoB=jpegSlot(row.draft,"b");
       }
     } catch {return end(400);}
   }
