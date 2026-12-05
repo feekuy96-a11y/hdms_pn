@@ -146,6 +146,29 @@ export type AdminStaticGisDataPayload = Pick<
   "updatedAt" | "highwayLayers" | "offices" | "mapStyles" | "systemSettings"
 >;
 
+export function selectAdminOperationalData(full: SystemDataPayload): AdminOperationalDataPayload {
+  return {
+    updatedAt: full.updatedAt,
+    floodRoutes: full.floodRoutes,
+    detourRoutes: full.detourRoutes,
+    timelineUpdates: full.timelineUpdates,
+    mitigationProjects: full.mitigationProjects,
+    eventDetourLinks: full.eventDetourLinks,
+    eventSegments: full.eventSegments,
+    floodEvents: full.floodEvents,
+  };
+}
+
+export function selectAdminStaticGisData(full: SystemDataPayload): AdminStaticGisDataPayload {
+  return {
+    updatedAt: full.updatedAt,
+    highwayLayers: full.highwayLayers,
+    offices: full.offices,
+    mapStyles: full.mapStyles,
+    systemSettings: full.systemSettings,
+  };
+}
+
 function shouldFallbackToFullAdminAction(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return /unknown operation|unexpected action|unsupported action|404/i.test(error.message);
@@ -158,16 +181,7 @@ export async function getAdminOperationalDataAction(): Promise<AdminOperationalD
   } catch (error) {
     if (!shouldFallbackToFullAdminAction(error)) throw error;
     const full = await getSystemDataAction();
-    return {
-      updatedAt: full.updatedAt,
-      floodRoutes: full.floodRoutes,
-      detourRoutes: full.detourRoutes,
-      timelineUpdates: full.timelineUpdates,
-      mitigationProjects: full.mitigationProjects,
-      eventDetourLinks: full.eventDetourLinks,
-      eventSegments: full.eventSegments,
-      floodEvents: full.floodEvents,
-    };
+    return selectAdminOperationalData(full);
   }
 }
 
@@ -178,13 +192,7 @@ export async function getAdminStaticGisDataAction(): Promise<AdminStaticGisDataP
   } catch (error) {
     if (!shouldFallbackToFullAdminAction(error)) throw error;
     const full = await getSystemDataAction();
-    return {
-      updatedAt: full.updatedAt,
-      highwayLayers: full.highwayLayers,
-      offices: full.offices,
-      mapStyles: full.mapStyles,
-      systemSettings: full.systemSettings,
-    };
+    return selectAdminStaticGisData(full);
   }
 }
 
