@@ -9,7 +9,7 @@ on:
       - lib/aggregate-detour-draft-api.ts
       - lib/split-owner-broker.ts
       - tests/e2e/private-split-managed-save.spec.ts
-      - tests/fixtures/owner-split-trusted/managed-form.tsx
+      - tests/fixtures/owner-split-trusted/**
 permissions:
   contents: read
 jobs:
@@ -21,9 +21,16 @@ jobs:
       BASE_PATH: /hdms_pn
       PLAYWRIGHT_STATIC: "1"
       HDMS_TEST_MANAGED_SPLIT_FORM: "1"
+      NEXT_PUBLIC_HDMS_OWNER_SPLIT_EDITOR_READY_ORIGIN: https://hdms-owner-detour-editor.fixture42.chatgpt.site/
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: bd01ffe2e8d87729d38f813f2179480ec2b4184f
+          path: .isolated-admin-entry
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -33,8 +40,11 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Stage and build only in disposable checkout
         run: |
+          git -C .isolated-admin-entry show --format= HEAD -- components/admin/tabs/DetourManagementTab.tsx lib/admin-owner-detour-entry.ts | git apply -
+          rm -rf .isolated-admin-entry
           mkdir -p app/qa-managed-split
           cp tests/fixtures/owner-split-trusted/managed-form.tsx app/qa-managed-split/page.tsx
+          cp tests/fixtures/owner-split-trusted/managed-layout.tsx app/layout.tsx
           npm run build:pages
       - name: Save and reopen both sides through the managed form (synthetic)
         run: npx playwright test tests/e2e/private-split-managed-save.spec.ts tests/e2e/private-split-trusted-broker.spec.ts --workers=2

@@ -6,7 +6,9 @@ type Side = "ab" | "ba";
 
 test("managed form saves each direction using its own revision and reopens both from the broker", async ({ page, baseURL, isMobile }) => {
   test.skip(process.env.HDMS_TEST_MANAGED_SPLIT_FORM !== "1", "requires the isolated managed editor fixture");
-  const origin = "https://owner-fixture.invalid";
+  const origin = "https://hdms-owner-detour-editor.fixture42.chatgpt.site";
+  const base = process.env.BASE_PATH || "";
+  const local = new URL(baseURL!).origin;
   const title = "ร่างทดสอบแยกฝั่ง";
   const record: DraftRecord & { directionRevisions: Record<Side, number> } = {
     detourId: "D2-6caf7d42-d539-4ad6-a98a-f8d858a96b68", revision: 9,
@@ -19,6 +21,11 @@ test("managed form saves each direction using its own revision and reopens both 
   const photos = new Set<string>();
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
+    if (url.origin === local) return route.continue();
+    if (/\/functions\/v1\/hdms-api\/?$/.test(url.pathname)) return route.fulfill({ json: {
+      updatedAt: "2026-12-04T10:00:00Z", floodRoutes: [], detourRoutes: [], highwayLayers: [], offices: [],
+      timelineUpdates: [], mitigationProjects: [], systemSettings: { name: "ระบบทดสอบ", org: "ทดสอบ", phone: "1586" },
+    } });
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/api/owner/split-session") {
       return enabled ? route.fulfill({ json: { authenticated: true, canWrite: true } }) : route.fulfill({ status: 403 });
@@ -49,16 +56,22 @@ test("managed form saves each direction using its own revision and reopens both 
       photos.add(url.pathname);
       return route.fulfill({ contentType: "image/png", body: Buffer.from(png, "base64") });
     }
-    const upstream = await route.fetch({ url: new URL(url.pathname + url.search, baseURL).href, maxRedirects: 0 });
+    const upstream = await route.fetch({ url: new URL((url.pathname === "/" ? base + "/qa-managed-split/" : url.pathname) + url.search, baseURL).href, maxRedirects: 0 });
     return route.fulfill({ response: upstream });
   });
-  const launch = origin + (process.env.BASE_PATH || "") + "/qa-managed-split/";
-  await page.goto(launch);
+  const click = (button: ReturnType<typeof page.getByRole>) => isMobile ? button.tap() : button.click();
+  await page.goto(base + "/admin/");
+  const nav = isMobile ? page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }) : page.getByRole("complementary");
+  await click(nav.getByRole("button", { name: "รายการทางเลี่ยง", exact: isMobile }).first());
+  await expect(page.getByRole("heading", { name: "เส้นทางเลี่ยงทั้งหมด" })).toBeVisible();
+  const entry = page.getByRole("link", { name: "เปิดฟอร์มทางเลี่ยงแยกฝั่ง (ส่วนตัว)", exact: true });
+  await expect(entry).toHaveAttribute("href", origin + "/");
+  await click(entry);
+  await expect(page).toHaveURL(origin + "/");
   await expect(page.getByRole("alert")).toContainText("ยังไม่พบสิทธิ์เจ้าของ");
   await expect(page.getByRole("button", { name: "เปิดรายการร่างแยกฝั่ง" })).toHaveCount(0);
   enabled = true;
   await page.reload();
-  const click = (button: ReturnType<typeof page.getByRole>) => isMobile ? button.tap() : button.click();
   async function reopen() {
     await click(page.getByRole("button", { name: "เปิดรายการร่างแยกฝั่ง" }));
     await click(page.getByRole("button", { name: title, exact: true }));
