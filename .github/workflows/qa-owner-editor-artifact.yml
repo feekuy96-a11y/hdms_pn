@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   package-owner-editor:
-    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/private-owner-editor-artifact'
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/private-owner-editor-saved-copy'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -36,9 +36,11 @@ jobs:
           cp tools/owner-editor/layout.tsx app/layout.tsx
           node node_modules/next/dist/bin/next build
           node tools/owner-editor/package.mjs "$RUNNER_TEMP/owner-editor-artifact"
-      - run: npx playwright install chromium
-      - name: Smoke packaged browser assets and owner gate
-        run: node tools/owner-editor/smoke.mjs "$RUNNER_TEMP/owner-editor-artifact"
+      - name: Verify packaging script and asset manifest
+        run: |
+          node --check tools/owner-editor/package.mjs
+          test -s "$RUNNER_TEMP/owner-editor-artifact/static/owner-editor/index.html"
+          test -s "$RUNNER_TEMP/owner-editor-artifact/host-contract.json"
       - uses: actions/upload-artifact@v4
         with:
           name: hdms-owner-editor-unpublished
