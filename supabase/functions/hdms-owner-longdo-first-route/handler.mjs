@@ -1,5 +1,5 @@
 // First owner-approved Longdo sample only. Do not mount on shared hdms-api.
-import { createLongdoStaffRouteContract } from "../_shared/longdo-staff-route-contract.mts";
+import { createLongdoStaffRouteContract, isLongdoStaffCredential } from "../_shared/longdo-staff-route-contract.mts";
 
 export const path="/functions/v1/hdms-owner-longdo-first-route";
 export const audience="hdms.owner.longdo.first-route.v1";
@@ -96,10 +96,15 @@ export function createFirstLongdoEdgeBridge({ enabled, entitlementConfirmed, ima
          intent.operationId!==claim.operationId||!isUuid(intent.approvalId)||!hex.test(intent.coordinateVersion))return deny();
       const route=await getVerifiedRoute();
       if(!route||route.version!==intent.coordinateVersion||!point(route.a)||!point(route.b))return deny();
+      if(claim.exp<=now())return deny();
+      // Validate server configuration after signed intent, before spending an approval.
+      // Capture the credential once to keep the preflight and provider call consistent.
+      const credential=getServerCredential();
+      if(!isLongdoStaffCredential(credential))return no();
       if(claim.exp<=now()||!await consumeApproval({issuer,audience,actor,approvalId:intent.approvalId,
         operationId:claim.operationId,nonce:claim.nonce,coordinateVersion:route.version,expiresAt:claim.exp})||claim.exp<=now())return deny();
       const provider=createLongdoStaffRouteContract({enabled:"1",entitlementConfirmed:true,display:"authorized-longdo",
-        verifyOwner:async()=>({ok:true}),getServerCredential,fetchProvider});
+        verifyOwner:async()=>({ok:true}),getServerCredential:()=>credential,fetchProvider});
       // This fresh request is constructed by the verified server only. No request coordinate, header, or path passes upstream.
       return await provider(new Request("https://owner-routing.internal/approved",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({a:route.a,b:route.b,direction:"ab"})}));
