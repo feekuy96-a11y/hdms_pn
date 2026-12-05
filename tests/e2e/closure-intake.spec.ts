@@ -31,9 +31,9 @@ test("login-free intake saves, restores, edits and hides only its local report",
           expect(body.report.detail).toBe("ปรับเหตุผลทดสอบ");
           saved.revision++;
         } else {
-          expect(body.operation).toBe("delete");
+          expect(body.operation).toBe(writes === 2 ? "delete" : "restore");
           expect(body.report).toBeUndefined();
-          saved = null;
+          saved.revision++;
         }
       }
       writes++;
@@ -81,11 +81,18 @@ test("login-free intake saves, restores, edits and hides only its local report",
   await dialog.getByRole("button", { name: "บันทึก", exact: true }).click();
   await expect(dialog.getByRole("status")).toHaveText("ส่งข้อมูลแล้ว");
   expect(writes).toBe(2);
-  page.once("dialog", confirmation => confirmation.accept());
   await dialog.getByRole("button", { name: "ลบ", exact: true }).click();
   await expect(map.locator(".hdms-published-closure-line")).toHaveCount(0);
   await expect(dialog.getByText("ส่งข้อมูลแล้ว", { exact: true })).toHaveCount(0);
   expect(writes).toBe(3);
+  await page.reload();
+  await entry.click();
+  await expect(dialog.getByRole("status")).toHaveText("ซ่อนข้อมูลแล้ว");
+  await expect(map.locator(".hdms-published-closure-line")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "คืนข้อมูล", exact: true }).click();
+  await expect(dialog.getByRole("status")).toHaveText("ส่งข้อมูลแล้ว");
+  await expect(map.locator(".hdms-published-closure-endpoint")).toHaveCount(2);
+  expect(writes).toBe(4);
   await page.goto(base + "/");
   await expect(page.getByRole("button", { name: "แจ้งปิดการจราจร" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "ประกาศปิดการจราจร" })).toHaveCount(0);

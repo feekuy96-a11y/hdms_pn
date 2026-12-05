@@ -38,13 +38,14 @@ Deno.serve(async (request) => {
     input = parsed as Record<string, unknown>;
   } catch { return empty(400); }
   const { operation, capability, revision } = input;
-  if ((operation !== "create" && operation !== "update" && operation !== "delete") ||
+  const hasReport = operation === "create" || operation === "update";
+  if ((operation !== "create" && operation !== "update" && operation !== "delete" && operation !== "restore") ||
       typeof capability !== "string" || !/^[a-f0-9]{64}$/.test(capability) ||
       typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || revision > 1000 ||
       (operation === "create" ? revision !== 0 : revision === 0) ||
-      Object.keys(input).length !== (operation === "delete" ? 3 : 4)) return empty(400);
-  const report = operation === "delete" ? null : readClosureIntake(input.report);
-  if (operation !== "delete" && !report) return empty(400);
+      Object.keys(input).length !== (hasReport ? 4 : 3)) return empty(400);
+  const report = hasReport ? readClosureIntake(input.report) : null;
+  if (hasReport && !report) return empty(400);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(capability));
   const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
   const url = Deno.env.get("SUPABASE_URL"), key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");

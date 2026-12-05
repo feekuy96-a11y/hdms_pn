@@ -9,9 +9,9 @@ map continues showing its existing verified projection only.
 The same browser can restore/edit/remove its latest pending submission.
 A 32-byte Web Crypto capability is stored on that browser as a secret, never
 displayed or sent in URLs. The isolated Edge endpoint accepts bounded JSON via
-POST and hashes the secret before storage. Updates/removal require the exact
-capability and revision; remove clears the private payload and leaves a
-tombstone for safe retry. There is no server-side list or read endpoint, no
+POST and hashes the secret before storage. Updates/hide/restore require the exact capability and revision. Hiding removes
+only the browser preview and marks the private entry; the payload is retained
+for the same-browser undo, and no one gains additional read access. There is no server-side list or read endpoint, no
 publication action, and no permission changes to existing tables. Don't use
 the report form on an untrusted shared browser. Clearing browser storage means
 losing local control. No anonymous upload, production private photo use, or staff workflow was added.

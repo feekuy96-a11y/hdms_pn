@@ -14,7 +14,7 @@ const empty: ClosureIntake = { highway: "", kmA: "", kmB: "", detail: "", note: 
   areaA: "", areaB: "", landmarkA: "", landmarkB: "", line: [] };
 const center: IntakePoint = [101.25, 6.86];
 const quiet = () => {};
-type OwnReport = { capability: string; revision: number; report: ClosureIntake };
+type OwnReport = { capability: string; revision: number; report: ClosureIntake; hidden: boolean };
 const field = "min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)]";
 const photoPreviewOnly = process.env.NEXT_PUBLIC_HDMS_CLOSURE_INTAKE_LOCAL_PHOTOS === "1";
 const button = "min-h-10 rounded-lg border border-surface px-3 py-1.5 text-sm font-semibold";
@@ -25,7 +25,7 @@ function getOwn(): OwnReport | null {
     const report = readClosureIntake(value?.report);
     if (report && typeof value.capability === "string" && /^[a-f0-9]{64}$/.test(value.capability) &&
         Number.isSafeInteger(value.revision) && value.revision > 0 && value.revision <= 1000)
-      return { capability: value.capability, revision: value.revision, report };
+      return { capability: value.capability, revision: value.revision, report, hidden: value.hidden === true };
   } catch { /* The form remains available on devices with restricted storage. */ }
   return null;
 }
@@ -45,7 +45,7 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const mapData = useMemo(() => ({ ...data, floodRoutes: [], detourRoutes: [], offices: [] }), [data]);
-  const activeLine = draft.line;
+  const activeLine = own?.hidden ? empty.line : draft.line;
   const overlay = useMemo(() => activeLine.length < 2 || pick ? undefined :
     { line: activeLine, startLabel: "จุด A", endLabel: "จุด B" }, [activeLine, pick]);
   const firstPin = useMemo(() => activeLine.length && (!overlay || pick) ? [
@@ -95,11 +95,11 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
     finally { photoLock.current = false; setReadingPhoto(false); }
   }
 
-  async function send(event?: FormEvent, remove = false) {
+  async function send(event?: FormEvent, visibility?: "delete" | "restore") {
     event?.preventDefault();
-    if (lock.current || photoLock.current || (remove && !own)) return;
-    const report = remove ? null : readClosureIntake(draft);
-    if (!remove && (!report || pick)) {
+    if (lock.current || photoLock.current || (visibility && !own)) return;
+    const report = visibility ? null : readClosureIntake(draft);
+    if (!visibility && (!report || pick)) {
       setError("ตรวจเลขทางหลวง หลัก กม. รายละเอียด และปักหมุด A/B ให้ครบ");
       return;
     }
@@ -114,7 +114,7 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
     try {
       const capability = own?.capability || (newCapability.current ||= Array.from(
         crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, "0")).join(""));
-      const operation = remove ? "delete" : own ? "update" : "create";
+      const operation = visibility ?? (own ? "update" : "create");
       const revision = own?.revision ?? 0;
       const response = await fetch(new URL("/functions/v1/hdms-closure-intake", baseUrl), {
         method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", credentials: "omit",
@@ -127,10 +127,10 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
           "ส่งข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง");
         return;
       }
-      const current = report ? { capability, revision: revision + 1, report } : null;
+      const current: OwnReport | null = report ? { capability, revision: revision + 1, report, hidden: false } :
+        own ? { ...own, revision: revision + 1, hidden: visibility === "delete" } : null;
       setOwn(current);
-      if (remove) setPhotos({ a: "", b: "" });
-      setDraft(report ?? empty);
+      setDraft(current?.report ?? empty);
       setEditing(!current);
       newCapability.current = "";
       try {
@@ -190,12 +190,13 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
             {own && <button type="button" className={button} disabled={busy}
               onClick={() => { setDraft(own.report); setPick(null); setEditing(false); setError(""); }}>ยกเลิก</button>}
           </div> : <>
-            <p role="status">ส่งข้อมูลแล้ว</p>
+            <p role="status">{own?.hidden ? "ซ่อนข้อมูลแล้ว" : "ส่งข้อมูลแล้ว"}</p>
             <div className="flex gap-2">
-              <button type="button" className={button} disabled={busy} onClick={() => { setEditing(true); setError(""); }}>แก้ไข</button>
-              <button type="button" className={button} disabled={busy} onClick={() => {
-                if (window.confirm("ลบข้อมูลที่แจ้งนี้หรือไม่")) void send(undefined, true);
-              }}>ลบ</button>
+              {own?.hidden ? <button type="button" className={button} disabled={busy}
+                onClick={() => void send(undefined, "restore")}>คืนข้อมูล</button> : <>
+                <button type="button" className={button} disabled={busy} onClick={() => { setEditing(true); setError(""); }}>แก้ไข</button>
+                <button type="button" className={button} disabled={busy} onClick={() => void send(undefined, "delete")}>ลบ</button>
+              </>}
             </div>
           </>}
       </form>}
