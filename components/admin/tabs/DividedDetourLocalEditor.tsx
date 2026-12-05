@@ -12,6 +12,11 @@ type Endpoint = "start" | "end";
 type EndpointInfo = { photo?: File; note?: string };
 type Draft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
 type Geometry = Pick<Draft, "start" | "end" | "path">;
+type SharedSplitSide = { value: Draft; revision: number };
+export type SharedSplitWorkspace = {
+  initial: Partial<Record<Side, SharedSplitSide>>;
+  save(input: { direction: Side; expectedRevision: number; value: Draft }): Promise<{ direction: Side; revision: number }>;
+};
 type Active = { side: Side; value: Draft; original: Geometry; past: Geometry[]; future: Geometry[] };
 const geometryOf = ({ start, end, path }: Geometry): Geometry => ({ start, end, path });
 const sameGeometry = (a: Geometry, b: Geometry) => a.start === b.start && a.end === b.end && a.path === b.path;
@@ -141,10 +146,17 @@ function LocalEndpointInfo({ label, value, update }: { label: string; value: End
   </fieldset>;
 }
 
-export function DividedDetourLocalEditor({ map }: { map: MapState }) {
+export function DividedDetourLocalEditor({ map, shared }: { map: MapState; shared?: SharedSplitWorkspace }) {
   const editorId = useId();
   const [active, setActive] = useState<Active | null>(null);
-  const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>({});
+  const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>(() => ({
+    forward: shared?.initial.forward?.value,
+    reverse: shared?.initial.reverse?.value,
+  }));
+  const revisions = useRef({ forward: shared?.initial.forward?.revision ?? 0, reverse: shared?.initial.reverse?.revision ?? 0 });
+  const saveInFlight = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const [chosenSide, setChosenSide] = useState<PhysicalSide | "">("");
   const directions = availableSides(map.detourDirectionMode);
   const sideLabel = (side: Side) => {
@@ -169,9 +181,34 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     setDeletingVertices(false);
     setActive(null);
   };
+  const saveSide = async () => {
+    if (!active || !draftIsValid(active.value) || saveInFlight.current) return;
+    const { side, value } = active;
+    if (shared) {
+      // The in-page draft validator also permits partial work; shared saves need a complete route.
+      if (validLine(value).length < 2) return;
+      const expectedRevision = revisions.current[side];
+      saveInFlight.current = true;
+      setSaving(true);
+      setSaveError(false);
+      try {
+        const receipt = await shared.save({ direction: side, expectedRevision, value });
+        if (receipt.direction !== side || receipt.revision !== expectedRevision + 1) throw new Error("Unexpected save receipt");
+        revisions.current[side] = receipt.revision;
+      } catch {
+        setSaveError(true);
+        return;
+      } finally {
+        saveInFlight.current = false;
+        setSaving(false);
+      }
+    }
+    setSaved(previous => ({ ...previous, [side]: value }));
+    close();
+  };
   const fieldBefore = useRef<Geometry | null>(null);
   const editGeometry = useCallback((update: (value: Draft) => Draft) => {
-    setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
+    if (!saveInFlight.current) setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
   }, []);
   const onVertex = useCallback((event: DraftVertex) =>
     editGeometry(value => updateLocalDraftVertex(value, event)), [editGeometry]);
@@ -217,6 +254,7 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
     if (pending.current) { pending.current = null; setMode?.(null); }
   }, [setMode]);
   const open = (side: Side) => {
+    setSaveError(false);
     const value = saved[side] ?? getMapDraft(map, side);
     fieldBefore.current = null;
     setActive({ side, value, original: geometryOf(value), past: [], future: [] });
@@ -259,7 +297,9 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
   return (
     <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
       <h3 className="text-sm font-bold text-slate-100">แก้ร่างทางเลี่ยงแยกฝั่ง</h3>
-      <p className="text-xs text-slate-300">พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้</p>
+      <p className="text-xs text-slate-300">{shared
+        ? "บันทึกข้อมูลแยกทิศในพื้นที่ทดสอบร่วม ไม่เผยแพร่ข้อมูลจริง"
+        : "พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้"}</p>
       <label className="block text-sm text-slate-200">ฝั่งถนนจริงของทิศ {captions[directions[0]][0]}
         <select className={inputStyle} value={chosenSide} disabled={active !== null}
           onChange={e => setChosenSide(e.currentTarget.value as PhysicalSide | "")}>
@@ -278,14 +318,15 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
             <p className="mt-1 text-xs text-slate-300">
               {[saved[side]?.start, saved[side]?.end].filter(Boolean).length}/2 หมุด · {Object.values(saved[side]?.endpoints ?? {}).filter(entry => entry.photo).length}/2 รูป
             </p>
-            {saved[side] && <p className="mt-1 text-xs text-slate-300">เก็บร่างในหน้านี้แล้ว</p>}
+            {saved[side] && <p className="mt-1 text-xs text-slate-300">{shared ? "บันทึกทิศนี้แล้ว" : "เก็บร่างในหน้านี้แล้ว"}</p>}
           </div>
         ))}
       </div>
       {active && desc && (
         <section id={editorId} aria-label={`แผงแก้ร่างทิศ ${desc[0]}`} onKeyDown={e => {
-          if (e.key === "Escape") { e.preventDefault(); close(); }
+          if (e.key === "Escape" && !saveInFlight.current) { e.preventDefault(); close(); }
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
+          <fieldset disabled={saving} className="min-w-0 space-y-2">
           <h4 className="text-sm font-bold text-slate-100">{sideLabel(active.side)} · {desc[0]}</h4>
           <label className="block text-sm text-slate-200">{desc[1]} (ละติจูด, ลองจิจูด)
             <input className={inputStyle} value={active.value.start} onFocus={startFieldChange} onBlur={finishFieldChange} onChange={e => write("start", e.currentTarget.value)} />
@@ -341,12 +382,13 @@ export function DividedDetourLocalEditor({ map }: { map: MapState }) {
           </label>
           {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonStyle} disabled={!draftIsValid(active.value)} onClick={() => {
-              setSaved(previous => ({ ...previous, [active.side]: active.value }));
-              close();
-            }}>เก็บร่างทิศนี้ในหน้านี้</button>
+            <button type="button" className={buttonStyle}
+              disabled={!draftIsValid(active.value) || !!shared && validLine(active.value).length < 2}
+              onClick={() => void saveSide()}>{saving ? "กำลังบันทึก" : shared ? "บันทึกทิศนี้" : "เก็บร่างทิศนี้ในหน้านี้"}</button>
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>
+          {saveError && <p role="alert">ยังไม่บันทึกการแก้ไขของคุณ กรุณาตรวจข้อมูลที่ระบบบันทึกล่าสุดก่อนลองใหม่</p>}
+          </fieldset>
         </section>
       )}
     </section>
