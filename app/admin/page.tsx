@@ -34,11 +34,9 @@ import { CompactGisFocusModeBar } from "@/components/map/GisFocusModeBar";
 import { useSharedGisFocus } from "@/components/map/useSharedGisFocus";
 import { resolveAdminRegistryMapRoutes, type AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 import { computeGisFilterHighlights } from "@/lib/gis-filter-rules";
-import { OfflineSyncStatus } from "@/components/offline/OfflineSyncStatus";
-import { OsrmRoutingBadge } from "@/components/offline/OsrmRoutingBadge";
 import { calculateRoadSnappedRoute } from "@/lib/gis-utils";
 import Link from "next/link";
-import { ArrowLeft, ArrowUp, Search, RotateCw, FileText, PieChart, Settings, Smartphone, Sun, Moon, Monitor } from "lucide-react";
+import { ArrowLeft, ArrowUp, Search, RotateCw, PieChart, Settings, Sun, Moon, Monitor } from "lucide-react";
 import { OfficialReportDispatchModal } from "@/components/admin/OfficialReportDispatchModal";
 const ExecutiveDashboard = dynamic(
   () => import("@/components/executive/ExecutiveDashboard").then((mod) => mod.ExecutiveDashboard),

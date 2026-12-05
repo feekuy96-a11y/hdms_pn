@@ -3,7 +3,7 @@ import { computeGoogleDetourRouteAction, type GoogleRouteStep } from "@/app/acti
 import { formatDetourAdviceStepDistance, formatGeneratedDetourStep } from "./detour-presentation";
 import { UTM_47N_PARAMS } from "./constants";
 import { parseKmPostMeters } from "./highway-schema";
-import { cleanThaiAdminPrefix, findPattaniDistrictName, isPointInPolygon, resolveArea, localArea, resolveDetourPinArea } from "./area-lookup";
+import { resolveArea, resolveDetourPinArea } from "./area-lookup";
 import { fetchOsrmWithFailover, getOsrmFailureHint } from "./osrm-client";
 import { haversineDistanceKm, calculatePolylineLengthKm, calculateGeoBearing } from "./gis/geo-math";
 import { extractFeaturesFromGeoJson, extractLinesFromGeoJson } from "./gis/gis-file-parser";

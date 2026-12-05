@@ -5,7 +5,7 @@ import { focusUtility } from "../utility-navigation";
 import workspace from "../AdminWorkspace.module.css";
 
 import React, { useState, useEffect } from "react";
-import { SystemDataPayload, DohOfficeLocation } from "@/db/default-data";
+import { SystemDataPayload } from "@/db/default-data";
 import { APP_CONFIG } from "@/lib/constants";
 import { Settings, Building, Plus, Edit, Trash2, Phone, ExternalLink, Upload, Image as ImageIcon, MapPin } from "lucide-react";
 import { updateSystemSettingsAction, saveOfficeAction, deleteOfficeAction } from "@/app/actions/doh-actions";
