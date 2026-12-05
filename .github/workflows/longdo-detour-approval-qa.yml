@@ -1,0 +1,42 @@
+name: Longdo saved-detour approval QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/longdo-detour-approval-qa.yml'
+      - 'tools/owner-longdo-detour/**'
+      - 'supabase/functions/_shared/pn2065-longdo-approval-consumer.mjs'
+permissions:
+  contents: read
+jobs:
+  pilot:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/longdo-pn2065-one-use'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/backend/pn2065-longdo-approval-consumer.test.mjs tests/backend/approved-detour-longdo-caller.test.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --node-modules-dir=none supabase/functions/hdms-owner-longdo-detour/index.ts
+      - name: Qualify exact private database gate in a disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=hdms-longdo-approval-fixture
+          trap 'docker rm -f "$db" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$db" -e POSTGRES_PASSWORD=fixture_only \
+            -v "$PWD/tools/owner-longdo-detour:/work/tools/owner-longdo-detour:ro" postgres:16
+          for attempt in {1..30}; do
+            if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -q; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -q
+          docker exec -w /work "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1 -f tools/owner-longdo-detour/pn2065-one-use.fixture.sql
+          echo 'Exact scope and directional one-use verified.'
