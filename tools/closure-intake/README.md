@@ -14,8 +14,8 @@ capability and revision; remove clears the private payload and leaves a
 tombstone for safe retry. There is no server-side list or read endpoint, no
 publication action, and no permission changes to existing tables. Don't use
 the report form on an untrusted shared browser. Clearing browser storage means
-losing local control. No anonymous upload, private photo use, or staff
-workflow was added. The rate cap is 30 new entries per 15 minutes and a 1,000
+losing local control. No anonymous upload, production private photo use, or staff workflow was added.
+Isolated CI only: A/B photo previews reuse the two attachment slots share with staff, accept JPEG/PNG/WebP up to 512 KB each, one local decode at a time. Preview images remain in the browser tab and are not sent in JSON. Anonymous upload stays disabled in any normal build. The rate cap is 30 new entries per 15 minutes and a 1,000
 row quarantine cap; an operator must establish review/retention before enabling.
 Exact client rounding/limits are in the shared contract. No live test rows.
 

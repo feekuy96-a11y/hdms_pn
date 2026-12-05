@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState, type FormEvent } from "react";
-import { Construction, MapPin, Route, ImagePlus, Save } from "lucide-react";
+import { Construction, MapPin, Route, Save } from "lucide-react";
 import type { FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { snapRouteAction } from "@/app/actions/doh-actions";
 import { resolveDetourPinArea } from "@/lib/area-lookup";
@@ -10,6 +10,7 @@ import { compressImageToAdaptiveBase64 } from "@/lib/gis/image-compress";
 import { parseRouteCoordinates } from "@/components/public/public-route-helpers";
 import { readLocalClosure, safeLocalPhoto, saveLocalClosure, type ClosureCoordinate, type ClosureStop, type LocalClosureRecord } from "@/lib/closure-local-record";
 import { LocalClosureMap } from "./LocalClosureMap";
+import { ClosureDetailsFields, ClosureStopFields } from "./ClosureStopFields";
 
 const field="min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)]";
 const button="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-subtle)] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60";
@@ -115,26 +116,10 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
       </div>
       {pick&&<p role="status" className="text-xs">แตะแผนที่เพื่อปักจุด {pick}</p>}
       <LocalClosureMap data={data} record={record} center={center} pick={pick} onPick={pickPoint}/>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {(["a","b"] as const).map(side=>{
-          const p=record[side],label=side.toUpperCase();
-          return <fieldset key={side} className="grid min-w-0 gap-2 rounded-lg border border-[var(--border-subtle)] p-3">
-            <legend className="px-1 text-sm font-bold">{side==="a"?"จุดต้น A":"จุดปลาย B"}</legend>
-            <p className="text-xs">พิกัด: {p.position?`${p.position[1]}, ${p.position[0]}`:"ยังไม่ได้ปัก"}</p>
-            <label className="text-sm">หลัก กม. {label}<input className={field} value={p.km} maxLength={12} placeholder="0+000" onChange={e=>pointFields(side,{km:e.target.value})}/></label>
-            <label className="text-sm">พื้นที่ {label}<input className={field} value={p.area} maxLength={180} onChange={e=>pointFields(side,{area:e.target.value})}/></label>
-            <label className="text-sm">จุดสังเกต {label}<input className={field} value={p.landmark} maxLength={180} onChange={e=>pointFields(side,{landmark:e.target.value})}/></label>
-            <label className="text-sm"><ImagePlus size={15} className="mr-1 inline" aria-hidden="true"/>แนบรูปจุด {label}
-              <input className={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
-                onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void pickPhoto(side,f);}}/></label>
-            {p.photo&&<><img src={p.photo} alt={`รูปจุดปิด ${label}`} className="h-24 w-full rounded object-contain"/>
-              <button type="button" className={button} onClick={()=>pointFields(side,{photo:""})}>นำรูป {label} ออก</button></>}
-          </fieldset>;
-        })}
-      </div>
-      <label className="text-sm">เริ่มปิด (วันและเวลาไทย)<input className={field} type="datetime-local" value={record.begins} onChange={e=>update({begins:e.target.value})}/></label>
-      <label className="text-sm">เหตุผลที่ปิด<textarea className={field} value={record.reason} maxLength={500} onChange={e=>update({reason:e.target.value})}/></label>
-      <label className="text-sm">รายละเอียดเพิ่มเติม<textarea className={field} value={record.note} maxLength={500} onChange={e=>update({note:e.target.value})}/></label>
+      <ClosureStopFields stops={record} field={field} button={button} locked={busy} onChange={pointFields}
+        onPhoto={(side,file)=>void pickPhoto(side,file)} onRemovePhoto={side=>pointFields(side,{photo:""})}/>
+      <ClosureDetailsFields begins={record.begins} reason={record.reason} note={record.note} field={field} locked={busy}
+        onChange={(name,value)=>{if(name!=="ends")update({[name]:value});}}/>
       <fieldset className="grid gap-1"><legend className="text-sm font-bold">ทางเลี่ยงที่เกี่ยวข้อง</legend>
         {detours.length===0&&<p className="text-xs">ยังไม่มีทางเลี่ยงที่ผูกกับเหตุการณ์นี้</p>}
         {detours.map(detour=><label key={detour.id} className="flex min-h-11 items-center gap-2 break-words text-sm">

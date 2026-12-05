@@ -7,7 +7,7 @@ create table hdms_closure_intake.entries (
   revision integer not null default 1 check (revision between 1 and 1001),
   received_at timestamptz not null default clock_timestamp(),
   removed_at timestamptz,
-  report jsonb not null check (jsonb_typeof(report) = 'object' and octet_length(report::text) <= 4096)
+  report jsonb not null check (jsonb_typeof(report) = 'object' and octet_length(report::text) <= 8192)
 );
 alter table hdms_closure_intake.entries enable row level security;
 revoke all on hdms_closure_intake.entries from public, anon, authenticated, service_role;
@@ -26,7 +26,7 @@ begin
      (p_operation = 'create' and p_revision <> 0) or
      (p_operation <> 'create' and p_revision not between 1 and 1000) or
      (p_operation = 'delete' and p_report is not null) or
-     (p_operation <> 'delete' and (p_report is null or jsonb_typeof(p_report) <> 'object' or octet_length(p_report::text) > 4096)) then
+     (p_operation <> 'delete' and (p_report is null or jsonb_typeof(p_report) <> 'object' or octet_length(p_report::text) > 8192)) then
     raise exception 'invalid closure intake' using errcode = '22023';
   end if;
 

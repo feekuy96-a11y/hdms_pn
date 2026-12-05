@@ -38,7 +38,7 @@ Deno.serve(async (request) => {
     input = parsed as Record<string, unknown>;
   } catch { return empty(400); }
   const { operation, capability, revision } = input;
-  if (!["create", "update", "delete"].includes(String(operation)) ||
+  if ((operation !== "create" && operation !== "update" && operation !== "delete") ||
       typeof capability !== "string" || !/^[a-f0-9]{64}$/.test(capability) ||
       typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || revision > 1000 ||
       (operation === "create" ? revision !== 0 : revision === 0) ||

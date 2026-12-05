@@ -3,14 +3,20 @@
 import dynamic from "next/dynamic";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import type { SystemDataPayload } from "@/db/default-data";
+import type { ClosureStop } from "@/lib/closure-local-record";
+import { compressImageToAdaptiveBase64 } from "@/lib/gis/image-compress";
+import { ClosureDetailsFields, ClosureStopFields } from "./ClosureStopFields";
 import { readClosureIntake, type ClosureIntake, type IntakePoint } from "@/supabase/functions/hdms-closure-intake/contract";
 
 const Map = dynamic(() => import("@/components/map/LongdoGisMap").then(m => m.LongdoGisMap), { ssr: false });
 const key = "hdms:closure-intake:current:v1";
-const empty: ClosureIntake = { highway: "", kmA: "", kmB: "", detail: "", line: [] };
+const empty: ClosureIntake = { highway: "", kmA: "", kmB: "", detail: "", note: "", begins: "", ends: "",
+  areaA: "", areaB: "", landmarkA: "", landmarkB: "", line: [] };
 const center: IntakePoint = [101.25, 6.86];
 const quiet = () => {};
 type OwnReport = { capability: string; revision: number; report: ClosureIntake };
+const field = "min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)]";
+const photoPreviewOnly = process.env.NEXT_PUBLIC_HDMS_CLOSURE_INTAKE_LOCAL_PHOTOS === "1";
 const button = "min-h-10 rounded-lg border border-surface px-3 py-1.5 text-sm font-semibold";
 
 function getOwn(): OwnReport | null {
@@ -28,6 +34,9 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const lock = useRef(false);
   const newCapability = useRef("");
+  const photoLock = useRef(false);
+  const [photos, setPhotos] = useState({ a: "", b: "" });
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(true);
   const [own, setOwn] = useState<OwnReport | null>(null);
@@ -45,7 +54,7 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
   ] : [], [activeLine, overlay, pick]);
 
   function show() {
-    const current = own || getOwn();
+    const current = getOwn() ?? own;
     setOwn(current);
     setDraft(current?.report ?? empty);
     setEditing(!current);
@@ -64,9 +73,31 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
     setPick(null);
   }
 
+  function editStop(side: "a" | "b", patch: Partial<ClosureStop>) {
+    setDraft(prev => ({ ...prev, ...(side === "a" ?
+      { kmA: patch.km ?? prev.kmA, areaA: patch.area ?? prev.areaA, landmarkA: patch.landmark ?? prev.landmarkA } :
+      { kmB: patch.km ?? prev.kmB, areaB: patch.area ?? prev.areaB, landmarkB: patch.landmark ?? prev.landmarkB }) }));
+  }
+
+  async function previewPhoto(side: "a" | "b", file: File) {
+    if (!photoPreviewOnly || photoLock.current || lock.current) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size < 1 || file.size > 512 * 1024) {
+      setError("ชุดทดสอบรับเฉพาะ JPEG, PNG หรือ WebP ไม่เกิน 512 KB ต่อจุด");
+      return;
+    }
+    photoLock.current = true;
+    setReadingPhoto(true);
+    setError("");
+    try {
+      const { dataUrl } = await compressImageToAdaptiveBase64(file, 96 * 1024);
+      setPhotos(prev => ({ ...prev, [side]: dataUrl }));
+    } catch { setError("เปิดรูปทดสอบไม่สำเร็จ"); }
+    finally { photoLock.current = false; setReadingPhoto(false); }
+  }
+
   async function send(event?: FormEvent, remove = false) {
     event?.preventDefault();
-    if (lock.current || (remove && !own)) return;
+    if (lock.current || photoLock.current || (remove && !own)) return;
     const report = remove ? null : readClosureIntake(draft);
     if (!remove && (!report || pick)) {
       setError("ตรวจเลขทางหลวง หลัก กม. รายละเอียด และปักหมุด A/B ให้ครบ");
@@ -98,6 +129,7 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
       }
       const current = report ? { capability, revision: revision + 1, report } : null;
       setOwn(current);
+      if (remove) setPhotos({ a: "", b: "" });
       setDraft(report ?? empty);
       setEditing(!current);
       newCapability.current = "";
@@ -120,15 +152,9 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
           <h2 id="closure-intake-heading" className="font-bold">แจ้งปิดการจราจร</h2>
           <button type="button" className={button} disabled={busy} onClick={() => dialog.current?.close()}>ปิด</button>
         </div>
-        {editing && <fieldset disabled={busy} className="grid gap-2">
+        {editing && <fieldset disabled={busy || readingPhoto} className="grid gap-2">
           <label>หมายเลขทางหลวง <input required inputMode="numeric" maxLength={5} pattern="[0-9]{1,5}" value={draft.highway}
-            onChange={e => setDraft({ ...draft, highway: e.target.value })} className="w-full rounded border border-surface bg-surface-canvas p-2" /></label>
-          {(["A", "B"] as const).map(side => <label key={side}>หลัก กม. {side} <input required placeholder="0+000" maxLength={8}
-            pattern="[0-9]{1,4}[+][0-9]{3}" value={side === "A" ? draft.kmA : draft.kmB}
-            onChange={e => setDraft({ ...draft, [side === "A" ? "kmA" : "kmB"]: e.target.value })}
-            className="w-full rounded border border-surface bg-surface-canvas p-2" /></label>)}
-          <label>เหตุผลที่ปิด <input required maxLength={300} value={draft.detail}
-            onChange={e => setDraft({ ...draft, detail: e.target.value })} className="w-full rounded border border-surface bg-surface-canvas p-2" /></label>
+            onChange={e => setDraft({ ...draft, highway: e.target.value })} className={field} /></label>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={button} aria-pressed={pick === "A"} onClick={() => setPick("A")}>ปักจุด A</button>
             <button type="button" className={button} disabled={!activeLine.length} aria-pressed={pick === "B"} onClick={() => setPick("B")}>ปักจุด B</button>
@@ -143,11 +169,24 @@ export function ClosureIntakeEntry({ data }: { data: SystemDataPayload }) {
             focusCoordinates={pick || activeLine.length ? null : center} fitPreviewCoordinates={overlay?.line}
             publishedClosureOverlay={overlay} draftPickMarkers={firstPin} />
         </div>
+        {editing && <>
+          <ClosureStopFields stops={{
+            a: { position: activeLine[0] ?? null, km: draft.kmA, area: draft.areaA, landmark: draft.landmarkA, photo: photos.a },
+            b: { position: activeLine.length >= 2 ? activeLine.at(-1)! : null, km: draft.kmB, area: draft.areaB, landmark: draft.landmarkB, photo: photos.b },
+          }} field={field} button={button} locked={busy || readingPhoto} onChange={editStop}
+            onPhoto={photoPreviewOnly ? (side,file) => void previewPhoto(side,file) : undefined}
+            onRemovePhoto={side => setPhotos(prev => ({ ...prev, [side]: "" }))}
+            photoHint={photoPreviewOnly ? "ดูรูปสมมุติในเบราว์เซอร์นี้เท่านั้น ไม่บันทึกหรือส่งรูป" : "การส่งรูปยังไม่เปิดสำหรับแบบฟอร์มนี้"}/>
+          <ClosureDetailsFields begins={draft.begins} ends={draft.ends} reason={draft.detail} note={draft.note}
+            field={field} locked={busy || readingPhoto} onChange={(name,value) => setDraft(prev => ({
+              ...prev, [name === "reason" ? "detail" : name]: value,
+            }))}/>
+        </>}
         <p className="text-xs">แนวที่แจ้ง ยังไม่ยืนยัน ไม่แสดงบนแผนที่ประชาชน</p>
         {error && <p role="alert">{error}</p>}
         {editing ?
           <div className="flex gap-2">
-            <button type="submit" className={button} disabled={busy}>{busy ? "กำลังส่ง" : "บันทึก"}</button>
+            <button type="submit" className={button} disabled={busy || readingPhoto}>{busy ? "กำลังส่ง" : "บันทึก"}</button>
             {own && <button type="button" className={button} disabled={busy}
               onClick={() => { setDraft(own.report); setPick(null); setEditing(false); setError(""); }}>ยกเลิก</button>}
           </div> : <>

@@ -23,6 +23,7 @@ jobs:
     env:
       HDMS_E2E_ISOLATED_BUILD: "1"
       NEXT_PUBLIC_HDMS_CLOSURE_INTAKE_ENABLED: "1"
+      NEXT_PUBLIC_HDMS_CLOSURE_INTAKE_LOCAL_PHOTOS: "1"
       PLAYWRIGHT_STATIC: "1"
       BASE_PATH: /hdms_pn
       PGHOST: 127.0.0.1
@@ -35,8 +36,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/hdms-closure-intake/index.ts
-      - run: deno test tools/closure-intake/contract-test.ts
+      - run: deno check --node-modules-dir=auto --no-lock supabase/functions/hdms-closure-intake/index.ts
+      - run: deno test supabase/functions/hdms-closure-intake/contract_test.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 24

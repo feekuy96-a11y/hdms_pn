@@ -20,8 +20,9 @@ test("login-free intake saves, restores, edits and hides only its local report",
       const body = request.postDataJSON();
       expect(body.capability).toMatch(/^[a-f0-9]{64}$/);
       if (!saved) {
-        expect(body).toMatchObject({ operation: "create", revision: 0, report: { highway: "43", kmA: "1+000", kmB: "2+000" } });
+        expect(body).toMatchObject({ operation: "create", revision: 0, report: { highway: "43", kmA: "1+000", kmB: "2+000", areaA: "พื้นที่ทดสอบ A", landmarkB: "จุดทดสอบ B", note: "ข้อมูลสมมุติ" } });
         expect(body.report.line).toHaveLength(2);
+        expect(body.report.photo).toBeUndefined();
         saved = { capability: body.capability, revision: 1 };
       } else {
         expect(body.capability).toBe(saved.capability);
@@ -51,6 +52,15 @@ test("login-free intake saves, restores, edits and hides only its local report",
   await dialog.getByLabel("หลัก กม. A").fill("1+000");
   await dialog.getByLabel("หลัก กม. B").fill("2+000");
   await dialog.getByLabel("เหตุผลที่ปิด").fill("เหตุผลทดสอบ");
+  await dialog.getByLabel("พื้นที่ A").fill("พื้นที่ทดสอบ A");
+  await dialog.getByLabel("จุดสังเกต B").fill("จุดทดสอบ B");
+  await dialog.getByLabel("เริ่มปิด (วันและเวลาไทย)").fill("2026-12-05T08:00");
+  await dialog.getByLabel("สิ้นสุดการปิดทาง (วันและเวลาไทย)").fill("2026-12-05T17:00");
+  await dialog.getByLabel("รายละเอียดเพิ่มเติม").fill("ข้อมูลสมมุติ");
+  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==","base64");
+  await dialog.getByLabel("แนบรูปจุด A").setInputFiles({name:"local.png",mimeType:"image/png",buffer:image});
+  await expect(dialog.getByRole("img",{name:"รูปจุดปิด A"})).toBeVisible();
+  await expect(dialog.getByRole("img",{name:"รูปจุดปิด B"})).toHaveCount(0);
   const map = dialog.getByTestId("closure-intake-map").locator(".leaflet-container");
   for (const [side, x, y] of [["A", 55, 95], ["B", 145, 135]] as const) {
     await dialog.getByRole("button", { name: "ปักจุด " + side }).click();
