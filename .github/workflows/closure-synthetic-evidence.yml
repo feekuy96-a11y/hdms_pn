@@ -1,0 +1,39 @@
+name: Closure synthetic browser evidence
+on:
+  push:
+    branches: ['dot/closure-a2-display-evidence']
+    paths: ['.github/workflows/closure-synthetic-evidence.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    env:
+      BASE_PATH: /hdms_pn
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      PLAYWRIGHT_STATIC: "1"
+      NEXT_PUBLIC_HDMS_CLOSURE_PUBLICATION_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Record desktop and mobile Admin and citizen journeys with fixtures only
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+        run: |
+          npm run test:e2e -- tests/e2e/local-closure-form.spec.ts tests/e2e/public-closure-notices.spec.ts --grep 'closure draft remains private|citizen lists only live public closures' --reporter=github,html --trace=on --workers=2 --retries=0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hdms-closure-display-synthetic-only
+          path: playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
