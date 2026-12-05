@@ -10,7 +10,6 @@ import {
 import {
   getEventSupportedRecommendedDirections,
   getRecommendationReviewBlockers,
-  isDetourDirectionAllowed,
   recommendationToLinkStatus,
   resequenceEventDetourLinks,
   compareEventDetourLinks,

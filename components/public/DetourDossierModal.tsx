@@ -13,7 +13,6 @@ import {
   Clock,
   ExternalLink,
   Link2,
-  MapPin,
   Milestone,
   Route,
   X,

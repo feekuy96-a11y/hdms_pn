@@ -5,7 +5,7 @@ import "leaflet/dist/leaflet.css";
 import { mountPublishedClosureOverlay, type PublishedClosureOverlay } from "./published-closure-overlay";
 import type { LatLng, Polyline } from "leaflet";
 import { SystemDataPayload, DetourRoute } from "@/db/default-data";
-import { APP_CONFIG, LAYER_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
+import { APP_CONFIG, DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { getLinkedEventsForDetour } from "@/lib/event-detour-links";
 import { MAP_BASE_LABELS, MapLegendOverlay, type MapBaseKey, type MapSidePaneControl } from "./MapLegendOverlay";
 import { longdoVectorKey, readCombinedBasemapMode, readLongdoVectorPreview, shouldPrewarmLongdoVector, stageLongdoVector, type LongdoVectorProfile, type LongdoVectorStage } from "./stage-longdo-v3";
@@ -24,7 +24,6 @@ import {
   MAX_VISIBLE_SHIELDS,
   type FloodLineEntry,
   type AnimatedLineEntry,
-  addLineCasing,
   routeCodeOf,
   routeNameOf,
   geoJsonFeatures,
@@ -33,7 +32,6 @@ import {
   openSharedHighwayPopup,
   buildHighwayShieldPopupHtml,
   buildOfficePopupHtml,
-  parseRouteCoordinates,
 } from "./longdo-map-popups";
 import {
   collectCriticalHighwayRouteNos,

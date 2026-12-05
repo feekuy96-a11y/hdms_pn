@@ -3,15 +3,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PublicClosureNotices } from "@/components/closure/PublicClosureNotices";
-import Link from "next/link";
 import { websiteEmblemClip } from "@/lib/website-emblem";
 import "./citizen-theme.css";
 import "./citizen-field-map.css";
-import { useQuery } from "@tanstack/react-query";
-import { getPublicSystemDataAction } from "@/app/actions/doh-actions";
-import { AdviceText } from "@/components/AdviceText";
-import { INITIAL_SYSTEM_DATA, SystemDataPayload, FloodRoute, DetourRoute } from "@/db/default-data";
-import { createClient } from "@/lib/supabase/client";
+import { FloodRoute } from "@/db/default-data";
 import { SharedOperationalMap, type GisMapViewportApi } from "@/components/map/SharedOperationalMap";
 import type { MapVisibleIncidentSummary } from "@/components/map/LongdoGisMap";
 import { useSharedGisFocus } from "@/components/map/useSharedGisFocus";
@@ -29,74 +24,21 @@ import {
   AlertTriangle,
   Sun,
   Moon,
-  Settings,
-  RotateCw,
   Search,
   ChevronRight,
-  ChevronDown,
-  X,
-  Navigation,
-  Compass,
   Phone,
-  Clock,
-  ArrowRightLeft,
-  ArrowLeftRight,
-  Droplets,
   Waves,
-  MapPin,
-  MapPinned,
   Route,
-  Maximize2,
-  Minimize2,
-  Link2,
-  CornerUpRight,
-  CornerUpLeft,
-  Milestone,
-  BookOpen,
-  ExternalLink,
-  Camera,
-  TrendingUp,
 } from "lucide-react";
-import { DirectionSwitch } from "@/components/ui/DirectionSwitch";
-import { extractDirectionalAdvice, splitDetourAdviceByDirection } from "@/lib/gis-utils";
-import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
 import {
-  calculatePolylineRoadDistanceKm,
   defaultDetourDirection,
   detourDirectionBadge,
-  detourDirectionDetailedBadge,
-  detourDistanceMeters,
-  detourDurationSeconds,
-  getDetourShortSummary,
-  getDetourTimelinePresentation,
   isDetourDirectionAllowed,
-  isRecordedDetourDirection,
 } from "@/lib/detour-presentation";
-import {
-  getHighwayIdsForDetour,
-  getLinkedDetoursForFlood,
-  getLinkedEventsForDetour,
-} from "@/lib/event-detour-links";
-import { parseFloodDirectionMeta, resolveEffectiveRoadSide, AFFECTED_ROAD_PART_LABELS, normalizeMediaUrl } from "@/lib/flood-event-schema";
-import {
-  getTrafficPresentation,
-  formatRelativeUpdateTime,
-  type TrafficStatus,
-  type StatusColor,
-} from "@/lib/traffic-presentation";
-import { usePollingActivity } from "@/lib/use-polling-activity";
-import { useSystemFavicon } from "@/lib/use-system-favicon";
+import { getHighwayIdsForDetour, getLinkedEventsForDetour } from "@/lib/event-detour-links";
+import { parseFloodDirectionMeta } from "@/lib/flood-event-schema";
+import { type StatusColor } from "@/lib/traffic-presentation";
 
-import {
-  STATUS_ORDER,
-  STATUS_BAR,
-  STATUS_CHIP,
-  highwayIdsInDetour,
-  formatFloodAreaLine,
-  formatKmText,
-  parseRouteCoordinates,
-  formatFloodSideShortLabel,
-} from "@/components/public/public-route-helpers";
 import { SituationSummary } from "@/components/public/SituationSummary";
 import { FloodReportGroups } from "@/components/public/FloodReportGroups";
 import { DetourDossierModal } from "@/components/public/DetourDossierModal";

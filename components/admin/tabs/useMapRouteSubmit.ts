@@ -22,14 +22,10 @@ import {
 } from "@/app/actions/doh-actions";
 import {
   detectClosedRoadConflicts,
-  detectPassabilityFloodWarnings,
   analyzeCarriagewaySeparation,
   localArea,
 } from "@/lib/gis-utils";
 import {
-  ROAD_SIDE_OPTIONS,
-  AFFECTED_LANES_OPTIONS,
-  AFFECTED_SHOULDER_OPTIONS,
   RoadSideType,
   AffectedShoulderType,
   DetourDirectionModeType,
@@ -37,7 +33,6 @@ import {
 import {
   FloodDirectionCode,
   AffectedRoadPart,
-  AFFECTED_ROAD_PART_LABELS,
   FloodPhotoItem,
   FloodSegmentDirectionMeta,
   parseFloodDirectionMeta,
@@ -46,10 +41,8 @@ import {
   encodeFloodImpactParts,
   generateNextEventCode,
   mapTrafficStatusToDetail,
-  mapDetailToDbStatus,
   detectOverlappingFloodSegments,
 } from "@/lib/flood-event-schema";
-import { cleanHighwaySectionName } from "@/lib/highway-schema";
 
 // Match the Edge contract for a failed upsert, not its post-write
 // verification errors or a lost transport response.

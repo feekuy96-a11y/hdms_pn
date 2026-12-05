@@ -7,7 +7,7 @@ import { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
 import { buildDetourPopupHtml, detourMapNavigationCaption, detourMapNavigationLabel } from "./detour-map-popup";
 import { resolveDetourGoogleMapsNavigation } from "@/lib/detour-navigation";
-import { defaultDetourDirection, isDetourDirectionAllowed, type DetourDirection } from "@/lib/detour-presentation";
+import { isDetourDirectionAllowed, type DetourDirection } from "@/lib/detour-presentation";
 import { getLinkedDetoursForFlood } from "@/lib/event-detour-links";
 import { groupFloodRoutesIntoEvents, parseFloodDirectionMeta, resolveFloodWaterReading } from "@/lib/flood-event-schema";
 import { getTrafficPresentation, TRAFFIC_ACCENT } from "@/lib/traffic-presentation";

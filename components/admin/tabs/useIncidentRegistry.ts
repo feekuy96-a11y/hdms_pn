@@ -8,7 +8,6 @@ import {
   saveTimelineUpdateAction,
   upsertRouteAction,
 } from "@/app/actions/doh-actions";
-import { LAYER_CONFIG } from "@/lib/constants";
 import { exportLineFeatures, GisExportFormat, parseLineCoordinates } from "@/lib/gis-export";
 import { slicePolylineByKmRange } from "@/lib/gis-utils";
 import {

@@ -20,10 +20,7 @@ import {
   upsertRouteAction,
 } from "@/app/actions/doh-actions";
 import {
-  composeDirectionalAdvice,
   compressImageToAdaptiveBase64,
-  extractDirectionalAdvice,
-  extractDirectionalAdviceForEdit,
   generateAutoDetourAdvice,
   parseDetourAdvicePin,
   resolveDetourPinArea,
