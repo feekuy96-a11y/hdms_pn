@@ -1,21 +1,16 @@
 import { expect, test } from "@playwright/test";
-import type { DraftRecord } from "../../lib/aggregate-detour-draft-api";
+import { protectedFixture } from "../fixtures/owner-split-trusted/protected-browser-broker.mjs";
 
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO8Z6RYAAAAASUVORK5CYII=";
 type Side = "ab" | "ba";
 
-test("managed form saves each direction using its own revision and reopens both from the broker", async ({ page, baseURL, isMobile }) => {
+test("managed form saves and reopens both directions through the signed receiver and disposable PostgreSQL", async ({ page, baseURL, isMobile }, info) => {
   test.skip(process.env.HDMS_TEST_MANAGED_SPLIT_FORM !== "1", "requires the isolated managed editor fixture");
   const origin = "https://hdms-owner-detour-editor.fixture42.chatgpt.site";
   const base = process.env.BASE_PATH || "";
   const local = new URL(baseURL!).origin;
-  const title = "ร่างทดสอบแยกฝั่ง";
-  const record: DraftRecord & { directionRevisions: Record<Side, number> } = {
-    detourId: "D2-6caf7d42-d539-4ad6-a98a-f8d858a96b68", revision: 9,
-    directionRevisions: { ab: 0, ba: 0 },
-    shared: { name: title, mode: "TWO_WAY", status: "DRAFT" },
-    details: {},
-  };
+  const title = "ร่างทดสอบแยกฝั่ง " + info.project.name;
+  const { initial, request, media, verifySaved } = await protectedFixture(origin, title);
   let enabled = false;
   const revisions: [Side, number][] = [];
   const photos = new Set<string>();
@@ -32,29 +27,27 @@ test("managed form saves each direction using its own revision and reopens both 
     }
     if (url.pathname === "/api/owner/split-drafts") {
       expect(enabled).toBe(true);
-      const input = route.request().postDataJSON();
-      if (input.action === "listDrafts") return route.fulfill({ json: { items: [record] } });
-      expect(input.detourId).toBe(record.detourId);
+      const payload = route.request().postData();
+      expect(payload).toBeTruthy();
+      expect(await route.request().headerValue("X-HDMS-Owner-Assertion")).toBeNull();
+      const input = JSON.parse(payload!);
+      if (input.action !== "listDrafts") expect(input.detourId).toBe(initial.detourId);
       if (input.action === "saveDraftDirection") {
-        const direction: Side = input.direction;
         expect(input).not.toHaveProperty("expectedRevision");
-        expect(input.expectedDirectionRevision).toBe(record.directionRevisions[direction]);
-        revisions.push([direction, input.expectedDirectionRevision]);
-        const { details } = input;
-        for (const endpoint of ["start", "end"] as const) {
-          expect(details[endpoint].newPhoto).toEqual({ mimeType: "image/png", dataBase64: png });
-          delete details[endpoint].newPhoto;
-          details[endpoint].url = "/api/owner/split-media/fixture-" + direction + "-" + endpoint;
-        }
-        record.details[direction] = details;
-        record.directionRevisions[direction]++;
-        record.revision++;
-      } else expect(input.action).toBe("readDraft");
-      return route.fulfill({ json: record });
+        revisions.push([input.direction, input.expectedDirectionRevision]);
+        for (const slot of ["start", "end"])
+          expect(input.details[slot].newPhoto).toEqual({ mimeType: "image/png", dataBase64: png });
+      }
+      const result = await request(payload!);
+      expect(result).not.toHaveProperty("actorHash");
+      return route.fulfill({ json: result });
     }
     if (url.pathname.startsWith("/api/owner/split-media/")) {
+      expect(enabled).toBe(true);
+      const photo = media.get(url.pathname);
+      expect(photo?.bytes).toEqual(Buffer.from(png, "base64"));
       photos.add(url.pathname);
-      return route.fulfill({ contentType: "image/png", body: Buffer.from(png, "base64") });
+      return route.fulfill({ contentType: photo.type, body: photo.bytes });
     }
     const upstream = await route.fetch({ url: new URL((url.pathname === "/" ? base + "/qa-managed-split/" : url.pathname) + url.search, baseURL).href, maxRedirects: 0 });
     return route.fulfill({ response: upstream });
@@ -113,4 +106,5 @@ test("managed form saves each direction using its own revision and reopens both 
     await click(panel.getByRole("button", { name: "ยกเลิกการแก้ฝั่งนี้" }));
   }
   await expect.poll(() => photos.size).toBe(4);
+  verifySaved();
 });
