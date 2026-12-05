@@ -43,7 +43,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {cpSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
-          const dir='.closure-review-kit';
+          const dir='closure-review-kit';
           const read=p=>readFileSync(p,'utf8');
           const write=(p,s)=>writeFileSync(dir+'/'+p,s);
           const once=(source,needle,replacement)=>{
@@ -54,10 +54,11 @@ jobs:
           mkdirSync(dir+'/scripts',{recursive:true});
           cpSync('out',dir+'/out',{recursive:true});
           write('scripts/serve-pages.mjs',once(read('scripts/serve-pages.mjs'),'"0.0.0.0"','"127.0.0.1"'));
-          write('playwright.config.ts',once(read('playwright.config.ts'),'    baseURL,','    baseURL,\n    serviceWorkers: "block",'));
+          write('playwright.config.ts',once(read('playwright.config.ts').replace('http://localhost:','http://127.0.0.1:'),'    baseURL,','    baseURL,\n    serviceWorkers: "block",'));
           const pause='\n  if(process.env.HDMS_REVIEW_INTERACTIVE==="1"){await page.pause();return;}';
           const admin='tests/e2e/local-closure-form.spec.ts', citizen='tests/e2e/public-closure-notices.spec.ts';
-          write(admin,once(read(admin),'  await expect(map).toBeVisible();\n  for(const [side,x,y]', '  await expect(map).toBeVisible();'+pause+'\n  for(const [side,x,y]'));
+          const adminOpen='  await expect(section.getByRole("status")).toContainText("ปักหมุด A และ B");\n  const map=section.getByTestId("local-closure-map").locator(".leaflet-container");\n  await expect(map).toBeVisible();';
+          write(admin,once(read(admin),adminOpen,adminOpen+pause));
           write(citizen,once(read(citizen),'  expect(photoRequests).toEqual([]);','  expect(photoRequests).toEqual([]);'+pause));
           const version=JSON.parse(read('package-lock.json')).packages['node_modules/@playwright/test'].version;
           write('package.json',JSON.stringify({name:'hdms-closure-synthetic-review',private:true,type:'module',scripts:{
@@ -97,7 +98,7 @@ jobs:
           ].join('\n')+'\n');
           NODE
       - name: Verify the packaged fixture can run independently
-        working-directory: .closure-review-kit
+        working-directory: closure-review-kit
         run: |
           ln -s ../node_modules node_modules
           npm run check
@@ -106,6 +107,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: hdms-closure-interactive-offline
-          path: .closure-review-kit/
+          path: closure-review-kit/
           if-no-files-found: error
           retention-days: 14
