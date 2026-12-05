@@ -38,14 +38,30 @@ export function placeArrowsOnLine(
   const scaledSizePx = Math.max(8, Math.round(sizePx * zoomScale));
   const scaledSpacingPx = Math.max(64, Math.round(spacingPx / zoomScale));
   let accumPx = scaledSpacingPx * 0.45;
+  let clipBounds;
 
   for (let i = 0; i < latLngs.length - 1 && counter.count < MAX_ARROWS; i++) {
-    const p1 = latLngs[i];
-    const p2 = latLngs[i + 1];
-    if (!viewport.contains(p1) && !viewport.contains(p2)) continue;
+    let p1 = latLngs[i];
+    let p2 = latLngs[i + 1];
+    const bothOutside = !viewport.contains(p1) && !viewport.contains(p2);
+    if (bothOutside && !viewport.intersects([p1, p2])) continue;
 
-    const pt1 = map.latLngToContainerPoint(p1);
-    const pt2 = map.latLngToContainerPoint(p2);
+    let pt1 = map.latLngToContainerPoint(p1);
+    let pt2 = map.latLngToContainerPoint(p2);
+    if (bothOutside) {
+      // A long segment can cross the viewport even when neither vertex is visible.
+      clipBounds ??= L.bounds(
+        map.latLngToContainerPoint(viewport.getNorthWest()),
+        map.latLngToContainerPoint(viewport.getSouthEast()),
+      );
+      const clipped = L.LineUtil.clipSegment(pt1, pt2, clipBounds);
+      if (!clipped) continue;
+      [pt1, pt2] = clipped;
+      const start = map.containerPointToLatLng(pt1);
+      const end = map.containerPointToLatLng(pt2);
+      p1 = [start.lat, start.lng];
+      p2 = [end.lat, end.lng];
+    }
     const dx = pt2.x - pt1.x;
     const dy = pt2.y - pt1.y;
     const segLenPx = Math.hypot(dx, dy);
