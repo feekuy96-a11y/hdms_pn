@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createPn2065SignedPreview } from "../../supabase/functions/_shared/pn2065-signed-preview.mjs";
 import { createPn2065ApprovalConsumer } from "../../supabase/functions/_shared/pn2065-longdo-approval-consumer.mjs";
 const input={ownerUid:"synthetic-owner",operationId:"c51a8455-d583-4c82-8bc8-6c2c479035dc",direction:"REVERSE",
   routeId:"D-aa337c1d-536d-47ba-867a-292151263d2e",geometryRevision:3,from:[101.451627,6.781709],to:[101.489036,6.852032]};
@@ -20,4 +21,50 @@ test("false, missing RPC and malformed scopes never authorize a provider call",a
   let called=0;
   assert.equal(await createPn2065ApprovalConsumer(async()=>{called++;return {data:true};})({...input,from:[0]}),false);
   assert.equal(called,0);
+});
+
+test("signed owner proof reaches only the exact directional gate and a replay spends no provider request",async()=>{
+  const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign","verify"]);
+  const enc = new TextEncoder(), b64 = b => Buffer.from(b).toString("base64url");
+  const wrap = x => b64(enc.encode(JSON.stringify(x)));
+  const epoch = 1780000000, issuer = "hdms-longdo-pn2065-fixture", origin = "https://owner.invalid";
+  const routePath = "/functions/v1/hdms-owner-longdo-detour", action = "previewPn2065Longdo";
+  const actor = "a".repeat(43), once = new Set();
+  let providerCalls = 0, gateCalls = 0;
+  const handler = createPn2065SignedPreview({
+    enabled:"1", entitlementConfirmed:true, display:"authorized-longdo", issuer, siteOrigin:origin,
+    expectedActor:actor, publicKey:pair.publicKey, now:()=>epoch, getServerCredential:()=>"fixture-key-valid",
+    rpc: async (name,args)=>{
+      gateCalls++;
+      assert.equal(name,"hdms_consume_pn2065_longdo_preview");
+      assert.equal(args.p_owner,actor);
+      assert.equal(args.p_route,input.routeId);
+      assert.equal(args.p_revision,3);
+      if (once.has(args.p_direction)) return {data:false};
+      once.add(args.p_direction); return {data:true};
+    },
+    fetchProvider: async url => {
+      providerCalls++; const params = url.searchParams;
+      const [flon,flat,tlon,tlat]=["flon","flat","tlon","tlat"].map(k=>Number(params.get(k)));
+      return Response.json([{type:"FeatureCollection",features:[{type:"Feature",geometry:{type:"LineString",coordinates:[[flon,flat],[tlon,tlat]]}}]}]);
+    },
+  });
+  const body=JSON.stringify({action,operationId:input.operationId});
+  async function signed(overrides={},raw=body) {
+    const digest=b64(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(body))));
+    const h=wrap({alg:"EdDSA",typ:"HDMS-PN2065-OWNER-PROOF",v:1});
+    const payload=wrap({iss:issuer,aud:"hdms.owner.longdo.detour.preview.v1",origin,path:routePath,action,actor,
+      operationId:input.operationId,bodyHash:digest,iat:epoch,exp:epoch+10,...overrides});
+    const msg=h+"."+payload, proof=msg+"."+b64(new Uint8Array(await crypto.subtle.sign("Ed25519",pair.privateKey,enc.encode(msg))));
+    return new Request("https://edge.invalid"+routePath,{method:"POST",body:raw,headers:{"Content-Type":"application/json","X-HDMS-Owner-Assertion":proof}});
+  }
+  assert.equal((await handler(await signed({actor:"b".repeat(43)}))).status,403);
+  assert.equal((await handler(await signed({iat:epoch-5,exp:epoch}))).status,403);
+  assert.equal((await handler(await signed({},JSON.stringify({action,operationId:crypto.randomUUID()})))).status,403);
+  assert.equal(gateCalls,0);
+  const res=await handler(await signed());
+  assert.equal(res.status,200);
+  assert.deepEqual((await res.json()).alternatives.map(x=>x.direction),["FORWARD","REVERSE"]);
+  assert.equal((await handler(await signed())).status,503);
+  assert.equal(providerCalls,2);
 });
