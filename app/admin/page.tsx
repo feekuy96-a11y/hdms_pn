@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DividedDraftMapContext, localDraftPickMode, type DraftMapOverlay } from "@/components/admin/tabs/divided-detour-local-map";
 import type { LonLat, VertexEditEvent } from "@/lib/line-edit";
 import dynamic from "next/dynamic";
+import { ClosureIntakeEntry } from "@/components/closure/ClosureIntakeEntry";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getAdminOperationalDataAction,
@@ -478,6 +479,7 @@ export default function AdminPage() {
         )}
 
         <div className="flex items-center gap-[0.45em] sm:gap-[0.55em] shrink-0">
+          {process.env.NEXT_PUBLIC_HDMS_CLOSURE_INTAKE_ENABLED === "1" && <ClosureIntakeEntry data={systemData} />}
           {isError && <span role="status" className="rounded-lg border border-red-700/70 bg-red-950/80 px-[0.6em] py-[0.25em] text-[0.75rem] text-red-200">โหลดข้อมูลฐานข้อมูลไม่สำเร็จ</span>}
           {adminViewMode === "console" && (
             <div className="relative"
