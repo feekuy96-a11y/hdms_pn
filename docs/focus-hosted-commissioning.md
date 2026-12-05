@@ -1,69 +1,47 @@
 # Focus commissioning package (review before apply)
 
-This candidate stacks only on #319. Disabled defaults. Nothing here changes the existing
+Focus starts disabled. Nothing here changes the existing
 `hdms-api`, public write grants, existing sessions, legacy data, or an account's existing role.
-No split draft link or historic point import. The operator's one Save publishes only the
-selected, validated point and its direction, with the existing Supabase session.
+No split draft link or historic point import. The existing Supabase session is reused; there is no separate login. The operator's Save
+is limited to the validated point and selected direction.
 
-## Executable order
+## Qualification order
 
-1. Review required CI and the isolated commissioning checks for this exact SHA. Run the metadata-only preflight in the authorized catalog console:
-   `psql -XAtq -v ON_ERROR_STOP=1 -f tools/focus-commissioning/preflight.sql`.
-   Do not install when `shape_ok` is false. A true result checks required graph columns,
-   function presence, and installer name collisions only; review the reported eligibility
-   definition, RLS policies and trigger metadata and compare against the active contract.
-   No account or operational rows are accessed by the preflight. Confirm that eligibility depends only on the four captured relations
-   and that import/restore never disables the new triggers, including replication mode.
-   Check lock time and volume of graph updates on staging. If the actual graph or current
-   privileges differ, stop; do not apply this SQL or add broad grants to make it pass.
-2. During an agreed quiet period apply only the review artifact
-   `tools/focus-commissioning/install.sql` using the migration administrator, with
-   `psql -X -v ON_ERROR_STOP=1 -f tools/focus-commissioning/install.sql` via an already
-   securely configured connection. It must be one transaction and acquires
-   short bounded locks on four relations. Do not also apply #319 reference SQL or run
-   a bulk schema push. Coverage begins at this empty-slot cutover. Existing private and
-   citizen-visible datasets are neither copied nor rewritten. The generated graph triggers
-   are `ALWAYS`; losing any of eight triggers makes the witness unavailable. A privileged
-   writer must not toggle or replace a trigger mid-commission.
-3. Provision the two NOLOGIN roles as separate credentials only in the authorized owner
-   environment: `hdms_focus_runtime` and `hdms_focus_reader`. No new membership in
-   elevated roles, no inherited agency roles, no SERVICE or postgres connection string.
-   Compare effective grants (including any PUBLIC grants) and verify `current_user` and
-   database/connection identity on each transport in staging. Use TLS certificate and host
-   verification with session-safe Supabase transport; do not weaken TLS. Put the distinct
-   DSNs in project-scoped Edge secrets `HDMS_FOCUS_WRITER_DATABASE_URL` and
-   `HDMS_FOCUS_READER_DATABASE_URL` using a safe secret-entry path; never paste into chat,
-   SQL history, build variables, or shell command line. Put the current project's
-   **publishable** Auth key in `HDMS_FOCUS_AUTH_PUBLISHABLE_KEY`; set exact HTTPS website
-   origin (not URL with a path) in `HDMS_FOCUS_WEB_ORIGIN`. Leave both Edge feature flags unset.
-4. Authorized admin gives the already verified operator **only** the additional
-   trusted metadata capability `hdms_focus_operator=true`, preserving existing app metadata,
-   and one reviewed `hdms_focus_direct.owner_scope` row per intended published route/direction.
-   No default/wildcard ownership, no fake authorization, no duplicate login page. This
-   is deployment-only work; SQL and source do not create any operator grants.
-5. Use exact checked-out commit and verify `supabase functions deploy --help` first.
-   Deploy `supabase functions deploy hdms-owner-focus-turns --project-ref <approved-project>`
-   and `supabase functions deploy hdms-public-confirmed-turns --project-ref <approved-project>`.
-   Their per-function `verify_jwt=false` is intentional: the citizen GET is read-only
-   with separate SQL credentials. Both functions share the project's Edge runtime secret trust boundary;
-   separate SQL roles do not isolate a compromised Edge runtime. All owner requests are verified by Supabase Auth
-   in the function before touching PostgreSQL. Confirm initially off. Enable the
-   Edge owner/public flags `HDMS_FOCUS_OWNER_ENABLED=1` and `HDMS_FOCUS_PUBLIC_ENABLED=1`
-   only after reviewing the effective staging paths. Verify no credentials in Responses.
-6. The integration intentionally leaves the production Pages workflow and settings unchanged.
-   After approval, make a separate reviewed Pages change to wire both existing opt-in flags
-   to the authorized release configuration. Do not assume a repository variable alone works.
-   Publish the bundled controls only after the server-side checks above. CI → Pages deploy on canonical main; confirm exact
-   production asset release. Initial public result must be empty without a new authorized
-   Save. The owner personally enters/verifies the real point using the existing Focus
-   screen; no test records presented to citizens. A stale version, mismatching direction,
-   revoked scope, invalid coordinates, missing coverage, or runtime error must not publish.
+1. On a disposable PostgreSQL instance, run the catalog-only `tools/focus-commissioning/preflight.sql`
+   and the existing isolated hosted Focus QA against the exact revision. A true `shape_ok`
+   only confirms expected objects and no collisions. Verify the four graph dependencies,
+   RLS and eight `ALWAYS` witness triggers. Measure lock hold time and concurrent graph writes
+   in staging: `tools/focus-commissioning/install.sql` locks four shared relations, and a
+   lock acquisition timeout does not cap how long acquired locks are held. Do not apply
+   this installer or the #319 reference SQL to production as part of qualification.
+2. Qualify the writer in staging first. The installer declares `hdms_focus_runtime` and
+   `hdms_focus_reader` as NOLOGIN; they cannot be used as connection credentials as-is.
+   A separately approved transport must prove its effective `current_user` matches the
+   adapter's pinned runtime role, and verify the database, certificate and host. Compare
+   effective grants, including PUBLIC. If it cannot satisfy the contract without an
+   elevated credential or wider grants, stop. This document does not authorize a role
+   change. Keep credentials in scoped secrets, never in Pages or logs.
+3. Using the existing `/admin` Supabase session in staging, qualify one explicitly scoped
+   route and direction. The operator must have the existing server-verified capability
+   and matching scope, and the route must have saved geometry for that direction. The
+   browser editing the route may not grant itself capability. Check that a valid Save
+   affects only the selected point and direction, while an absent session, wrong or
+   revoked scope, stale revision, missing reverse geometry or missing witness writes
+   nothing. Keep network/database failures fail-closed; do not retry an unknown commit.
+4. Any production owner rollout is separate from reader rollout. Review the exact SHA,
+   measured locking impact, actual authorized session, scoped transport and rollback first.
+   For owner-only release leave the public reader unmounted, the public server control off,
+   `NEXT_PUBLIC_HDMS_CONFIRMED_FOCUS_TURNS=0` and the public read origin empty. Do not let an
+   existing GitHub variable override those public-off values. Verify the production assets
+   and read-only page without submitting real data on the operator's behalf.
+5. Qualify the distinct public reader later, with a separate approved release and credentials.
+   Confirm it cannot write; no point appears without an authorized saved receipt, and stale
+   or invalid receipts don't appear. Shared Edge runtime secrets do not isolate a compromised
+   runtime. Do not publish staged records or use the owner credential in the reader.
 
-Revoke the affected scope or disable both server flags first to contain an incident.
-Also remove `HDMS_DIRECT_FOCUS_RELEASE` and redeploy the previous known-good Pages
-release. Keep private tables/stamps and receipts for diagnosis: do not drop/reinitialize
-them as rollback. A revoked operator cannot save; withdrawal of an already published
-valid receipt is a separate visibility change and must be explicitly commissioned.
+To contain an incident, disable the affected server control and roll back only the relevant
+Pages feature. Keep private tables, stamps and receipts for diagnosis; do not drop or
+reinitialize them. Withdrawal of an already visible receipt requires a separate review.
 
 Private application reads use coherent REPEATABLE READ transactions, writes SERIALIZABLE;
 the DB adapter never retries an unknown commit. Candidate SQL records detour, legacy/linked
