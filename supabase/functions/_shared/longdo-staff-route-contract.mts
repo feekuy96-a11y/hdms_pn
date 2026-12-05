@@ -9,7 +9,9 @@ const requestLimitBytes = 512;
 
 type Point = readonly [number, number];
 type VerifiedOwner = (headers: Headers) => Promise<{ ok: true; ownerUid: string } | { ok: false }>;
-type Candidate = { id: number; steps: Point[][] };
+type StepMetadata = { turn?: number; name?: string };
+type Candidate = { id: number; steps: Point[][]; stepMetadata?: StepMetadata[] };
+const knownTurnCodes = new Set([0, 1, 2, 3, 4, 5, 6, 9, 11]);
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -49,7 +51,7 @@ async function boundedJson(response: Request | Response, max: number) {
   } finally { reader.releaseLock(); }
 }
 
-function candidates(data: unknown, from: Point, to: Point): Candidate[] {
+function candidates(data: unknown, from: Point, to: Point, includeStepMetadata?: boolean): Candidate[] {
   const source = Array.isArray(data) ? data.slice(0, maxAlternatives) : [data];
   const accepted: Candidate[] = [];
   const seen = new Set<string>();
@@ -58,6 +60,7 @@ function candidates(data: unknown, from: Point, to: Point): Candidate[] {
     if (option?.type !== "FeatureCollection" || !Array.isArray(option.features) ||
       !option.features.length || option.features.length > maxFeatures) return;
     const steps: Point[][] = [];
+    const stepMetadata = includeStepMetadata ? [] as StepMetadata[] : undefined;
     let vertices = 0;
     for (const raw of option.features) {
       const feature = record(raw);
@@ -69,6 +72,15 @@ function candidates(data: unknown, from: Point, to: Point): Candidate[] {
       const previous = steps.at(-1)?.at(-1);
       if (previous && distance(previous, line[0]) > 2) return;
       steps.push(line);
+      if (stepMetadata) {
+        const properties = record(feature.properties);
+        const turn = properties?.turn;
+        const name = typeof properties?.name === "string" ? properties.name.trim() : "";
+        stepMetadata.push({
+          ...(typeof turn === "number" && knownTurnCodes.has(turn) ? { turn } : {}),
+          ...(name && name.length <= 160 && !/[<>\p{Cc}\p{Cf}]/u.test(name) ? { name } : {}),
+        });
+      }
     }
     // Validate direction; never reverse, splice, or move approved A/B pins.
     const start = steps[0][0], end = steps.at(-1)!.at(-1)!;
@@ -76,7 +88,7 @@ function candidates(data: unknown, from: Point, to: Point): Candidate[] {
     if (startError > 35 || endError > 35 ||
         startError + endError >= distance(from, end) + distance(to, start)) return;
     const signature = JSON.stringify(steps);
-    if (!seen.has(signature)) { seen.add(signature); accepted.push({ id: i + 1, steps }); }
+    if (!seen.has(signature)) { seen.add(signature); accepted.push({ id: i + 1, steps, ...(stepMetadata ? { stepMetadata } : {}) }); }
   });
   return accepted;
 }
@@ -97,6 +109,7 @@ export function createLongdoStaffRouteContract(options: {
   getServerCredential: () => string | undefined;
   fetchProvider?: typeof fetch;
   timeoutMs?: number;
+  includeStepMetadata?: boolean;
 }) {
   return async (request: Request) => {
     if (options.enabled !== "1" || options.entitlementConfirmed !== true || options.display !== "authorized-longdo")
@@ -131,7 +144,7 @@ export function createLongdoStaffRouteContract(options: {
           headers: { Accept: "application/geo+json, application/json" },
         });
         if (!response.ok) throw Error("upstream");
-        return candidates(await boundedJson(response, maxBytes), from, to);
+        return candidates(await boundedJson(response, maxBytes), from, to, options.includeStepMetadata);
       };
       const guard = new Promise<never>((_, reject) => {
         timer = setTimeout(() => { controller.abort(); reject(Error("timeout")); }, timeout);

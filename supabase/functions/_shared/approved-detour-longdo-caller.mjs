@@ -20,7 +20,7 @@ export function createApprovedDetourLongdoCaller(options) {
       const contract = createLongdoStaffRouteContract({
         enabled: "1", entitlementConfirmed: true, display: "authorized-longdo",
         verifyOwner: async () => ({ ok: true, ownerUid: actor.ownerUid }),
-        getServerCredential: () => key, fetchProvider: options.fetchProvider,
+        getServerCredential: () => key, fetchProvider: options.fetchProvider, includeStepMetadata: true,
       });
       return collectLongdoDetourPreviews(input, async (job) => {
         // This must atomically consume a matching, non-expired, unused server approval.

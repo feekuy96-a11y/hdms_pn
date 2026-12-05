@@ -48,7 +48,13 @@ test("signed owner proof reaches only the exact directional gate and a replay sp
     fetchProvider: async url => {
       providerCalls++; const params = url.searchParams;
       const [flon,flat,tlon,tlat]=["flon","flat","tlon","tlat"].map(k=>Number(params.get(k)));
-      return Response.json([{type:"FeatureCollection",features:[{type:"Feature",geometry:{type:"LineString",coordinates:[[flon,flat],[tlon,tlat]]}}]}]);
+      const mid = [(flon + tlon) / 2, (flat + tlat) / 2];
+      return Response.json([{ type:"FeatureCollection", features:[
+        { type:"Feature", properties:{ turn: flon < tlon ? 0 : 1, name:" ถนนหลัก ", internal:"discard" },
+          geometry:{ type:"LineString", coordinates:[[flon, flat], mid] } },
+        { type:"Feature", properties:{ turn: 123, name:"<invalid>" },
+          geometry:{ type:"LineString", coordinates:[mid, [tlon, tlat]] } },
+      ] }]);
     },
   });
   const body=JSON.stringify({action,operationId:input.operationId});
@@ -79,7 +85,14 @@ test("signed owner proof reaches only the exact directional gate and a replay sp
   assert.equal(gateCalls,0);
   const res=await relay(ownerClick(),relayEnv);
   assert.equal(res.status,200);
-  assert.deepEqual((await res.json()).alternatives.map(x=>x.direction),["FORWARD","REVERSE"]);
+  const { alternatives } = await res.json();
+  assert.deepEqual(alternatives.map(x=>x.direction),["FORWARD","REVERSE"]);
+  for (const [index, result] of alternatives.entries()) {
+    assert.equal(result.alternatives[0].steps.length, 2);
+    assert.deepEqual(result.alternatives[0].stepMetadata, [
+      { turn: index === 0 ? 1 : 0, name:"ถนนหลัก" }, {},
+    ]);
+  }
   assert.equal((await relay(ownerClick(),relayEnv)).status,503);
   assert.equal(providerCalls,2);
 });
