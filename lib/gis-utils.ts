@@ -927,12 +927,9 @@ export function splitDetourAdviceByDirection(
   directionMode: string = "TWO_WAY"
 ): { forwardText: string; reverseText: string } {
   const desc = (description || "").trim();
-  if (!desc) {
-    return {
-      forwardText: "ยังไม่มีคำแนะนำการเดินทางขาไป (A → B)",
-      reverseText: "ยังไม่มีคำแนะนำการเดินทางขากลับ (B → A)",
-    };
-  }
+  const forwardUnavailable = "ยังไม่มีคำแนะนำการเดินทางขาไป (A → B)";
+  const reverseUnavailable = "ยังไม่มีคำแนะนำการเดินทางขากลับ (B → A)";
+  if (!desc) return { forwardText: forwardUnavailable, reverseText: reverseUnavailable };
 
   if (directionMode === "FORWARD_ONLY") {
     return {
@@ -952,8 +949,8 @@ export function splitDetourAdviceByDirection(
   const extracted = extractDirectionalAdvice(desc);
   if (extracted.hasBoth) {
     return {
-      forwardText: extracted.forward || desc,
-      reverseText: extracted.reverse || desc,
+      forwardText: extracted.forward || forwardUnavailable,
+      reverseText: extracted.reverse || reverseUnavailable,
     };
   }
 
