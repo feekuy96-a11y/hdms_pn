@@ -38,7 +38,7 @@ begin
 end $$;
 select public.hdms_submit_closure_intake_v1('delete', repeat('a',64), 2, null);
 select public.hdms_submit_closure_intake_v1('delete', repeat('a',64), 2, null);
-do $
+do $restore_check$
 begin
   begin
     perform public.hdms_submit_closure_intake_v1('restore', repeat('b',64), 3, null);
@@ -50,7 +50,7 @@ begin
     raise exception 'stale revision restored a record';
   exception when sqlstate 'PT409' then null;
   end;
-end $;
+end $restore_check$;
 select public.hdms_submit_closure_intake_v1('restore', repeat('a',64), 3, null);
 select public.hdms_submit_closure_intake_v1('restore', repeat('a',64), 3, null);
 reset role;
