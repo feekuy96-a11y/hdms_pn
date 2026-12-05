@@ -22,6 +22,16 @@ test("public distance keeps measured meters and kilometers without fabricating m
   expect(publicFloodAffectedDistance({ km_start: "", km_end: "-", coordinates_json: [] })).toBeNull();
 });
 
+test("flood distance rounds only after choosing display units", () => {
+  const coordinates_json: [number, number][] = [[101.25, 6.85], [101.25, 6.85003]];
+  expect(publicFloodAffectedDistance({ km_start: "", km_end: "", coordinates_json })).toBe("3.34 ม.");
+  expect(publicFloodAffectedDistance({
+    km_start: "", km_end: "",
+    coordinates_json: JSON.stringify([[101.25, 6.85], [101.25, 6.8506], [101.25, 6.8512]]),
+  })).toBe("133.43 ม.");
+  expect(publicFloodAffectedDistance({ km_start: "31+300", km_end: "31+500", coordinates_json })).toBe("200.00 ม.");
+});
+
 test("detour endpoint stations render once without turning measured lengths into stations", () => {
   const advice = [
     "1. จุดเริ่มต้น: บริเวณจุดกลับรถ ทล.42 ที่ กม.103+200",

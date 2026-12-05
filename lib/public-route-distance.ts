@@ -1,4 +1,4 @@
-import { calculatePolylineRoadDistanceKm } from "./detour-presentation";
+import { calculatePolylineRoadDistanceMeters } from "./detour-presentation";
 import { parseKmPostMeters } from "./highway-schema";
 import type { FloodRoute } from "@/db/default-data";
 
@@ -12,5 +12,5 @@ export function publicFloodAffectedDistance(flood: Pick<FloodRoute, "km_start" |
   const normalize = (v: string) => String(v || "").replace(/[๐-๙]/g, d => String(d.charCodeAt(0) - 0x0e50));
   const start = parseKmPostMeters(normalize(flood.km_start)), end = parseKmPostMeters(normalize(flood.km_end));
   if (start !== null && end !== null && start >= 0 && end >= 0 && start !== end) return formatPublicRouteDistance(Math.abs(end - start));
-  return formatPublicRouteDistance(calculatePolylineRoadDistanceKm(flood.coordinates_json) * 1000);
+  return formatPublicRouteDistance(calculatePolylineRoadDistanceMeters(flood.coordinates_json));
 }
