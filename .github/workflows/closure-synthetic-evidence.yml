@@ -1,7 +1,7 @@
 name: Closure synthetic browser evidence
 on:
-  push:
-    branches: ['dot/closure-a2-display-evidence']
+  pull_request:
+    branches: ['dot/closure-a2-display-parity']
     paths: ['.github/workflows/closure-synthetic-evidence.yml']
 
 permissions:
@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   evidence:
+    if: github.head_ref == 'dot/closure-a2-display-evidence' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     env:
       BASE_PATH: /hdms_pn
