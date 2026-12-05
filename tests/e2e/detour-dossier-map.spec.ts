@@ -6,8 +6,8 @@ const forward = [[101.237, 6.86], [101.258, 6.895], [101.279, 6.86]];
 const reverse = [[101.279, 6.86], [101.258, 6.825], [101.237, 6.86]];
 const updatedAt = "2026-11-28T12:00:00.000Z";
 
-async function mockRoutes(page: Page, { separateReverse = true, tiles = true, advice, revision }: {
-  separateReverse?: boolean; tiles?: boolean; advice?: string; revision?: { value: number; calls: number };
+async function mockRoutes(page: Page, { separateReverse = true, tiles = true, advice, revision, endpointAreas }: {
+  separateReverse?: boolean; tiles?: boolean; advice?: string; revision?: { value: number; calls: number }; endpointAreas?: "shared" | "distinct";
 } = {}) {
   await page.route(/https:\/\/(?:ms\.longdo\.com|(?:[a-z]+\.)?tile\.openstreetmap\.org)\//, (route) => tiles
     ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#e4e9df"/><path d="M 0 200 L 256 50" stroke="#c9ad83" stroke-width="6"/></svg>' })
@@ -26,12 +26,15 @@ async function mockRoutes(page: Page, { separateReverse = true, tiles = true, ad
         detour_meta: revision ? {
           start_point_photo: { lat: 6.861001, lon: 101.238001, caption: updated ? "รูปและคำอธิบาย A ฉบับใหม่" : "รูปและคำอธิบาย A เดิม" },
           end_point_photo: { lat: 6.861002, lon: 101.280002, caption: updated ? "รูปและคำอธิบาย B ฉบับใหม่" : "รูปและคำอธิบาย B เดิม" },
+        } : endpointAreas ? {
+          start_point_photo: { subdistrict: "บานา", district: "เมืองปัตตานี", province: "ปัตตานี" },
+          end_point_photo: { subdistrict: "ตะลุบัน", district: "สายบุรี", province: "ปัตตานี" },
         } : undefined,
         // Legacy records may only have saved photo pins and line geometry, not separate route endpoint columns.
         lat_start: revision ? 0 : 6.86, lon_start: revision ? 0 : 101.237,
         lat_end: revision ? 0 : 6.86, lon_end: revision ? 0 : 101.279,
         coordinates_json: JSON.stringify(forward),
-        reverse_coordinates_json: separateReverse ? JSON.stringify(reverse) : undefined,
+        reverse_coordinates_json: separateReverse ? JSON.stringify(endpointAreas === "distinct" ? [[101.282, 6.87], reverse[1], [101.236, 6.87]] : reverse) : undefined,
       }],
     }});
   });
@@ -53,6 +56,33 @@ async function openDetails(page: Page, admin: boolean) {
     await routeList.getByRole("button", { name: new RegExp(name + ".*ดูเส้นทาง") }).filter({ visible: true }).first().click();
   }
   return page.getByRole("dialog", { name: admin ? "รายละเอียดเส้นทางเลี่ยง" : /คำแนะนำเส้นทางเลี่ยง/ });
+}
+
+for (const endpointAreas of ["shared", "distinct"] as const) {
+  test(`citizen guidance shows both endpoint areas without borrowing distinct reverse locations (${endpointAreas})`, async ({ page }) => {
+    await mockRoutes(page, { endpointAreas });
+    const dialog = await openDetails(page, false);
+    const a = dialog.getByRole("region", { name: "ข้อมูลจุด A" });
+    const b = dialog.getByRole("region", { name: "ข้อมูลจุด B" });
+    await expect(a).toContainText("จุดเริ่มต้นขาไป (A → B)");
+    await expect(b).toContainText("จุดสิ้นสุดขาไป (A → B)");
+    await expect(a).toContainText("ต.บานา อ.เมืองปัตตานี จ.ปัตตานี");
+    await expect(b).toContainText("ต.ตะลุบัน อ.สายบุรี จ.ปัตตานี");
+    await dialog.getByRole("button", { name: "จาก ทล.4061 ไป ทล.42", exact: true }).click();
+    await expect(b).toContainText("จุดเริ่มต้นขากลับ (B → A)");
+    await expect(a).toContainText("จุดสิ้นสุดขากลับ (B → A)");
+    if (endpointAreas === "shared") {
+      await expect(a).toContainText("ต.บานา อ.เมืองปัตตานี จ.ปัตตานี");
+      await expect(b).toContainText("ต.ตะลุบัน อ.สายบุรี จ.ปัตตานี");
+    } else {
+      await expect(a).toContainText("พิกัด: 6.870000, 101.236000");
+      await expect(b).toContainText("พิกัด: 6.870000, 101.282000");
+      await expect(a).toContainText("ยังไม่มีข้อมูลพื้นที่จุดนี้");
+      await expect(b).toContainText("ยังไม่มีข้อมูลพื้นที่จุดนี้");
+      await expect(a).not.toContainText("ต.บานา");
+      await expect(b).not.toContainText("ต.ตะลุบัน");
+    }
+  });
 }
 
 for (const admin of [true, false]) {
