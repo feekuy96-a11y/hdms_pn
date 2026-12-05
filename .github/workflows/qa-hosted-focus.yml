@@ -44,3 +44,60 @@ jobs:
           } | docker exec -i hdms-focus-commission psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 | tee "$RUNNER_TEMP/focus-db.log"
           node --input-type=module -e 'import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; const rows=readFileSync(process.argv[1],"utf8").split("\n").filter(x=>x.startsWith("{")).map(JSON.parse); assert.equal(rows.length,2); assert.equal(rows[0].shape_ok,true); assert.deepEqual(rows[0].missing_columns,[]); assert.equal(rows[1].shape_ok,false); assert.ok(rows[1].installer_collisions.includes("schema:hdms_focus_direct")); assert.ok(rows[1].installer_collisions.includes("role:hdms_focus_reader")); assert.ok(rows[1].installer_collisions.includes("trigger:doh_detour_routes.hdms_focus_graph_row"));' "$RUNNER_TEMP/focus-db.log"
           node --test tests/backend/direct-focus-slot.test.mjs
+  isolated-driver:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-db-transport-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Qualify exact Deno driver with loopback TLS and isolated SQL roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=hdms-focus-driver
+          tls="$(mktemp -d)"
+          trap 'docker rm -f "$db" >/dev/null 2>&1 || true; rm -rf "$tls"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Focus fixture CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+            -keyout "$tls/fixture-ca.key" -out "$tls/fixture-ca.crt" 2>/dev/null
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=localhost \
+            -keyout "$tls/fixture.key" -out "$tls/fixture.csr" 2>/dev/null
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'subjectAltName=DNS:localhost' \
+            'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' > "$tls/fixture.ext"
+          openssl x509 -req -days 1 -in "$tls/fixture.csr" -CA "$tls/fixture-ca.crt" \
+            -CAkey "$tls/fixture-ca.key" -CAcreateserial -extfile "$tls/fixture.ext" \
+            -out "$tls/fixture.crt" 2>/dev/null
+          openssl verify -CAfile "$tls/fixture-ca.crt" -verify_hostname localhost "$tls/fixture.crt"
+          docker run -d --name "$db" --publish 127.0.0.1::5432 \
+            -e POSTGRES_PASSWORD=fixture_admin -v "$tls:/fixture-certs:ro" postgres:16 \
+            bash -ec 'install -o postgres -g postgres -m 600 /fixture-certs/fixture.key /tmp/fixture.key
+            install -o postgres -g postgres -m 644 /fixture-certs/fixture.crt /tmp/fixture.crt
+            exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/fixture.crt -c ssl_key_file=/tmp/fixture.key'
+          for attempt in {1..30}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          { cat tools/focus-commissioning/fixture-before.sql tools/focus-commissioning/install.sql
+            printf '%s\n' "alter role hdms_focus_runtime password 'fixture_writer';" \
+              "alter role hdms_focus_reader password 'fixture_reader';"
+          } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          binding="$(docker port "$db" 5432/tcp)"
+          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          export FOCUS_FIXTURE_PORT="${binding##*:}"
+          run_fixture() {
+            deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT" \
+              tools/focus-commissioning/driver-fixture.mjs
+          }
+          DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=nologin run_fixture
+          # Only this disposable database gets credentialed LOGIN roles; install.sql stays NOLOGIN.
+          printf '%s\n' 'alter role hdms_focus_runtime login;' 'alter role hdms_focus_reader login;' \
+            | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          FOCUS_FIXTURE_PHASE=untrusted run_fixture
+          DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_fixture
+
