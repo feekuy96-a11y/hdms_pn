@@ -21,6 +21,10 @@ jobs:
         with:
           node-version: 24
       - run: node --test tests/backend/pn2065-longdo-approval-consumer.test.mjs tests/backend/approved-detour-longdo-caller.test.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check --node-modules-dir=none supabase/functions/hdms-owner-longdo-detour/index.ts
       - name: Qualify exact private database gate in a disposable PostgreSQL
         shell: bash
         run: |
