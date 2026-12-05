@@ -802,6 +802,7 @@ export default function HomePage() {
             )
           )}
           <SharedOperationalMap
+            publicFocusReadReady={readState === "ready" && !testPreview}
             isFilterActive={isFilterActive}
             searchQuery={searchQuery}
             highlightHighwayRouteNos={highlightHighwayRouteNos}

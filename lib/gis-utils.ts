@@ -440,44 +440,7 @@ function formatDirectionHeader(
   return `=== ${label} (${place(startAddr)} → ${place(endAddr)}) ===`;
 }
 
-/**
- * แยกคำแนะนำแบบ ๒ ทิศทาง (ขาไป A -> B และ ขากลับ B -> A)
- * ใช้ส่วนหัว "=== ทิศทาง... ===" อันแรกเป็นขาไป และอันที่สองเป็นขากลับ (ไม่สนว่าสะกดคำว่าขาไป/ขากลับถูกหรือไม่)
- * และคืนส่วนหัวเดิมมาด้วย เพื่อไม่ให้รายละเอียดตำบล/อำเภอในหัวข้อหายไปเมื่อแก้ข้อความ
- */
-export function extractDirectionalAdvice(text: string): {
-  forward: string;
-  reverse: string;
-  hasBoth: boolean;
-  forwardHeader: string;
-  reverseHeader: string;
-} {
-  if (!text) return { forward: "", reverse: "", hasBoth: false, forwardHeader: "", reverseHeader: "" };
-
-  const headers = Array.from(text.matchAll(/===\s*ทิศทาง[^=\n]*===/g));
-  if (headers.length >= 2) {
-    const [first, second] = headers;
-    const third = headers[2];
-    const firstEnd = (first.index ?? 0) + first[0].length;
-    const secondStart = second.index ?? 0;
-    const secondEnd = secondStart + second[0].length;
-    return {
-      forward: text.slice(firstEnd, secondStart).trim(),
-      reverse: text.slice(secondEnd, third ? third.index : undefined).trim(),
-      hasBoth: true,
-      forwardHeader: first[0],
-      reverseHeader: second[0],
-    };
-  }
-
-  return {
-    forward: text.trim(),
-    reverse: text.trim(),
-    hasBoth: false,
-    forwardHeader: "",
-    reverseHeader: "",
-  };
-}
+export { extractDirectionalAdvice, splitDetourAdviceByDirection } from "./detour-directional-guidance";
 
 /**
  * Extract directional advice sections for interactive editing WITHOUT stripping trailing spaces or newlines.
@@ -916,82 +879,6 @@ export async function generateAutoDetourAdvice(
   ]);
 
   return `${forwardText}\n\n${reverseText}`;
-}
-
-/**
- * แยกคำแนะนำการเดินทางของเส้นทางเลี่ยงออกเป็น ๒ ทิศทาง: ขาไป (A → B) และขากลับ (B → A)
- * สำหรับใช้แสดงผลสลับแท็บบนแผนที่และหน้าต่างรายละเอียด
- */
-export function splitDetourAdviceByDirection(
-  description: string,
-  directionMode: string = "TWO_WAY"
-): { forwardText: string; reverseText: string } {
-  const desc = (description || "").trim();
-  const forwardUnavailable = "ยังไม่มีคำแนะนำการเดินทางขาไป (A → B)";
-  const reverseUnavailable = "ยังไม่มีคำแนะนำการเดินทางขากลับ (B → A)";
-  if (!desc) return { forwardText: forwardUnavailable, reverseText: reverseUnavailable };
-
-  if (directionMode === "FORWARD_ONLY") {
-    return {
-      forwardText: desc,
-      reverseText: "เส้นทางเลี่ยงนี้เปิดใช้งานเฉพาะทิศทางขาไป (A → B) เท่านั้น กรุณาใช้เส้นทางอื่นสำหรับขากลับ",
-    };
-  }
-
-  if (directionMode === "REVERSE_ONLY") {
-    return {
-      forwardText: "เส้นทางเลี่ยงนี้เปิดใช้งานเฉพาะทิศทางขากลับ (B → A) เท่านั้น กรุณาใช้เส้นทางอื่นสำหรับขาไป",
-      reverseText: desc,
-    };
-  }
-
-  // รองรับรูปแบบที่มีส่วนหัว === ทิศทาง... === ๒ ส่วน (แม้พิมพ์หัวข้อขากลับผิดเป็น "ทิศทางขาไป: จุด B → จุด A")
-  const extracted = extractDirectionalAdvice(desc);
-  if (extracted.hasBoth) {
-    return {
-      forwardText: extracted.forward || forwardUnavailable,
-      reverseText: extracted.reverse || reverseUnavailable,
-    };
-  }
-
-  const markers = [
-    "=== ทิศทางขากลับ",
-    "ทิศทางขากลับ: จุด B → จุด A ===",
-    "ทิศทางขากลับ:",
-    "ขากลับ (จุด B → จุด A):",
-    "ขากลับ:",
-  ];
-
-  for (const marker of markers) {
-    const idx = desc.indexOf(marker);
-    if (idx !== -1) {
-      let forward = desc.substring(0, idx).trim();
-      let reverse = desc.substring(idx).trim();
-      // ตัดหัวข้อนำทางเดิมออกเพื่อให้เนื้อหากระชับสวยงาม
-      forward = forward.replace(/^===?\s*ทิศทางขาไป[^=]*===?\s*/i, "").trim();
-      reverse = reverse.replace(/^===?\s*ทิศทางขากลับ[^=]*===?\s*/i, "").trim();
-      return {
-        forwardText: forward || desc,
-        reverseText: reverse || desc,
-      };
-    }
-  }
-
-  // กรณีไม่มีคำแนะนำแยกสำหรับขากลับ (B → A): ห้ามคัดลอกขั้นตอนเลี้ยวของขาไปมาแสดงซ้ำ
-  // เพราะทิศทางเลี้ยวซ้าย/ขวาจะผิดด้าน คงไว้เฉพาะข้อมูลสรุประยะทาง/สภาพทางเพื่อให้ UI แสดงอย่างปลอดภัย
-  const metaLines = desc
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => /^([-•–]\s*)?(?:รวมระยะทาง|ระยะเวลาเดินทาง|ใช้เวลาเดินทาง|สภาพเส้นทาง)/i.test(line))
-    .map((line) => (/^[-•–]/.test(line) ? line : `- ${line}`));
-
-  return {
-    forwardText: desc,
-    reverseText: [
-      "ยังไม่มีคำแนะนำเลี้ยวทีละขั้นสำหรับทิศทางขากลับ (B → A) — โปรดใช้ปุ่มนำทาง Google Maps (ขากลับ B → A) หรือสังเกตป้ายแนะนำทางเลี่ยงในพื้นที่",
-      ...metaLines,
-    ].join("\n"),
-  };
 }
 
 /**
