@@ -1,0 +1,49 @@
+name: Closure test-only workspace
+on:
+  pull_request:
+    branches: ['dot/closure-public-intake']
+    paths: ['.github/workflows/closure-sandbox.yml', 'app/admin/test-closures/**', 'components/closure/ClosureSandbox.tsx', 'tools/closure-sandbox/**', 'tests/e2e/closure-sandbox.spec.ts']
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.head_ref == 'dot/closure-shared-sandbox' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      BASE_PATH: /hdms_pn
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Test two sessions against the shared sandbox
+        run: |
+          for project in desktop-chromium mobile-chromium; do
+            # Each profile starts from an empty process, with no fixture shipped in the artifact.
+            rm -f closure-test-only.json
+            node tools/closure-sandbox/serve.mjs &
+            SERVER=$!
+            for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:43125/hdms_pn/admin/test-closures/ >/dev/null && break; sleep 1; done
+            PLAYWRIGHT_BASE_URL=http://127.0.0.1:43125 npm run test:e2e -- tests/e2e/closure-sandbox.spec.ts --project="$project" --workers=1 --retries=0
+            kill "$SERVER"
+            wait "$SERVER" || true
+          done
+      - run: |
+          mkdir -p sandbox-package/out/admin
+          cp tools/closure-sandbox/{serve.mjs,README.txt} sandbox-package/
+          cp -R out/_next sandbox-package/out/
+          cp -R out/admin/test-closures sandbox-package/out/admin/
+          test ! -e sandbox-package/closure-test-only.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hdms-closure-shared-test-only
+          path: sandbox-package/
+          if-no-files-found: error
+          retention-days: 14
