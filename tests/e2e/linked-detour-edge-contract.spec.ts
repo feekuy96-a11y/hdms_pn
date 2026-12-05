@@ -59,6 +59,9 @@ function testEdge({ race = false, archived = false, linkErrors = false } = {}) {
   runInNewContext(edgeCode, {
     exports: {},
     require: (name: string) => {
+      if (name.endsWith("/closure-import-draft.ts")) return {
+        closureImportDraft: () => { throw new Error("Closure import must not run during linked detour actions"); },
+      };
       expect(name).toContain("@supabase/supabase-js");
       return { createClient: () => client };
     },
