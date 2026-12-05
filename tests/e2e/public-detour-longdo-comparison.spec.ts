@@ -136,6 +136,9 @@ test("public comparison waits beyond 12s, times out once, and retries only on re
   await expect(review.getByRole("region", { name: "แผนที่เทียบแนวเส้น HDMS และ Longdo" })).toBeVisible();
   await candidate.click();
   await expect(candidate).toHaveAttribute("aria-pressed", "true");
+  await expect(candidate).toContainText("เลี้ยวซ้าย");
+  await expect(review.getByRole("button", { name: /^1\. ช่วง 2/ })).toContainText("ไม่ยืนยันรูปแบบการเลี้ยว");
+  await expect(review.locator(".longdo-comparison-turn-number")).toHaveText("2");
   await expect(review.locator(".leaflet-overlay-pane path")).toHaveCount(5);
   expect(comparisonTiles).toBeGreaterThan(0);
   await expect(review.getByRole("link", { name: /นำทาง|Google/ })).toHaveCount(0);

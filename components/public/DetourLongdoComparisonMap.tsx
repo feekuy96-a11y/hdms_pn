@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 
 type Point = [number, number];
+type CandidatePin = { point: Point; number: number };
 const toLatLng = ([lon, lat]: Point): Leaflet.LatLngTuple => [lat, lon];
 
 export function DetourLongdoComparisonMap({ line, provider, apiKey, candidate, onReady }: {
-  line: Point[]; provider: Point[][]; apiKey: string; candidate?: Point; onReady: (ready: boolean) => void;
+  line: Point[]; provider: Point[][]; apiKey: string; candidate?: CandidatePin; onReady: (ready: boolean) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
-  const displayPoint = useRef<((point: Point | undefined) => void) | null>(null);
+  const displayPoint = useRef<((pin: CandidatePin | undefined) => void) | null>(null);
   const [status, setStatus] = useState<"pending" | "ready" | "error">("pending");
   useEffect(() => {
     const node = container.current;
@@ -50,10 +51,12 @@ export function DetourLongdoComparisonMap({ line, provider, apiKey, candidate, o
         ...comparison.map((points) => [points, { color: "#a16207", weight: 4, dashArray: "7 5" }] as const),
       ] as const) L.polyline(coords, { ...style, interactive: false }).addTo(map);
       let marker: Leaflet.CircleMarker | null = null;
-      displayPoint.current = (point) => {
+      displayPoint.current = (pin) => {
         marker?.remove();
-        marker = point && map
-          ? L.circleMarker(toLatLng(point), { radius: 7, color: "#1e293b", fillColor: "#facc15", fillOpacity: 1, interactive: false }).addTo(map)
+        marker = pin && map
+          ? L.circleMarker(toLatLng(pin.point), { radius: 7, color: "#1e293b", fillColor: "#facc15", fillOpacity: 1, interactive: false })
+            .bindTooltip(String(pin.number), { permanent: true, direction: "top", className: "longdo-comparison-turn-number" })
+            .addTo(map)
           : null;
       };
       resize = new ResizeObserver(refit);
