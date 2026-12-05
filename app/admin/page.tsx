@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DividedDraftMapContext, localDraftPickMode, type DraftMapOverlay } from "@/components/admin/tabs/divided-detour-local-map";
 import type { LonLat, VertexEditEvent } from "@/lib/line-edit";
 import dynamic from "next/dynamic";
+const SharedSplitTestWorkspace = dynamic(() => import("@/components/admin/tabs/SharedSplitTestWorkspace").then(m => m.SharedSplitTestWorkspace), { ssr: false });
 const ClosureSandbox = dynamic(() => import("@/components/closure/ClosureSandbox").then(m => m.ClosureSandbox), { ssr: false });
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -49,16 +50,27 @@ import { usePollingActivity } from "@/lib/use-polling-activity";
 import { websiteEmblemClip } from "@/lib/website-emblem";
 import { useSystemFavicon } from "@/lib/use-system-favicon";
 
-function HostedClosureTestEntry() {
-  const [mode, setMode] = useState<"normal" | "edit" | "map" | null>(null);
+function HostedTestEntry() {
+  const [mode, setMode] = useState<"normal" | "edit" | "map" | "split-edit" | "split-map" | "unavailable" | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setMode(params.get("workspace") !== "test" ? "normal" : params.get("view") === "map" ? "map" : "edit");
+    const viewOnly = params.get("view") === "map";
+    if (params.get("workspace") !== "test") setMode("normal");
+    else if (params.get("tool") === "split") {
+      setMode(process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED === "1" ? (viewOnly ? "split-map" : "split-edit") : "unavailable");
+    } else if (process.env.NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED === "1") setMode(viewOnly ? "map" : "edit");
+    else setMode("normal");
   }, []);
   if (mode === null) return null;
   if (mode === "normal") return <AdminWorkspace />;
+  if (mode === "unavailable") return <p role="alert">ไม่สามารถเปิดหน้านี้ได้</p>;
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!supabaseUrl) return <p role="alert">ไม่สามารถเปิดหน้านี้ได้</p>;
+  if (mode === "split-map" || mode === "split-edit") {
+    const endpoint = new URL("/functions/v1/hdms-split-test-workspace", supabaseUrl);
+    if (mode === "split-map") endpoint.searchParams.set("view", "map");
+    return <SharedSplitTestWorkspace endpoint={endpoint.toString()} viewOnly={mode === "split-map"} />;
+  }
   const endpoint = new URL("/functions/v1/hdms-closure-test-workspace", supabaseUrl);
   endpoint.searchParams.set("media", "1");
   if (mode === "map") endpoint.searchParams.set("view", "map");
@@ -66,7 +78,8 @@ function HostedClosureTestEntry() {
 }
 
 export default function AdminPage() {
-  return process.env.NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED === "1" ? <HostedClosureTestEntry /> : <AdminWorkspace />;
+  return process.env.NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED === "1" || process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED === "1"
+    ? <HostedTestEntry /> : <AdminWorkspace />;
 }
 
 function AdminWorkspace() {
