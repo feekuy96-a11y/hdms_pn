@@ -1,0 +1,112 @@
+name: Closure synthetic browser evidence
+on:
+  pull_request:
+    branches: ['dot/closure-a2-display-parity']
+    paths: ['.github/workflows/closure-synthetic-evidence.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    if: github.head_ref == 'dot/closure-a2-display-evidence' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      BASE_PATH: /hdms_pn
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      PLAYWRIGHT_STATIC: "1"
+      NEXT_PUBLIC_HDMS_CLOSURE_PUBLICATION_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Record desktop and mobile Admin and citizen journeys with fixtures only
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+        run: |
+          npm run test:e2e -- tests/e2e/local-closure-form.spec.ts tests/e2e/public-closure-notices.spec.ts --grep 'closure draft remains private|citizen lists only live public closures' --reporter=github,html --trace=on --workers=2 --retries=0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hdms-closure-display-synthetic-only
+          path: playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Package the same closure fixture browser as an interactive loopback kit
+        run: |
+          node --input-type=module <<'NODE'
+          import {cpSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+          const dir='closure-review-kit';
+          const read=p=>readFileSync(p,'utf8');
+          const write=(p,s)=>writeFileSync(dir+'/'+p,s);
+          const once=(source,needle,replacement)=>{
+            if(source.split(needle).length!==2)throw Error('Expected a single capture landmark: '+needle);
+            return source.replace(needle,replacement);
+          };
+          mkdirSync(dir+'/tests/e2e',{recursive:true});
+          mkdirSync(dir+'/scripts',{recursive:true});
+          cpSync('out',dir+'/out',{recursive:true});
+          write('scripts/serve-pages.mjs',once(read('scripts/serve-pages.mjs'),'"0.0.0.0"','"127.0.0.1"'));
+          write('playwright.config.ts',once(read('playwright.config.ts').replace('http://localhost:','http://127.0.0.1:'),'    baseURL,','    baseURL,\n    serviceWorkers: "block",'));
+          const pause='\n  if(process.env.HDMS_REVIEW_INTERACTIVE==="1"){await page.pause();return;}';
+          const admin='tests/e2e/local-closure-form.spec.ts', citizen='tests/e2e/public-closure-notices.spec.ts';
+          const adminOpen='  await expect(section.getByRole("status")).toContainText("ปักหมุด A และ B");\n  const map=section.getByTestId("local-closure-map").locator(".leaflet-container");\n  await expect(map).toBeVisible();';
+          write(admin,once(read(admin),adminOpen,adminOpen+pause));
+          write(citizen,once(read(citizen),'  expect(photoRequests).toEqual([]);','  expect(photoRequests).toEqual([]);'+pause));
+          const version=JSON.parse(read('package-lock.json')).packages['node_modules/@playwright/test'].version;
+          write('package.json',JSON.stringify({name:'hdms-closure-synthetic-review',private:true,type:'module',scripts:{
+            'setup-browser':'playwright install chromium',
+            'admin:desktop':'node review.mjs admin desktop',
+            'admin:mobile':'node review.mjs admin mobile',
+            'citizen:desktop':'node review.mjs citizen desktop',
+            'citizen:mobile':'node review.mjs citizen mobile',
+            'check':'node review.mjs check'
+          },devDependencies:{'@playwright/test':version}},null,2)+'\n');
+          write('review.mjs',[
+            'import {spawnSync} from "node:child_process";',
+            'const [mode,device]=process.argv.slice(2);',
+            'const check=mode==="check";',
+            'if(!check&&(!["admin","citizen"].includes(mode)||!["desktop","mobile"].includes(device)))process.exit(2);',
+            'const admin="tests/e2e/local-closure-form.spec.ts",citizen="tests/e2e/public-closure-notices.spec.ts";',
+            'const grep=check?"closure draft remains private|citizen lists only live public closures":mode==="admin"?"closure draft remains private":"citizen lists only live public closures";',
+            'const args=[check?admin:mode==="admin"?admin:citizen,...(check?[citizen]:["--headed","--project="+device+"-chromium","--timeout=0"]),"--grep",grep,"--workers=1","--retries=0"];',
+            'const r=spawnSync(process.execPath,["node_modules/@playwright/test/cli.js","test",...args],{stdio:"inherit",env:{...process.env,BASE_PATH:"/hdms_pn",PORT:"43124",PLAYWRIGHT_BASE_URL:"",PLAYWRIGHT_STATIC:"1",PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH:"",HDMS_E2E_MANAGED:"1",HDMS_REVIEW_INTERACTIVE:check?"0":"1"}});',
+            'if(r.error)console.error(r.error);',
+            'process.exit(r.status??1);',
+          ].join('\n')+'\n');
+          write('README.txt',[
+            'HDMS: ชุดลองแผนที่ปิดการจราจร A/B แบบโต้ตอบบนเครื่อง',
+            'โค้ดแอป: #324 6af6522. ข้อมูลและรูปสมมุติเท่านั้น ไม่มีการต่อ Supabase จริง ไม่มีเว็บสาธารณะ.',
+            '',
+            '1. แตก ZIP แล้วเปิด Terminal ในโฟลเดอร์ที่มี package.json (ต้องใช้ Node.js 24).',
+            '2. ครั้งแรก ใช้อินเทอร์เน็ตเพื่อติดตั้ง: npm install แล้ว npm run setup-browser',
+            '3. เลือก npm run admin:desktop, npm run admin:mobile, npm run citizen:desktop หรือ npm run citizen:mobile',
+            '4. รอเว็บเปิดและหยุดที่จุดให้ลองในหน้าต่าง Chromium. ใช้หน้าต่างเว็บเพื่อคลิกเอง ไม่ต้องพิมพ์ URL ภายนอก.',
+            '',
+            'Admin: ปัก A/B บนแผนที่ แล้วกด หาแนวถนน A–B. ลองกดหมุด หรือบันทึกในเบราว์เซอร์; การบันทึกอยู่ในชุดจำลองและไม่ส่งออก.',
+            'Citizen: แตะหมุด A และ B เพื่อดูรูปสมมุติคนละจุด ไม่มีสิทธิ์แก้และไม่มีรูปส่วนตัว.',
+            'ไม่ดาวน์โหลดแผนที่ฐานออนไลน์ อีกทั้งรูป/การคำนวณใช้ข้อมูลจำลอง จึงไม่ใช้ทดสอบบริการจริง, Safari หรือเครื่องจริง.',
+            'ปิดหน้าต่าง หรือกด Resume ใน Playwright Inspector เพื่อจบ. ตรวจอัตโนมัติทั้ง 4 กรณีได้ด้วย npm run check.',
+            'เบราว์เซอร์และเซิร์ฟเวอร์ต้องอยู่เครื่องเดียวกัน (127.0.0.1:43124); โหมดมือถือเป็นการจำลองสัมผัสบนเครื่องที่รัน.',
+          ].join('\n')+'\n');
+          NODE
+      - name: Verify the packaged fixture can run independently
+        working-directory: closure-review-kit
+        run: |
+          ln -s ../node_modules node_modules
+          npm run check
+          rm node_modules
+          rm -rf test-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hdms-closure-interactive-offline
+          path: closure-review-kit/
+          if-no-files-found: error
+          retention-days: 14
