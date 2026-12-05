@@ -1,0 +1,46 @@
+name: Owner editor private artifact
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-owner-editor-artifact.yml
+      - tools/owner-editor/**
+permissions:
+  contents: read
+jobs:
+  package-owner-editor:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/private-owner-editor-artifact'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build dedicated route without production config or fixture
+        env:
+          BASE_PATH: ""
+          NEXT_OUTPUT: export
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          set -euo pipefail
+          find app -type f \( -name 'page.*' -o -name 'layout.*' -o -name 'route.*' \) -delete
+          mkdir -p app/owner-editor
+          cp tools/owner-editor/page.tsx app/owner-editor/page.tsx
+          cp tools/owner-editor/layout.tsx app/layout.tsx
+          node node_modules/next/dist/bin/next build
+          node tools/owner-editor/package.mjs "$RUNNER_TEMP/owner-editor-artifact"
+      - run: npx playwright install chromium
+      - name: Smoke packaged browser assets and owner gate
+        run: node tools/owner-editor/smoke.mjs "$RUNNER_TEMP/owner-editor-artifact"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hdms-owner-editor-unpublished
+          path: ${{ runner.temp }}/owner-editor-artifact
+          if-no-files-found: error
+          retention-days: 5
