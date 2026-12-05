@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createPn2065OwnerRelay, pn2065OwnerPath } from "../../tools/owner-longdo-detour/pn2065-owner-relay.mjs";
 import { createPn2065SignedPreview } from "../../supabase/functions/_shared/pn2065-signed-preview.mjs";
 import { createPn2065ApprovalConsumer } from "../../supabase/functions/_shared/pn2065-longdo-approval-consumer.mjs";
 const input={ownerUid:"synthetic-owner",operationId:"c51a8455-d583-4c82-8bc8-6c2c479035dc",direction:"REVERSE",
@@ -29,7 +30,8 @@ test("signed owner proof reaches only the exact directional gate and a replay sp
   const wrap = x => b64(enc.encode(JSON.stringify(x)));
   const epoch = 1780000000, issuer = "hdms-longdo-pn2065-fixture", origin = "https://owner.invalid";
   const routePath = "/functions/v1/hdms-owner-longdo-detour", action = "previewPn2065Longdo";
-  const actor = "a".repeat(43), once = new Set();
+  const nativeId="fixture-native-owner", once=new Set();
+  const actor=b64(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(JSON.stringify(["HDMS-PN2065-OWNER-V1",issuer,origin,nativeId])))));
   let providerCalls = 0, gateCalls = 0;
   const handler = createPn2065SignedPreview({
     enabled:"1", entitlementConfirmed:true, display:"authorized-longdo", issuer, siteOrigin:origin,
@@ -62,9 +64,22 @@ test("signed owner proof reaches only the exact directional gate and a replay sp
   assert.equal((await handler(await signed({iat:epoch-5,exp:epoch}))).status,403);
   assert.equal((await handler(await signed({},JSON.stringify({action,operationId:crypto.randomUUID()})))).status,403);
   assert.equal(gateCalls,0);
-  const res=await handler(await signed());
+  const relay=createPn2065OwnerRelay({siteOrigin:origin,edgeOrigin:"https://edge.invalid",now:()=>epoch,
+    verifyNativeOwner:async req=>req.headers.get("x-fixture-owner")==="yes"?{nativeId}:null,
+    fetchEdge:async (url,init)=>handler(new Request(url,init)),
+  });
+  const relayEnv={HDMS_PN2065_SITE_PREVIEW_ENABLED:"1",HDMS_PN2065_OWNER_ISSUER:issuer,
+    HDMS_PN2065_OWNER_SIGNER_PKCS8:Buffer.from(await crypto.subtle.exportKey("pkcs8",pair.privateKey)).toString("base64"),
+    HDMS_PN2065_EDGE_INGRESS_JWT:wrap({typ:"JWT"})+"."+wrap({role:"anon"})+".fixture",
+    HDMS_PN2065_OPERATION_ID:input.operationId};
+  const ownerClick=(owner="yes")=>new Request(origin+pn2065OwnerPath,{method:"POST",headers:{
+    Origin:origin,"Sec-Fetch-Site":"same-origin","X-Fixture-Owner":owner,
+  }});
+  assert.equal((await relay(ownerClick("no"),relayEnv)).status,403);
+  assert.equal(gateCalls,0);
+  const res=await relay(ownerClick(),relayEnv);
   assert.equal(res.status,200);
   assert.deepEqual((await res.json()).alternatives.map(x=>x.direction),["FORWARD","REVERSE"]);
-  assert.equal((await handler(await signed())).status,503);
+  assert.equal((await relay(ownerClick(),relayEnv)).status,503);
   assert.equal(providerCalls,2);
 });
