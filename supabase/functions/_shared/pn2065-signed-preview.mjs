@@ -25,13 +25,14 @@ function validOrigin(value) {
 async function smallBody(req) {
   const reader = req.body?.getReader();
   if (!reader) return null;
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let data = "", size = 0;
   try {
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) return data + dec.decode();
+      if (done) return data + decoder.decode();
       if ((size += value.length) > 256) { await reader.cancel(); return null; }
-      data += dec.decode(value, { stream: true });
+      data += decoder.decode(value, { stream: true });
     }
   } finally { reader.releaseLock(); }
 }
