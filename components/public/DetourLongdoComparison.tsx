@@ -16,6 +16,10 @@ const requestBudget = createDetourComparisonLimiter();
 const SLOW_RESPONSE_MS = 12_000;
 const ROUTE_TIMEOUT_MS = 22_000;
 type Result = Awaited<ReturnType<typeof requestDetourLongdoReview>>;
+// Only use turn codes defined by the Longdo REST guide; a road name does not identify a maneuver.
+const turnLabels: Partial<Record<number, string>> = {
+  0: "เลี้ยวซ้าย", 1: "เลี้ยวขวา", 2: "เบี่ยงซ้าย", 3: "เบี่ยงขวา",
+};
 
 export function DetourLongdoComparison({ detour, direction }: { detour: DetourRoute; direction: DetourDirection }) {
   if (!isConfiguredDetourComparisonKey(browserKey)) return null;
@@ -70,6 +74,8 @@ function Comparison({ line, direction, apiKey }: {
   }
 
   const result = typeof state === "object" ? state : null;
+  const selectedIndex = result?.candidates.findIndex(({ segment }) => segment === selected) ?? -1;
+  const candidate = result?.candidates[selectedIndex];
   const pending = state === "loading" || state === "slow";
   const canRetry = state === "timeout" || state === "error";
   return (
@@ -95,16 +101,16 @@ function Comparison({ line, direction, apiKey }: {
       </div>
       {result && <>
         <DetourLongdoComparisonMap key={direction} line={line} provider={result.provider} apiKey={apiKey}
-          onReady={setMapReady} candidate={result.candidates.find(({ segment }) => segment === selected)?.point} />
+          onReady={setMapReady} candidate={candidate ? { point: candidate.point, number: selectedIndex + 1 } : undefined} />
         {mapReady && <>
         <p>HDMS: เส้นฟ้าทึบ · Longdo: เส้นเหลืองประ</p>
         <p>ระยะเบี่ยงมากสุดจากจุดตัวอย่างโดยประมาณ: Longdo ถึงแนว HDMS {result.providerOffsetMeters.toLocaleString("th-TH")} ม. · HDMS ถึงแนว Longdo {result.savedOffsetMeters.toLocaleString("th-TH")} ม.</p>
-        <p>ตำแหน่งเหล่านี้คือจุดเริ่มช่วงเส้นจาก Longdo ไม่ใช่จุดเลี้ยว จุดกลับรถ หรือทางเข้าวงเวียนที่ยืนยันแล้ว</p>
+        <p>แตะรายการเพื่อแสดงหมุดหมายเลขบนแผนที่ ตำแหน่งคือจุดเริ่มช่วงเส้นที่ Longdo ส่งมา ยังไม่ได้ยืนยันจากพื้นที่จริง</p>
         {result.candidates.length ? <ol className="space-y-1 break-words">
-          {result.candidates.map(({ segment, point, name, offsetMeters }, index) =>
+          {result.candidates.map(({ segment, point, turn, name, offsetMeters }, index) =>
             <li key={segment}><button type="button" aria-pressed={selected === segment}
               onClick={() => setSelected(segment)} className="min-h-10 w-full rounded-md p-1 text-left aria-pressed:bg-sky-900">
-              {index + 1}. ช่วง {segment}{name ? ` · ชื่อตาม Longdo: ${name}` : ""} · {point[1].toFixed(5)}, {point[0].toFixed(5)} · ห่างแนว HDMS ประมาณ {offsetMeters} ม.
+              {index + 1}. ช่วง {segment} · {turnLabels[turn] ?? "ไม่ยืนยันรูปแบบการเลี้ยว"}{name ? ` · ชื่อตาม Longdo: ${name}` : ""} · {point[1].toFixed(5)}, {point[0].toFixed(5)} · ห่างแนว HDMS ประมาณ {offsetMeters} ม.
             </button></li>
           )}
         </ol> : <p>ไม่พบช่วงสำหรับเปรียบเทียบเพิ่มเติมจากผลครั้งนี้</p>}
