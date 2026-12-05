@@ -27,17 +27,19 @@ end $$;
 set local role service_role;
 do $$
 declare op uuid := 'c51a8455-d583-4c82-8bc8-6c2c479035dc';
-declare rid text := 'D-aa337c1d-536d-47ba-867a-292151263d2e';
+        rid text := 'D-aa337c1d-536d-47ba-867a-292151263d2e';
 begin
  if public.hdms_consume_pn2065_longdo_preview('other',op,'FORWARD',rid,3,101.489036,6.852032,101.451627,6.781709)
     or public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'FORWARD',rid,2,101.489036,6.852032,101.451627,6.781709)
     or public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'FORWARD',rid,3,101.451627,6.781709,101.489036,6.852032)
  then raise exception 'invalid approval accepted'; end if;
  if not public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'FORWARD',rid,3,101.489036,6.852032,101.451627,6.781709)
-    or public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'FORWARD',rid,3,101.489036,6.852032,101.451627,6.781709)
- then raise exception 'forward consumption/replay issue'; end if;
+ then raise exception 'forward consumption failed'; end if;
+ if public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'FORWARD',rid,3,101.489036,6.852032,101.451627,6.781709)
+ then raise exception 'forward replay accepted'; end if;
  if not public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'REVERSE',rid,3,101.451627,6.781709,101.489036,6.852032)
-    or public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'REVERSE',rid,3,101.451627,6.781709,101.489036,6.852032)
- then raise exception 'reverse consumption/replay issue'; end if;
+ then raise exception 'reverse consumption failed'; end if;
+ if public.hdms_consume_pn2065_longdo_preview('fixture-owner',op,'REVERSE',rid,3,101.451627,6.781709,101.489036,6.852032)
+ then raise exception 'reverse replay accepted'; end if;
 end $$;
 rollback;
