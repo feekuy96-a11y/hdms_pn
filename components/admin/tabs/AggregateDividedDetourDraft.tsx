@@ -51,7 +51,7 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
     if (lock.current) return;
     lock.current = true; setBusy(true); setError("");
     try { await work(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "ดำเนินการกับร่างไม่สำเร็จ"); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "ดำเนินการกับรายการไม่สำเร็จ"); }
     finally { lock.current = false; setBusy(false); }
   }
 
@@ -69,7 +69,7 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
   }
 
   const saveDirection: DividedDetourDirectionPersistence["saveDirection"] = async (direction, draft) => {
-    if (lock.current || !selected || refreshNeeded) return { ok: false, message: "กรุณาเปิดร่างล่าสุดก่อนบันทึก" };
+    if (lock.current || !selected || refreshNeeded) return { ok: false, message: "กรุณาเปิดรายการล่าสุดก่อนบันทึก" };
     lock.current = true; setBusy(true);
     try {
       const endpoint = async (side: "start" | "end") => {
@@ -107,27 +107,27 @@ export function AggregateDividedDetourDraft({ shared, referenceResolved, selecte
         const saved = await write(mutation); onHydrate(saved);
       })}>บันทึกข้อมูลร่วม</ActionButton>}
       {!record && <ActionButton type="button" variant="secondary" disabled={busy || editing || Boolean(pendingAction) || !canOpenSaved} onClick={() =>
-        run(async () => setPage(await requestDraft({ action: "listDrafts", limit: 20 })))}>เปิดรายการร่างแยกฝั่ง</ActionButton>}
+        run(async () => setPage(await requestDraft({ action: "listDrafts", limit: 20 })))}>เปิดรายการที่บันทึก</ActionButton>}
       {record && <ActionButton type="button" variant="secondary" disabled={busy || editing || Boolean(pendingAction)} onClick={() => {
         onRecord(null); setResetEditor(n => n+1); setPage(undefined); setError(""); setRefreshNeeded(false);
-      }}>ปิดร่างนี้</ActionButton>}
+      }}>ปิดรายการนี้</ActionButton>}
       {record && refreshNeeded && <ActionButton type="button" variant="secondary" disabled={busy} onClick={() => run(async () => {
         const latest = await requestDraft({ action: "readDraft", detourId: record.detourId });
         onRecord(latest); onHydrate(latest); setResetEditor(n => n + 1); setRefreshNeeded(false);
       })}>ละทิ้งการแก้ฝั่งที่ยังไม่บันทึกและเปิดล่าสุด</ActionButton>}
     </div>
-    {!record && !canOpenSaved && <p className="text-xs">เปิดร่างเดิมได้เมื่อยังไม่มีข้อมูลที่ไม่ได้บันทึกในฟอร์มนี้</p>}
+    {!record && !canOpenSaved && <p className="text-xs">บันทึกข้อมูลในฟอร์มนี้ก่อนเปิดรายการเดิม</p>}
     {busy && <p role="status">กำลังประมวลผล…</p>}
     {error && <p role="alert" className="text-sm text-red-500 dark:text-red-300">{error}</p>}
-    {!record && page && <ul aria-label="รายการร่างแยกฝั่ง" className="space-y-2">
-      {!page.items.length && <li>ยังไม่มีร่าง</li>}
+    {!record && page && <ul aria-label="รายการที่บันทึก" className="space-y-2">
+      {!page.items.length && <li>ยังไม่มีรายการที่บันทึก</li>}
       {page.items.map(item => <li key={item.detourId}><ActionButton type="button" variant="secondary" disabled={busy || editing || !canOpenSaved || Boolean(pendingAction)}
         onClick={() => run(async () => { const saved = await requestDraft({ action: "readDraft", detourId: item.detourId }); onRecord(saved); onHydrate(saved); setResetEditor(n => n+1); })}>{item.shared.name}</ActionButton></li>)}
       {page.cursor && <li><ActionButton type="button" variant="secondary" disabled={busy} onClick={() => run(async () => {
         const next = await requestDraft({ action: "listDrafts", cursor: page.cursor, limit: 20 }); setPage({ ...next, items: [...page.items, ...next.items] });
-      })}>ดูร่างถัดไป</ActionButton></li>}
+      })}>ดูรายการถัดไป</ActionButton></li>}
     </ul>}
-    {record && <p role="status" className="text-sm">เปิดร่าง: {record.shared.name}</p>}
+    {record && <p role="status" className="text-sm">รายการที่เปิด: {record.shared.name}</p>}
     {selected && <DividedDetourLocalEditor key={resetEditor} map={{ ...map, detourDirectionMode: record?.shared.mode ?? shared.mode }}
       onEditingChange={onEditingChange} routeServices={routeServices}
       persistence={{ metadataFields, drafts: { ab: toEditor(record?.details.ab), ba: toEditor(record?.details.ba) }, saveDirection }} />}
