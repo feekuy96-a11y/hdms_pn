@@ -13,9 +13,9 @@ Deno.env.set(readerKey, `postgres://${reader}:fixture_reader@localhost:${port}/p
 const writeDb = createFocusConnection(writer, writerKey);
 const readDb = createFocusConnection(reader, readerKey);
 assert.ok(writeDb && readDb);
-const ro = { isolation: "REPEATABLE READ", readOnly: true } as const;
-const rw = { isolation: "SERIALIZABLE", readOnly: false } as const;
-const identify = (tx: { query: (sql: string, values: []) => Promise<{ rows: Record<string, unknown>[] }> }) =>
+const ro = { isolation: "REPEATABLE READ", readOnly: true };
+const rw = { isolation: "SERIALIZABLE", readOnly: false };
+const identify = (tx) =>
   tx.query(`select current_user::text as role, ssl,
       has_table_privilege(current_user, 'hdms_focus_direct.slot', 'INSERT') as can_insert,
       has_any_column_privilege(current_user, 'public.doh_detour_routes', 'UPDATE') as can_update_graph

@@ -84,7 +84,7 @@ jobs:
           export FOCUS_FIXTURE_PORT="${binding##*:}"
           run_fixture() {
             deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT" \
-              tools/focus-commissioning/driver-fixture.ts
+              tools/focus-commissioning/driver-fixture.mjs
           }
           NODE_EXTRA_CA_CERTS="$tls/fixture.crt" FOCUS_FIXTURE_PHASE=nologin run_fixture
           # Only this disposable database gets credentialed LOGIN roles; install.sql stays NOLOGIN.
