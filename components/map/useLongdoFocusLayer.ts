@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, type RefObject } from "react";
 import type { LayerGroup, Map as LeafletMap, Marker, Renderer } from "leaflet";
 import type { DetourRoute, FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
@@ -26,6 +26,10 @@ import {
   toLeafletLatLng,
 } from "./longdo-map-popups";
 import { resolveMapDetourDash } from "./useLongdoRouteLayers";
+import { type PublishedTurnContext } from "@/lib/public-confirmed-turn-projection";
+import { preparePublicFocusTurnReadSource } from "@/lib/public-focus-turn-read-source.mjs";
+import { attachPublicFocusTurnLifecycle, PUBLIC_FOCUS_TURN_LEASE_MS } from "./public-focus-turn-lifecycle";
+import { mountPublicFocusTurns } from "./mount-public-focus-turns";
 import type { MapVisibleIncidentSummary } from "./LongdoGisMap";
 
 /** Lay out rendered labels, not geography. Leaflet markers remain on the exact saved anchors. */
@@ -68,6 +72,7 @@ interface FocusLayerOptions {
   systemData: SystemDataPayload;
   mapStyles: NonNullable<SystemDataPayload["mapStyles"]>;
   publicMode: boolean;
+  publicFocusReadReady?: boolean;
   onPublicMapSummaryChange?: (summary: MapVisibleIncidentSummary) => void;
   leafletRef: RefObject<typeof import("leaflet") | null>;
   leafletMapRef: RefObject<LeafletMap | null>;
@@ -81,9 +86,51 @@ interface FocusLayerOptions {
 }
 
 export function useLongdoFocusLayer({
-  mapReady, gisFocus, systemData, mapStyles, publicMode, onPublicMapSummaryChange, leafletRef, leafletMapRef, focusGroupRef, rendererRef,
+  mapReady, gisFocus, systemData, mapStyles, publicMode, publicFocusReadReady, onPublicMapSummaryChange, leafletRef, leafletMapRef, focusGroupRef, rendererRef,
   mapContainerRef, isProgrammaticMoveRef, userInteractedDuringFocusRef, lastFittedRequestIdRef, onFocusDetourOnMapRef,
 }: FocusLayerOptions) {
+  // A separate lifetime keeps authoritative public markers out of the existing map group.
+  useLayoutEffect(() => {
+    const origin = process.env.NEXT_PUBLIC_HDMS_CONFIRMED_TURNS_READ_ORIGIN;
+    if (process.env.NEXT_PUBLIC_HDMS_CONFIRMED_FOCUS_TURNS !== "1" || !origin || !publicFocusReadReady ||
+        !mapReady || !publicMode || !gisFocus || gisFocus.status !== "focused" || gisFocus.targetType !== "DETOUR") return;
+    const map=leafletMapRef.current;
+    const L=leafletRef.current;
+    const detour=systemData.detourRoutes?.find(route=>route.id===gisFocus.targetId);
+    if(!map||!L||!detour?.is_active||!isDetourDirectionAllowed(detour.direction_mode,gisFocus.direction))return;
+    const geometry=resolveDetourFocusGeometry(detour,gisFocus.direction);
+    if(geometry.coords.length<2||geometry.usedFallbackReverse)return;
+    let current=true;
+    let detach:(()=>void)|undefined;
+    void preparePublicFocusTurnReadSource({enabled:true,approvedOrigin:origin,
+      endpoint:origin+"/functions/v1/hdms-public-confirmed-turns",detour,direction:gisFocus.direction,transport:fetch})
+      .then(source=>{
+        if(!current||!source)return;
+        const active=source.scopeFor(detour,gisFocus.direction);
+        if(!active)return;
+        detach=attachPublicFocusTurnLifecycle({
+          enabled:true,current:active as PublishedTurnContext,
+          readFresh:(scope,signal)=>source.readFresh(scope,signal),
+          mount:batch=>mountPublicFocusTurns(L,map,batch),
+          online:()=>navigator.onLine&&document.visibilityState==="visible",
+          onInvalidate:clear=>{
+            const onHidden=()=>{if(document.visibilityState!=="visible")clear();};
+            window.addEventListener("offline",clear);
+            document.addEventListener("visibilitychange",onHidden);
+            return ()=>{
+              window.removeEventListener("offline",clear);
+              document.removeEventListener("visibilitychange",onHidden);
+            };
+          },
+          startLease:clear=>{
+            const timer=window.setTimeout(clear,PUBLIC_FOCUS_TURN_LEASE_MS);
+            return ()=>window.clearTimeout(timer);
+          },
+        });
+      });
+    return ()=>{current=false;detach?.();};
+  },[gisFocus,leafletMapRef,leafletRef,mapReady,publicFocusReadReady,publicMode,systemData.detourRoutes]);
+
   useEffect(() => {
     const L = leafletRef.current;
     const map = leafletMapRef.current;

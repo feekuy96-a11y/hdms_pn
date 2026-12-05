@@ -1,0 +1,38 @@
+name: Direct Focus slot QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-direct-focus-slot.yml
+      - supabase/functions/_shared/direct-focus-*.mjs
+      - tests/backend/direct-focus-slot.test.mjs
+      - tools/focus-direct-owner-reference/**
+permissions:
+  contents: read
+jobs:
+  direct-slot:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.repository.private == false && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-direct-owner-slot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tests/backend/direct-focus-slot.test.mjs
+      - name: Validate private direct DDL and rollback in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f hdms-direct-focus >/dev/null 2>&1 || true' EXIT
+          docker run -d --name hdms-direct-focus --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec hdms-direct-focus pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          {
+            printf '%s\n' 'create role anon; create role authenticated; create role service_role;'
+            cat tools/focus-direct-owner-reference/stage.sql tools/focus-direct-owner-reference/fixture.sql
+          } | docker exec -i hdms-direct-focus psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1
