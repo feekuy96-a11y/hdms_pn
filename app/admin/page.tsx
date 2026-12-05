@@ -9,7 +9,9 @@ const ClosureSandbox = dynamic(() => import("@/components/closure/ClosureSandbox
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getAdminOperationalDataAction,
+  selectAdminOperationalData,
   getAdminStaticGisDataAction,
+  selectAdminStaticGisData,
   getSystemDataAction,
   snapRouteAction,
   type AdminOperationalDataPayload,
@@ -224,23 +226,8 @@ function AdminWorkspace() {
     queryKey: ["dohAdminSystemData"],
     queryFn: async () => {
       const full = await getSystemDataAction();
-      queryClient.setQueryData<AdminStaticGisDataPayload>(["dohAdminStaticGis"], {
-        updatedAt: full.updatedAt,
-        highwayLayers: full.highwayLayers,
-        offices: full.offices,
-        mapStyles: full.mapStyles,
-        systemSettings: full.systemSettings,
-      });
-      queryClient.setQueryData<AdminOperationalDataPayload>(["dohAdminOperational"], {
-        updatedAt: full.updatedAt,
-        floodRoutes: full.floodRoutes,
-        detourRoutes: full.detourRoutes,
-        timelineUpdates: full.timelineUpdates,
-        mitigationProjects: full.mitigationProjects,
-        eventDetourLinks: full.eventDetourLinks,
-        eventSegments: full.eventSegments,
-        floodEvents: full.floodEvents,
-      });
+      queryClient.setQueryData<AdminStaticGisDataPayload>(["dohAdminStaticGis"], selectAdminStaticGisData(full));
+      queryClient.setQueryData<AdminOperationalDataPayload>(["dohAdminOperational"], selectAdminOperationalData(full));
       return full;
     },
     staleTime: 10 * 60 * 1000,
