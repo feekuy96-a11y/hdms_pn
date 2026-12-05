@@ -236,7 +236,7 @@ export function detourDurationSeconds(
 /**
  * คำนวณระยะทางรวมตามแนวเส้นทาง GIS (ผลรวมระยะระหว่างจุดดัดทุกคู่ ไม่ใช่เส้นตรง A-B)
  */
-export function calculatePolylineRoadDistanceKm(coordinatesJson: unknown): number {
+function polylineRoadDistanceKm(coordinatesJson: unknown): number {
   let coords: unknown = coordinatesJson;
   if (typeof coords === "string") {
     try {
@@ -265,7 +265,15 @@ export function calculatePolylineRoadDistanceKm(coordinatesJson: unknown): numbe
       Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
     total += R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
-  return Number.isFinite(total) && total > 0 ? Number(total.toFixed(2)) : 0;
+  return Number.isFinite(total) && total > 0 ? total : 0;
+}
+
+export function calculatePolylineRoadDistanceKm(coordinatesJson: unknown): number {
+  return Number(polylineRoadDistanceKm(coordinatesJson).toFixed(2));
+}
+
+export function calculatePolylineRoadDistanceMeters(coordinatesJson: unknown): number {
+  return polylineRoadDistanceKm(coordinatesJson) * 1000;
 }
 
 /**
