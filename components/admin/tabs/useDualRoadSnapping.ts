@@ -146,7 +146,7 @@ export function useDualRoadSnapping(params: UseDualRoadSnappingParams) {
           for (const candidate of routes) {
             const cCoords = candidate?.geometry?.coordinates;
             if (!Array.isArray(cCoords) || cCoords.length < 2) continue;
-            const cConflicts = detectClosedRoadConflicts(cCoords, systemData.floodRoutes || []);
+            const cConflicts = detectClosedRoadConflicts(cCoords, systemData.floodRoutes || [], "FORWARD", undefined, "admin");
             if (cConflicts.length === 0) {
               return { coords: cCoords as [number, number][], distance: Number(candidate.distance) || 0, duration: Number(candidate.duration) || 0, conflicts: [] };
             }
@@ -157,14 +157,14 @@ export function useDualRoadSnapping(params: UseDualRoadSnappingParams) {
             coords: pCoords,
             distance: Number(primary?.distance) || 0,
             duration: Number(primary?.duration) || 0,
-            conflicts: detectClosedRoadConflicts(pCoords, systemData.floodRoutes || []),
+            conflicts: detectClosedRoadConflicts(pCoords, systemData.floodRoutes || [], "FORWARD", undefined, "admin"),
           };
         };
 
         const resolveDetourDirection = async (points: [number, number][]) => {
           const googleRes = await computeGoogleRouteHybrid(points, "TRAFFIC_UNAWARE");
           if (googleRes && googleRes.coords.length >= 2) {
-            const gConflicts = detectClosedRoadConflicts(googleRes.coords, systemData.floodRoutes || []);
+            const gConflicts = detectClosedRoadConflicts(googleRes.coords, systemData.floodRoutes || [], "FORWARD", undefined, "admin");
             if (gConflicts.length === 0 || forceStraightThrough) {
               return { coords: googleRes.coords, distance: googleRes.distanceMeters, duration: googleRes.durationSeconds, conflicts: gConflicts };
             }
@@ -255,7 +255,7 @@ export function useDualRoadSnapping(params: UseDualRoadSnappingParams) {
         }
 
         const fwdConflicts = preserveForward
-          ? detectClosedRoadConflicts(forwardCoords, systemData.floodRoutes || [])
+          ? detectClosedRoadConflicts(forwardCoords, systemData.floodRoutes || [], "FORWARD", undefined, "admin")
           : pickedAB.conflicts;
         const allConflicts = [...fwdConflicts, ...pickedBA.conflicts];
         const uniqueConflictMsgs = Array.from(
@@ -263,9 +263,9 @@ export function useDualRoadSnapping(params: UseDualRoadSnappingParams) {
         );
         setClosedRoadConflicts(uniqueConflictMsgs);
 
-        const fwdPassWarnings = detectPassabilityFloodWarnings(forwardCoords, systemData.floodRoutes || [], "FORWARD");
+        const fwdPassWarnings = detectPassabilityFloodWarnings(forwardCoords, systemData.floodRoutes || [], "FORWARD", undefined, "admin");
         const revPassWarnings = twoWay && pickedBA.coords.length >= 2
-          ? detectPassabilityFloodWarnings(pickedBA.coords, systemData.floodRoutes || [], "REVERSE")
+          ? detectPassabilityFloodWarnings(pickedBA.coords, systemData.floodRoutes || [], "REVERSE", undefined, "admin")
           : [];
         const uniquePassMsgs = Array.from(
           new Set(

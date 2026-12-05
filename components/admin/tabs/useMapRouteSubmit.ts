@@ -425,9 +425,9 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
     }
     if (routeMode === "DETOUR" && !saveAsDraft) {
       // Re-verify against confirmed CLOSED flood routes before allowing public publish
-      const forwardConflicts = detectClosedRoadConflicts(draftCoordinates, systemData.floodRoutes || []);
+      const forwardConflicts = detectClosedRoadConflicts(draftCoordinates, systemData.floodRoutes || [], "FORWARD", undefined, "admin");
       const reverseConflicts = detourDirectionMode === "TWO_WAY" && draftReverseCoordinates.length >= 2
-        ? detectClosedRoadConflicts(draftReverseCoordinates, systemData.floodRoutes || [])
+        ? detectClosedRoadConflicts(draftReverseCoordinates, systemData.floodRoutes || [], "REVERSE", undefined, "admin")
         : [];
       const activeConflicts = [...forwardConflicts, ...reverseConflicts];
       if (activeConflicts.length > 0) {
