@@ -359,67 +359,37 @@ function AdminWorkspace() {
     }
   }, [adminPickMode]);
 
-  // Dragging a numbered waypoint marker on the map immediately re-snaps the road path!
-  const handleWaypointDragged = async (idx: number, newCoord: [number, number]) => {
-    const nextWaypoints = [...draftWaypoints];
+  // Only the latest drag across either direction may update the road preview.
+  const resnapDraggedWaypoint = async (reverse: boolean, idx: number, newCoord: [number, number]) => {
+    const nextWaypoints = [...(reverse ? draftReverseWaypoints : draftWaypoints)];
+    const coordinates = reverse ? draftReverseCoordinates : draftCoordinates;
     nextWaypoints[idx] = newCoord;
-    setDraftWaypoints(nextWaypoints);
-    // Only the latest drag may write its result; older (slower) routing responses are dropped.
+    (reverse ? setDraftReverseWaypoints : setDraftWaypoints)(nextWaypoints);
     const requestId = ++waypointRequestRef.current;
+    if (coordinates.length < 2) return;
 
-    if (draftCoordinates.length >= 2) {
-      const startCoord = draftCoordinates[0];
-      const endCoord = draftCoordinates[draftCoordinates.length - 1];
-      try {
-        let snapped: [number, number][];
-        if (draftMode === "FLOOD") {
-          const points = [startCoord, ...nextWaypoints, endCoord];
-          const segments = await Promise.all(points.slice(1).map((point, index) => snapRouteAction(points[index], point)));
-          if (segments.some((segment) => !segment || segment.length < 2)) throw new Error("ไม่พบแนวทางหลวง");
-          snapped = segments.flatMap((segment, index) => index === 0 ? segment! : segment!.slice(1));
-        } else {
-          snapped = await calculateRoadSnappedRoute(startCoord, endCoord, nextWaypoints);
-        }
-        if (requestId !== waypointRequestRef.current) return;
-        setDraftCoordinates(snapped);
-        showToast(`ปรับดัดแนวเส้นทางที่จุด #${idx + 1} สำเร็จ`);
-      } catch {
-        if (requestId !== waypointRequestRef.current) return;
-        // Keep the last valid preview on screen. Clearing it here made an operator
-        // lose visual context after a transient routing failure while dragging.
-        showToast("คำนวณเส้นทางใหม่ไม่สำเร็จ ระบบคงแนวเส้นเดิมไว้ กรุณาลองอีกครั้ง");
+    const start = coordinates[0], end = coordinates[coordinates.length - 1];
+    try {
+      let snapped: [number, number][];
+      if (draftMode === "FLOOD") {
+        const points = [start, ...nextWaypoints, end];
+        const segments = await Promise.all(points.slice(1).map((point, index) => snapRouteAction(points[index], point)));
+        if (segments.some((segment) => !segment || segment.length < 2)) throw new Error("ไม่พบแนวทางหลวง");
+        snapped = segments.flatMap((segment, index) => index === 0 ? segment! : segment!.slice(1));
+      } else {
+        snapped = await calculateRoadSnappedRoute(start, end, nextWaypoints);
       }
+      if (requestId !== waypointRequestRef.current) return;
+      (reverse ? setDraftReverseCoordinates : setDraftCoordinates)(snapped);
+      showToast(reverse ? `ปรับดัดแนวเส้นขากลับ B→A จุด #R${idx + 1} สำเร็จ` : `ปรับดัดแนวเส้นทางที่จุด #${idx + 1} สำเร็จ`);
+    } catch {
+      if (requestId !== waypointRequestRef.current) return;
+      // Keep the last valid preview when calculations fail.
+      showToast(reverse ? "คำนวณเส้นทางขากลับใหม่ไม่สำเร็จ กรุณาลองอีกครั้ง" : "คำนวณเส้นทางใหม่ไม่สำเร็จ ระบบคงแนวเส้นเดิมไว้ กรุณาลองอีกครั้ง");
     }
   };
-
-  const handleReverseWaypointDragged = async (idx: number, newCoord: [number, number]) => {
-    const nextReverseWaypoints = [...draftReverseWaypoints];
-    nextReverseWaypoints[idx] = newCoord;
-    setDraftReverseWaypoints(nextReverseWaypoints);
-    const requestId = ++waypointRequestRef.current;
-
-    if (draftReverseCoordinates.length >= 2) {
-      const startCoord = draftReverseCoordinates[0];
-      const endCoord = draftReverseCoordinates[draftReverseCoordinates.length - 1];
-      try {
-        let snapped: [number, number][];
-        if (draftMode === "FLOOD") {
-          const points = [startCoord, ...nextReverseWaypoints, endCoord];
-          const segments = await Promise.all(points.slice(1).map((point, index) => snapRouteAction(points[index], point)));
-          if (segments.some((segment) => !segment || segment.length < 2)) throw new Error("ไม่พบแนวทางหลวง");
-          snapped = segments.flatMap((segment, index) => index === 0 ? segment! : segment!.slice(1));
-        } else {
-          snapped = await calculateRoadSnappedRoute(startCoord, endCoord, nextReverseWaypoints);
-        }
-        if (requestId !== waypointRequestRef.current) return;
-        setDraftReverseCoordinates(snapped);
-        showToast(`ปรับดัดแนวเส้นขากลับ B→A จุด #R${idx + 1} สำเร็จ`);
-      } catch {
-        if (requestId !== waypointRequestRef.current) return;
-        showToast("คำนวณเส้นทางขากลับใหม่ไม่สำเร็จ กรุณาลองอีกครั้ง");
-      }
-    }
-  };
+  const handleWaypointDragged = (idx: number, point: [number, number]) => resnapDraggedWaypoint(false, idx, point);
+  const handleReverseWaypointDragged = (idx: number, point: [number, number]) => resnapDraggedWaypoint(true, idx, point);
 
   return (
     <DividedDraftMapContext.Provider value={{ picked: pickedCoordinate, mode: adminPickMode,
