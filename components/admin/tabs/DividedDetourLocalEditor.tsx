@@ -148,6 +148,7 @@ function LocalEndpointInfo({ label, value, update }: { label: string; value: End
 
 export function DividedDetourLocalEditor({ map, shared }: { map: MapState; shared?: SharedSplitWorkspace }) {
   const editorId = useId();
+  const title = shared ? "แก้ทางเลี่ยงแยกฝั่ง" : "แก้ร่างทางเลี่ยงแยกฝั่ง";
   const [active, setActive] = useState<Active | null>(null);
   const [saved, setSaved] = useState<Partial<Record<Side, Draft>>>(() => ({
     forward: shared?.initial.forward?.value,
@@ -295,8 +296,8 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
   const desc = active ? captions[active.side] : null;
   const lineSize = active ? validLine(active.value).length : 0;
   return (
-    <section aria-label="แก้ร่างทางเลี่ยงแยกฝั่ง" className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
-      <h3 className="text-sm font-bold text-slate-100">แก้ร่างทางเลี่ยงแยกฝั่ง</h3>
+    <section aria-label={title} className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
+      <h3 className="text-sm font-bold text-slate-100">{title}</h3>
       <p className="text-xs text-slate-300">{shared
         ? "บันทึกข้อมูลแยกทิศในพื้นที่ทดสอบร่วม ไม่เผยแพร่ข้อมูลจริง"
         : "พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้"}</p>
@@ -316,7 +317,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
               {sideLabel(side)} · {captions[side][0]}
             </button>
             <p className="mt-1 text-xs text-slate-300">
-              {[saved[side]?.start, saved[side]?.end].filter(Boolean).length}/2 หมุด · {Object.values(saved[side]?.endpoints ?? {}).filter(entry => entry.photo).length}/2 รูป
+              {[saved[side]?.start, saved[side]?.end].filter(Boolean).length}/2 หมุด{!shared && ` · ${Object.values(saved[side]?.endpoints ?? {}).filter(entry => entry.photo).length}/2 รูป`}
             </p>
             {saved[side] && <p className="mt-1 text-xs text-slate-300">{shared ? "บันทึกทิศนี้แล้ว" : "เก็บร่างในหน้านี้แล้ว"}</p>}
           </div>
@@ -359,24 +360,24 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
           </fieldset>
           <details className="space-y-2 rounded-lg border border-surface p-2">
             <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-100">กรอกพิกัดแนวเส้นเพิ่มเติม</summary>
-            <button type="button" className={buttonStyle} onClick={() => editGeometry(value => ({ ...value, ...getMapDraft(map, active.side) }))}>
+            {!shared && <button type="button" className={buttonStyle} onClick={() => editGeometry(value => ({ ...value, ...getMapDraft(map, active.side) }))}>
               คัดลอกหมุดและแนวเส้นทิศนี้จากเครื่องมือแผนที่
-            </button>
+            </button>}
             <label className="block text-sm text-slate-200">แนวเส้นร่าง (ละติจูด, ลองจิจูด แยกบรรทัด)
               <textarea className={inputStyle} rows={4} maxLength={14000} value={active.value.path}
                 onFocus={startFieldChange} onBlur={finishFieldChange}
                 onChange={e => write("path", e.currentTarget.value)} />
             </label>
           </details>
-          <div className="grid gap-2 sm:grid-cols-2">
+          {!shared && <div className="grid gap-2 sm:grid-cols-2">
             <LocalEndpointInfo label={desc[1]} value={active.value.endpoints?.start ?? {}} update={patch => updateInfo("start", patch)} />
             <LocalEndpointInfo label={desc[2]} value={active.value.endpoints?.end ?? {}} update={patch => updateInfo("end", patch)} />
-          </div>
+          </div>}
           <label className="block text-sm text-slate-200">หมายเหตุสำหรับทิศนี้
             <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
               onChange={e => write("routeNote", e.currentTarget.value)} />
           </label>
-          <label className="block text-sm text-slate-200">คำแนะนำการเดินทางทิศนี้ (ร่าง)
+          <label className="block text-sm text-slate-200">{shared ? "คำแนะนำการเดินทางทิศนี้" : "คำแนะนำการเดินทางทิศนี้ (ร่าง)"}
             <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
               onChange={e => write("guidance", e.currentTarget.value)} />
           </label>

@@ -73,6 +73,7 @@ export interface MapVisibleIncidentSummary {
 
 interface LongdoGisMapProps {
   systemData: SystemDataPayload;
+  initialBasemap?: "longdo" | "road";
   selectedFloodId: string;
   onSelectFlood: (id: string) => void;
   onOpenFloodDetours?: (id: string) => void;
@@ -144,6 +145,7 @@ const subscribeTerrainPreview = () => () => {};
 
 export function LongdoGisMap({
   systemData,
+  initialBasemap = "longdo",
   selectedFloodId,
   onSelectFlood,
   onOpenFloodDetours,
@@ -219,7 +221,8 @@ export function LongdoGisMap({
   const detourLinesRef = useRef<Array<AnimatedLineEntry & { id: string; filterOpacity: number }>>([]);
   const userLocationMarkerRef = useRef<any>(null);
   const baseLayersRef = useRef<Partial<Record<MapBaseKey, import("leaflet").TileLayer>>>({});
-  const currentBaseKeyRef = useRef<MapBaseKey>("longdo");
+  const initialBasemapRef = useRef(initialBasemap);
+  const currentBaseKeyRef = useRef<MapBaseKey>(initialBasemap);
   const cancelBaseMapLoadRef = useRef<(() => void) | null>(null);
   const stopLongdoVectorRef = useRef<LongdoVectorStage | null>(null);
   const warmLongdoVectorRef = useRef<LongdoVectorStage | null>(null);
@@ -228,7 +231,7 @@ export function LongdoGisMap({
   const terrainPreview = useSyncExternalStore(subscribeTerrainPreview, readTerrainPreview, noTerrainPreview);
   const longdoVectorPreview = useSyncExternalStore(subscribeTerrainPreview, readLongdoVectorPreview, noTerrainPreview);
   const combinedBasemapPreview = useSyncExternalStore(subscribeTerrainPreview, readCombinedBasemapMode, noTerrainPreview);
-  const [activeBaseMap, setActiveBaseMap] = useState<MapBaseKey>("longdo");
+  const [activeBaseMap, setActiveBaseMap] = useState<MapBaseKey>(initialBasemap);
   const [pendingBaseMap, setPendingBaseMap] = useState<MapBaseKey | null>(null);
   const [baseMapStatus, setBaseMapStatus] = useState<string | null>(null);
   const [isLayerControlCollapsed, setIsLayerControlCollapsed] = useState(true);
@@ -449,7 +452,7 @@ export function LongdoGisMap({
           ),
         };
 
-        baseLayers.longdo.addTo(map);
+        baseLayers[initialBasemapRef.current].addTo(map);
         baseLayersRef.current = baseLayers;
         leafletMapRef.current = map;
 

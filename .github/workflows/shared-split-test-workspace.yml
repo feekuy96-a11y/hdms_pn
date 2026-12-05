@@ -1,0 +1,42 @@
+name: Shared split test workspace
+on:
+  pull_request:
+    paths: ['.github/workflows/shared-split-test-workspace.yml','supabase/functions/hdms-split-test-workspace/**','supabase/migrations/*_split_test_workspace.sql','tools/shared-split-detour-fixture/**','app/admin/page.tsx','components/admin/tabs/*Split*','tests/e2e/hosted-split-test-workspace.spec.ts']
+permissions:
+  contents: read
+jobs:
+  rehearsal:
+    if: startsWith(github.head_ref, 'dot/wave1a-shared-split-') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED: "1"
+      PLAYWRIGHT_STATIC: "1"
+      BASE_PATH: /hdms_pn
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls;'
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205210000_split_test_workspace.sql -f tools/shared-split-detour-fixture/hosted-check.sql
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check supabase/functions/hdms-split-test-workspace/index.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tools/shared-split-detour-fixture/hosted-transport.test.mjs
+      - run: npm ci
+      - run: npm run build:pages
+      - run: node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/hosted-split-test-workspace.spec.ts --retries=0
