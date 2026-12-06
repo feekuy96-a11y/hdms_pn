@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { ActionButton } from "@/components/admin/ui";
-import { DividedDraftMapContext, localDraftPickMode, type DraftPick, type DraftVertex } from "./divided-detour-local-map";
+import { DividedDraftMapContext, localDraftPickMode, type DraftMapOverlay, type DraftPick, type DraftVertex } from "./divided-detour-local-map";
 
 type Num = number | string;
 type XY = [number, number];
@@ -10,7 +10,9 @@ type PhysicalSide = "left" | "right";
 type Point = "" | string;
 type Endpoint = "start" | "end";
 type EndpointInfo = { photo?: File; note?: string };
-type Draft = { start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
+export const testTurnLabels = { left: "เลี้ยวซ้าย", right: "เลี้ยวขวา", uturn: "กลับรถ" } as const;
+export type TestTurn = { point: string; kind: keyof typeof testTurnLabels };
+type Draft = { turns?: TestTurn[]; start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
 type Geometry = Pick<Draft, "start" | "end" | "path">;
 type SharedSplitSide = { value: Draft; revision: number };
 export type SharedSplitWorkspace = {
@@ -171,9 +173,17 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
   const bridge = useContext(DividedDraftMapContext);
   const setOverlay = bridge?.setOverlay, setMode = bridge?.setMode;
   const mapMode = bridge?.mode, picked = bridge?.picked;
-  const pending = useRef<{ endpoint: "start" | "end"; before?: DraftPick | null } | null>(null);
-  const beginPick = (endpoint: "start" | "end") => {
-    pending.current = { endpoint, before: picked };
+  const pending = useRef<{ target: Endpoint | number; before?: DraftPick | null } | null>(null);
+  const editTurn = useCallback((index: number, patch: Partial<TestTurn>) => {
+    if (saveInFlight.current) return;
+    setActive(current => {
+      if (!current) return current;
+      const turns = (current.value.turns ?? []).map((turn, i) => i === index ? { ...turn, ...patch } : turn);
+      return { ...current, value: { ...current.value, turns } };
+    });
+  }, []);
+  const beginPick = (target: Endpoint | number) => {
+    pending.current = { target, before: picked };
     setMode?.(localDraftPickMode);
   };
   const close = () => {
@@ -183,7 +193,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
     setActive(null);
   };
   const saveSide = async () => {
-    if (!active || !draftIsValid(active.value) || saveInFlight.current) return;
+    if (!active || !draftIsValid(active.value) || active.value.turns?.some(t => !coordinates(t.point)) || saveInFlight.current) return;
     const { side, value } = active;
     if (shared) {
       // The in-page draft validator also permits partial work; shared saves need a complete route.
@@ -234,15 +244,24 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
     if (!request) return;
     if (picked && picked !== request.before && picked.mode === localDraftPickMode) {
       pending.current = null;
-      startTransition(() => editGeometry(value => updateLocalDraftPin(value, request.endpoint, picked.lat, picked.lon)));
+      const { target } = request;
+      startTransition(() => {
+        if (typeof target === "number") editTurn(target, { point: anchor(picked.lat, picked.lon) });
+        else editGeometry(value => updateLocalDraftPin(value, target, picked.lat, picked.lon));
+      });
     } else if (mapMode !== localDraftPickMode) pending.current = null;
-  }, [picked, mapMode, editGeometry]);
+  }, [picked, mapMode, editGeometry, editTurn]);
 
   useEffect(() => {
     if (!active || !setOverlay) return;
-    const marks = (["start", "end"] as const).flatMap((end, index) => {
+    const marks: DraftMapOverlay["markers"] = (["start", "end"] as const).flatMap((end, index) => {
       const point = coordinates(active.value[end]);
       return point ? [{ lat: point[1], lon: point[0], label: active.side === "forward" ? (index === 0 ? "A" : "B") : (index === 0 ? "B" : "A"), mode: localDraftPickMode }] : [];
+    });
+    active.value.turns?.forEach((turn, i) => {
+      const coordinate = coordinates(turn.point);
+      if (coordinate) marks.push({ lat: coordinate[1], lon: coordinate[0], label: String(i + 1),
+        mode: localDraftPickMode, draggable: false });
     });
     setOverlay({
       channel: active.side === "reverse" && map.detourDirectionMode === "TWO_WAY" ? "reverse" : "primary",
@@ -381,10 +400,40 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
             <textarea className={inputStyle} rows={2} maxLength={2000} value={active.value.guidance ?? ""}
               onChange={e => write("guidance", e.currentTarget.value)} />
           </label>
+          {shared && <fieldset className="space-y-2 rounded-lg border border-surface p-2">
+            <legend className="px-1 text-sm font-bold text-slate-100">จุดเลี้ยวและกลับรถ · {desc[0]}</legend>
+            {(active.value.turns ?? []).map((turn, i) => (
+              <div key={i} className="grid gap-1 rounded-lg border border-surface p-2">
+                <label className="text-sm text-slate-200">ชนิดจุดที่ {i + 1}
+                  <select className={inputStyle} value={turn.kind}
+                    onChange={e => editTurn(i, { kind: e.currentTarget.value as TestTurn["kind"] })}>
+                    {Object.entries(testTurnLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                  </select>
+                </label>
+                <label className="text-sm text-slate-200">พิกัดจุดเลี้ยวที่ {i + 1}
+                  <input className={inputStyle} value={turn.point} maxLength={36}
+                    onChange={e => editTurn(i, { point: e.currentTarget.value })} placeholder="ละติจูด, ลองจิจูด" />
+                </label>
+                <div className="flex flex-wrap gap-1">
+                  <button type="button" className={buttonStyle} onClick={() => beginPick(i)}>ปักจุดที่ {i + 1} บนแผนที่</button>
+                  <button type="button" className={buttonStyle} onClick={() => {
+                    if (typeof pending.current?.target === "number") { pending.current = null; setMode?.(null); }
+                    setActive(current => current ? { ...current, value: { ...current.value,
+                      turns: current.value.turns?.filter((_, index) => index !== i) } } : current);
+                  }}>ลบจุดที่ {i + 1}</button>
+                </div>
+              </div>
+            ))}
+            <button type="button" className={buttonStyle} disabled={(active.value.turns?.length ?? 0) >= 20}
+              onClick={() => setActive(current => current ? { ...current, value: { ...current.value,
+                turns: [...(current.value.turns ?? []), { point: "", kind: "left" }] } } : current)}>เพิ่มจุดเลี้ยว</button>
+            {active.value.turns?.some(t => !coordinates(t.point)) &&
+              <p role="status" className="text-xs text-amber-200">กรอกพิกัดหรือปักหมุดให้ครบก่อนบันทึก</p>}
+          </fieldset>}
           {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonStyle}
-              disabled={!draftIsValid(active.value) || !!shared && validLine(active.value).length < 2}
+              disabled={!draftIsValid(active.value) || active.value.turns?.some(t => !coordinates(t.point)) || !!shared && validLine(active.value).length < 2}
               onClick={() => void saveSide()}>{saving ? "กำลังบันทึก" : shared ? "บันทึกทิศนี้" : "เก็บร่างทิศนี้ในหน้านี้"}</button>
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>
