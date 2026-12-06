@@ -8,7 +8,7 @@ import { Waves, Map, Maximize2, Minimize2, Phone, Route, Search, X } from "lucid
 import type { DetourRoute, FloodRoute } from "@/db/default-data";
 import type { StatusColor } from "@/lib/traffic-presentation";
 import { SituationSummary } from "@/components/public/SituationSummary";
-import { PUBLIC_READ_MESSAGES, type PublicReadState } from "./public-read-state";
+import type { PublicReadState } from "./public-read-state";
 import glass from "./CitizenMobileGlass.module.css";
 import { PublicListFilterSummary } from "./PublicListFilterSummary";
 import { FloodReportGroups } from "@/components/public/FloodReportGroups";
@@ -47,8 +47,7 @@ export interface MobileCitizenDrawerProps {
   handleOpenFloodDetourSection: (flood: FloodRoute) => void;
   detourList: React.ReactNode;
   readState: PublicReadState;
-  fetchedAtLabel: string | null;
-  latestReportLabel: string | null;
+  sidebarReadStatus: React.ReactNode;
   hasCounts: boolean;
   refetch: () => Promise<unknown> | void;
 }
@@ -86,8 +85,7 @@ export function MobileCitizenDrawer({
   handleOpenFloodDetourSection,
   detourList,
   readState,
-  fetchedAtLabel,
-  latestReportLabel,
+  sidebarReadStatus,
   hasCounts,
   refetch,
 }: MobileCitizenDrawerProps) {
@@ -297,11 +295,7 @@ export function MobileCitizenDrawer({
             </div>
             {mobileDrawerStage !== "peek" && (
               <div className="space-y-2.5 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-                {readState !== "ready" && <p className="text-xs text-slate-300" role="status">{PUBLIC_READ_MESSAGES[readState]}</p>}
-                {fetchedAtLabel && <p className="text-xs text-slate-300">
-                  ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)
-                  {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุดจากทุกจุด {latestReportLabel} น.</>}
-                </p>}
+                {sidebarReadStatus}
                 {sidebarTab === "FLOOD" && (
                   <section aria-label="รายการน้ำท่วม" className="space-y-2">
                     <FloodReportGroups
