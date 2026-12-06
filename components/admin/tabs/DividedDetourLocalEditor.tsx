@@ -15,6 +15,8 @@ export type TestTurn = { point: string; kind: keyof typeof testTurnLabels };
 type Draft = { turns?: TestTurn[]; start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
 type Geometry = Pick<Draft, "start" | "end" | "path">;
 type SharedSplitSide = { value: Draft; revision: number };
+export class SplitSaveConflict extends Error {}
+
 export type SharedSplitWorkspace = {
   initial: Partial<Record<Side, SharedSplitSide>>;
   save(input: { direction: Side; expectedRevision: number; value: Draft }): Promise<{ direction: Side; revision: number }>;
@@ -159,7 +161,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
   const revisions = useRef({ forward: shared?.initial.forward?.revision ?? 0, reverse: shared?.initial.reverse?.revision ?? 0 });
   const saveInFlight = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [saveError, setSaveError] = useState<"conflict" | "error" | null>(null);
   const [chosenSide, setChosenSide] = useState<PhysicalSide | "">("");
   const directions = availableSides(map.detourDirectionMode);
   const sideLabel = (side: Side) => {
@@ -201,13 +203,13 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
       const expectedRevision = revisions.current[side];
       saveInFlight.current = true;
       setSaving(true);
-      setSaveError(false);
+      setSaveError(null);
       try {
         const receipt = await shared.save({ direction: side, expectedRevision, value });
         if (receipt.direction !== side || receipt.revision !== expectedRevision + 1) throw new Error("Unexpected save receipt");
         revisions.current[side] = receipt.revision;
-      } catch {
-        setSaveError(true);
+      } catch (error) {
+        setSaveError(error instanceof SplitSaveConflict ? "conflict" : "error");
         return;
       } finally {
         saveInFlight.current = false;
@@ -274,7 +276,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
     if (pending.current) { pending.current = null; setMode?.(null); }
   }, [setMode]);
   const open = (side: Side) => {
-    setSaveError(false);
+    setSaveError(null);
     const value = saved[side] ?? getMapDraft(map, side);
     fieldBefore.current = null;
     setActive({ side, value, original: geometryOf(value), past: [], future: [] });
@@ -435,7 +437,9 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
               onClick={() => void saveSide()}>{saving ? "กำลังบันทึก" : shared ? "บันทึกทิศนี้" : "เก็บร่างทิศนี้ในหน้านี้"}</button>
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>
-          {saveError && <p role="alert">ยังไม่บันทึกการแก้ไขของคุณ กรุณาตรวจข้อมูลที่ระบบบันทึกล่าสุดก่อนลองใหม่</p>}
+          {saveError && <p role="alert">{saveError === "conflict"
+            ? "มีการบันทึกทิศนี้จากอีกหน้าหนึ่งแล้ว การแก้ไขของคุณยังอยู่บนฟอร์มและไม่ได้เขียนทับข้อมูลล่าสุด คัดลอกข้อมูลที่ต้องการเก็บก่อนโหลดหน้าใหม่เพื่อดูข้อมูลล่าสุด"
+            : "ยังไม่บันทึกการแก้ไขของคุณ กรุณาตรวจข้อมูลที่ระบบบันทึกล่าสุดก่อนลองใหม่"}</p>}
           </fieldset>
         </section>
       )}

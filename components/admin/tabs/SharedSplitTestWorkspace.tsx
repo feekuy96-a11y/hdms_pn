@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { INITIAL_SYSTEM_DATA } from "@/db/default-data";
 import { SharedOperationalMap } from "@/components/map/SharedOperationalMap";
-import { DividedDetourLocalEditor, testTurnLabels, type SharedSplitWorkspace, type TestTurn } from "./DividedDetourLocalEditor";
+import { DividedDetourLocalEditor, SplitSaveConflict, testTurnLabels, type SharedSplitWorkspace, type TestTurn } from "./DividedDetourLocalEditor";
 import { DividedDraftMapContext, type DraftMapOverlay, type DraftPick } from "./divided-detour-local-map";
 
 const directions = ["forward", "reverse"] as const;
@@ -79,6 +79,7 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
       body: JSON.stringify({ direction, expectedRevision, value: { start, end, path, routeNote, guidance, turns } }),
       signal: AbortSignal.timeout(10000),
     });
+    if (response.status === 409) throw new SplitSaveConflict();
     if (!response.ok) throw new Error("Save failed");
     const receipt = await response.json();
     if (receipt.direction === direction && receipt.revision === expectedRevision + 1) {
