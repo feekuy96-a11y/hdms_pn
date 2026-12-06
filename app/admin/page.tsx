@@ -260,8 +260,10 @@ function AdminWorkspace() {
     queryKey: ["dohAdminOperational"],
     queryFn: async () => await getAdminOperationalDataAction(),
     enabled: bootstrapQuery.isSuccess,
-    staleTime: 0,
+    // Bootstrap already populated this cache; refresh only through the existing live triggers.
+    staleTime: Infinity,
     refetchOnMount: false,
+    refetchOnReconnect: "always",
     refetchInterval: isPollingActive ? 30 * 60 * 1000 : false,
     refetchIntervalInBackground: false,
   });
