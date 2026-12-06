@@ -36,3 +36,21 @@ test("service errors and stale saves produce honest responses", async () => {
     assert.doesNotMatch(await response.text(),/internal/);
   }
 });
+
+test("route turns accept only bounded synthetic positions and known types", async () => {
+  const all = [];
+  const handler = createHandler(origin, args => {
+    all.push(args);
+    return Response.json({direction:args.p_direction,revision:1});
+  });
+  const mark = {point:"6.805,101.405",kind:"uturn"};
+  const body = turns => ({...save,value:{...save.value,turns}});
+  for (const bad of [[{...mark,kind:"unknown"}],[{...mark,point:"91, 101"}],[{...mark,text:"internal"}], Array(21).fill(mark)]) {
+    assert.equal((await run(handler,{body:body(bad)})).status,400);
+  }
+  assert.equal(all.length,0);
+  assert.equal((await run(handler,{body:body([mark])})).status,200);
+  assert.deepEqual(all[0].p_value.turns,[{point:"6.805, 101.405",kind:"uturn"}]);
+  assert.equal((await run(handler,{body:body([])})).status,200);
+  assert.deepEqual(all[1].p_value.turns,[]);
+});
