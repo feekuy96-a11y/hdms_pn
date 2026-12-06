@@ -16,6 +16,7 @@ import {
 } from "@/lib/detour-presentation";
 import type { LinkedFloodEventEntry } from "@/lib/event-detour-links";
 import { extractDirectionalAdvice, splitDetourAdviceByDirection } from "@/lib/gis-utils";
+import { AdminPublishedDetourComparison } from "./AdminPublishedDetourComparison";
 
 export interface DetourViewModalProps {
   viewingDetour: DetourRoute | null;
@@ -223,6 +224,12 @@ export function DetourViewModal({
             {adviceText ? <AdviceText text={adviceText} /> : "ไม่มีคำแนะนำการเดินทางเฉพาะทิศทาง"}
           </div>
         </div>
+
+        <AdminPublishedDetourComparison
+          key={`${viewingDetour.id}:${viewingDetour.updated_at}:${viewingDetour.geometry_revision}:${viewingDetourDir}`}
+          routeId={viewingDetour.id}
+          direction={viewingDetourDir}
+        />
 
         {/* Google Maps Test Navigation */}
         <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
