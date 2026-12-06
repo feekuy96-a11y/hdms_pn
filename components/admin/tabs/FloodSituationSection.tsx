@@ -2,7 +2,7 @@
 
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
-import { FormSection } from "@/components/admin/ui";
+import { ADMIN_TRAFFIC_STATUS_OPTIONS, FormSection } from "@/components/admin/ui";
 import { ThaiIncidentDateTimePicker } from "@/components/admin/ThaiIncidentDateTimePicker";
 import { SAFETY_MEASURES, RoadSideType } from "@/lib/constants";
 import {
@@ -15,7 +15,6 @@ import {
   FloodPhotoItem,
 } from "@/lib/flood-event-schema";
 import {
-  TRAFFIC_STATUS_OPTIONS,
 } from "@/lib/traffic-presentation";
 import { FloodSaveError, type FloodSaveValidation } from "./flood-save-validation";
 import { Camera, Trash2 } from "lucide-react";
@@ -269,9 +268,7 @@ export function FloodSituationSection({
                     onChange={(e: any) => side.setStatus(e.target.value)}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white"
                   >
-                    {TRAFFIC_STATUS_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
+                    {ADMIN_TRAFFIC_STATUS_OPTIONS}
                   </SearchableSelect>
                 </div>
               </div>
@@ -316,9 +313,7 @@ export function FloodSituationSection({
               onChange={(e: any) => setRouteStatus(e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
             >
-              {TRAFFIC_STATUS_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
+              {ADMIN_TRAFFIC_STATUS_OPTIONS}
             </SearchableSelect>
           </div>
         </div>

@@ -746,7 +746,9 @@ test("incident registry hides event codes, verifies complete saves, uses map flo
   const quickDialog = page.getByRole("dialog", { name: "อัปเดตระดับน้ำ" });
   await quickDialog.getByRole("combobox", { name: /สถานะการจราจร.*เจ้าหน้าที่ยืนยัน/ }).click();
   const confirmedChoices = quickDialog.getByRole("listbox");
-  await expect(confirmedChoices.getByRole("option", { name: "รอตรวจสอบสถานะ" })).toHaveCount(0);
+  await expect(confirmedChoices.getByRole("option")).toHaveText([
+    "ผ่านได้ปกติ", "รถทุกชนิดผ่านได้แต่ไม่สะดวก", "รถเล็กผ่านได้ ๑ ช่องทาง", "รถเล็กผ่านไม่ได้", "ผ่านไม่ได้",
+  ]);
   await confirmedChoices.getByRole("option", { name: "ผ่านได้ปกติ", exact: true }).click();
   await quickDialog.getByRole("button", { name: "บันทึกการอัปเดต" }).click();
   await page.keyboard.press("Escape");

@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TRAFFIC_STATUS_OPTIONS } from "@/components/admin/ui";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React from "react";
 import { Merge, Split } from "lucide-react";
@@ -7,7 +8,6 @@ import type { FloodRoute } from "@/db/default-data";
 import { parseFloodDirectionMeta } from "@/lib/flood-event-schema";
 import {
   deriveTrafficStatusFromWaterLevel,
-  TRAFFIC_STATUS_OPTIONS,
 } from "@/lib/traffic-presentation";
 
 interface DialogAccessibilityHandle {
@@ -141,11 +141,7 @@ export function IncidentActionModals({
                   onChange={(e) => setNewTrafficStatus(e.target.value as FloodRoute["traffic_status"])}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"
                 >
-                  {TRAFFIC_STATUS_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
+                  {ADMIN_TRAFFIC_STATUS_OPTIONS}
                 </SearchableSelect>
               </div>
               <div>
@@ -255,11 +251,7 @@ export function IncidentActionModals({
                     onChange={(e) => setSplitNewTrafficStatus(e.target.value as FloodRoute["traffic_status"])}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-white text-xs"
                   >
-                    {TRAFFIC_STATUS_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
+                    {ADMIN_TRAFFIC_STATUS_OPTIONS}
                   </SearchableSelect>
                 </div>
               </div>
