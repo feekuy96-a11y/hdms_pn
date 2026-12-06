@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_TRAFFIC_STATUS_OPTIONS } from "@/components/admin/ui";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import type { AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 
@@ -33,7 +34,7 @@ import {
   floodImpactSummaryLabel,
 } from "@/lib/flood-event-schema";
 import {
-  getTrafficPresentation, TRAFFIC_STATUS_OPTIONS, deriveTrafficStatusFromWaterLevel,
+  getTrafficPresentation, deriveTrafficStatusFromWaterLevel,
   formatRelativeUpdateTime,
 } from "@/lib/traffic-presentation";
 import { getLinkedDetoursForFlood } from "@/lib/event-detour-links";
@@ -264,11 +265,7 @@ export function IncidentRegistryTab({
             className="min-h-10 bg-surface-card border border-surface rounded-xl px-3 py-1.5 text-xs text-white focus:border-amber-400 focus:outline-none"
           >
             <option value="ALL">ทุกสถานะจราจร</option>
-            {TRAFFIC_STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
+            {ADMIN_TRAFFIC_STATUS_OPTIONS}
           </SearchableSelect>
 
           <SearchableSelect aria-label="กรองตามหมวดทางหลวง" value={subdivisionFilter}
@@ -524,11 +521,7 @@ export function IncidentRegistryTab({
                                     }
                                     className="h-7 rounded border border-slate-600 bg-slate-950 px-2 text-[11px] font-semibold text-white focus:border-amber-400 focus:outline-none"
                                   >
-                                    {TRAFFIC_STATUS_OPTIONS.map((opt) => (
-                                      <option key={opt.value} value={opt.value}>
-                                        {opt.label}
-                                      </option>
-                                    ))}
+                                    {ADMIN_TRAFFIC_STATUS_OPTIONS}
                                   </SearchableSelect>
                                   <button
                                     type="submit"
