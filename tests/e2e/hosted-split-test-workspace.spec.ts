@@ -80,6 +80,16 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await expect(forward).toHaveCount(0);
     await expect(display.locator(".leaflet-marker-draggable")).toHaveCount(0);
     await expect(display.getByText("แก้ทางเลี่ยงแยกฝั่ง", { exact: true })).toHaveCount(0);
+    // Another editor has saved this direction since the current tab loaded it.
+    rows.forward = { ...rows.forward, revision: 2 };
+    const reverseBeforeConflict = structuredClone(rows.reverse);
+    await page.getByRole("button", { name: /ซ้ายทาง.*A → B/ }).click();
+    await page.getByRole("textbox", { name: /^ต้นทาง A / }).fill("6.851, 101.491");
+    await page.getByRole("button", { name: "บันทึกทิศนี้", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "มีการบันทึกทิศนี้จากอีกหน้าหนึ่งแล้ว" })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /^ต้นทาง A / })).toHaveValue("6.851, 101.491");
+    expect(rows.forward.revision).toBe(2);
+    expect(rows.reverse).toEqual(reverseBeforeConflict);
     const reader = await other.newPage();
     await reader.goto(edit.href);
     await reader.getByText("แก้ทางเลี่ยงแยกฝั่ง", {exact:true}).waitFor();
