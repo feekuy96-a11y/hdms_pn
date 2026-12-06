@@ -283,6 +283,13 @@ export default function HomePage() {
   const timeFormatter = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" });
   const fetchedAtLabel = dataUpdatedAt > 0 ? timeFormatter.format(dataUpdatedAt) : null;
   const latestReportLabel = latestReportMs !== null ? timeFormatter.format(latestReportMs) : null;
+  const sidebarReadStatus = <>
+    {readState !== "ready" && <p className="text-xs text-slate-300" role="status">{PUBLIC_READ_MESSAGES[readState]}</p>}
+    {fetchedAtLabel && <p className="text-xs text-slate-300">
+      ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)
+      {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุดจากทุกจุด {latestReportLabel} น.</>}
+    </p>}
+  </>;
   const savedDisplayLabel = showingSavedDisplay && fetchedAtLabel
     ? `ข้อมูลที่บันทึกไว้เมื่อ ${fetchedAtLabel} น. ไม่ใช่สถานการณ์ปัจจุบัน โปรดตรวจสอบก่อนเดินทาง` : null;
   const showCounts = readState === "ready" || (readState === "stale" && (systemData.floodRoutes.length > 0 || systemData.detourRoutes.length > 0));
@@ -746,11 +753,7 @@ export default function HomePage() {
 
           {/* Incident & Detour Cards Scrollable List */}
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5 hdms-themed-scrollbar">
-            {readState !== "ready" && <p className="text-xs text-slate-300" role="status">{PUBLIC_READ_MESSAGES[readState]}</p>}
-            {fetchedAtLabel && <p className="text-xs text-slate-300">
-              ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)
-              {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุดจากทุกจุด {latestReportLabel} น.</>}
-            </p>}
+            {sidebarReadStatus}
             {sidebarTab === "DETOUR" && showCounts && detourList}
             {sidebarTab === "FLOOD" && (
               <>
@@ -943,8 +946,7 @@ export default function HomePage() {
             handleOpenFloodDetourSection={(flood) => handleSelectFlood(flood, true, true)}
             detourList={detourList}
             readState={readState}
-            fetchedAtLabel={fetchedAtLabel}
-            latestReportLabel={latestReportLabel}
+            sidebarReadStatus={sidebarReadStatus}
             hasCounts={showCounts}
             refetch={refetch}
           />
