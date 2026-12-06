@@ -317,9 +317,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
   return (
     <section aria-label={title} className="space-y-2 rounded-xl border border-surface bg-surface-panel p-3">
       <h3 className="text-sm font-bold text-slate-100">{title}</h3>
-      <p className="text-xs text-slate-300">{shared
-        ? "บันทึกข้อมูลแยกทิศในพื้นที่ทดสอบร่วม ไม่เผยแพร่ข้อมูลจริง"
-        : "พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้"}</p>
+      {!shared && <p className="text-xs text-slate-300">พรีวิวสำหรับฝึกแก้แยกทิศ ร่างอยู่ในหน้านี้เท่านั้น ไม่เผยแพร่หรือบันทึกขึ้นระบบ และหายเมื่อออกจากโหมดนี้</p>}
       <label className="block text-sm text-slate-200">ฝั่งถนนจริงของทิศ {captions[directions[0]][0]}
         <select className={inputStyle} value={chosenSide} disabled={active !== null}
           onChange={e => setChosenSide(e.currentTarget.value as PhysicalSide | "")}>
@@ -343,7 +341,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
         ))}
       </div>
       {active && desc && (
-        <section id={editorId} aria-label={`แผงแก้ร่างทิศ ${desc[0]}`} onKeyDown={e => {
+        <section id={editorId} aria-label={`${shared ? "แผงแก้ทิศ" : "แผงแก้ร่างทิศ"} ${desc[0]}`} onKeyDown={e => {
           if (e.key === "Escape" && !saveInFlight.current) { e.preventDefault(); close(); }
         }} className="space-y-2 rounded-lg border border-amber-400/60 bg-surface-card p-3">
           <fieldset disabled={saving} className="min-w-0 space-y-2">
@@ -382,7 +380,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
             {!shared && <button type="button" className={buttonStyle} onClick={() => editGeometry(value => ({ ...value, ...getMapDraft(map, active.side) }))}>
               คัดลอกหมุดและแนวเส้นทิศนี้จากเครื่องมือแผนที่
             </button>}
-            <label className="block text-sm text-slate-200">แนวเส้นร่าง (ละติจูด, ลองจิจูด แยกบรรทัด)
+            <label className="block text-sm text-slate-200">{shared ? "แนวเส้น" : "แนวเส้นร่าง"} (ละติจูด, ลองจิจูด แยกบรรทัด)
               <textarea className={inputStyle} rows={4} maxLength={14000} value={active.value.path}
                 onFocus={startFieldChange} onBlur={finishFieldChange}
                 onChange={e => write("path", e.currentTarget.value)} />
