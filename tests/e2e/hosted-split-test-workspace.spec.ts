@@ -5,7 +5,7 @@ test("shared split edit refreshes an already-open read-only map without overwrit
   test.skip(process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED !== "1", "Isolated split workspace build only");
   if (!baseURL) throw new Error("test base URL required");
   const origin = new URL(baseURL).origin;
-  const rows: Record<string, {revision:number; value:{start:string;end:string;path:string;text?:string}}> = {};
+  const rows: Record<string, {revision:number; value:{start:string;end:string;path:string;turns?:Array<{point:string;kind:string}>}}> = {};
   const handler = createHandler(origin, (input: Record<string, string | number | object>) => {
     const direction = input.p_direction as string;
     if (input.p_op === "save") {
@@ -15,7 +15,7 @@ test("shared split edit refreshes an already-open read-only map without overwrit
       return Response.json({direction,revision});
     }
     return Response.json(input.p_op === "display"
-      ? Object.fromEntries(Object.entries(rows).map(([side,{value:{start,end,path}}]) => [side,{start,end,path}]))
+      ? Object.fromEntries(Object.entries(rows).map(([side,{value:{start,end,path,turns}}]) => [side,{start,end,path,turns}]))
       : rows);
   });
   const intercept = async (ctx: typeof context) => {
@@ -36,8 +36,7 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     const display = await other.newPage();
     // Model a second device with a visible map while the editor is active.
     await display.addInitScript(() => Object.defineProperty(document, "hidden", { configurable: true, value: false }));
-    const displayUrl = new URL(edit.href);
-    displayUrl.searchParams.set("view", "map");
+    const displayUrl = new URL(`${process.env.BASE_PATH ?? ""}/test-map/`, baseURL);
     await display.goto(displayUrl.href);
     await expect(display.getByRole("heading", { name: "แผนที่ทางเลี่ยงแยกทิศ" })).toBeVisible();
     const forward = display.locator(".doh-draft-endpoint");
@@ -50,6 +49,8 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await page.getByRole("button",{name:/ซ้ายทาง.*A → B/}).click();
     await page.getByRole("textbox",{name:/^ต้นทาง A /}).fill("6.85, 101.49");
     await page.getByRole("textbox",{name:/^ปลายทาง B /}).fill("6.86, 101.50");
+    await page.getByRole("button",{name:"เพิ่มจุดเลี้ยว"}).click();
+    await page.getByRole("textbox",{name:"พิกัดจุดเลี้ยวที่ 1"}).fill("6.855, 101.495");
     await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
     await expect(page.getByText("บันทึกทิศนี้แล้ว",{exact:true})).toHaveCount(1);
     await expect(forward).toHaveCount(2, { timeout: 10000 });
@@ -57,10 +58,21 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await page.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
     await page.getByRole("textbox",{name:/^ต้นทาง B /}).fill("6.87, 101.51");
     await page.getByRole("textbox",{name:/^ปลายทาง A /}).fill("6.83, 101.47");
+    await page.getByRole("button",{name:"เพิ่มจุดเลี้ยว"}).click();
+    await page.getByRole("combobox",{name:"ชนิดจุดที่ 1"}).selectOption("uturn");
+    await page.getByRole("textbox",{name:"พิกัดจุดเลี้ยวที่ 1"}).fill("6.84, 101.48");
     await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
     await expect(page.getByText("บันทึกทิศนี้แล้ว",{exact:true})).toHaveCount(2);
     await expect(reverse).toHaveCount(2, { timeout: 10000 });
     await expect(forward).toHaveCount(2);
+    await display.getByRole("button", { name: "โฟกัส A → B" }).click();
+    await expect(display.locator(".hdms-draft-detour-turn")).toHaveCount(1);
+    await expect(display.getByRole("list",{name:"รายการจุดเลี้ยว"})).toHaveText("เลี้ยวซ้าย");
+    await expect(reverse).toHaveCount(0);
+    await display.getByRole("button", { name: "โฟกัส B → A" }).click();
+    await expect(display.locator(".hdms-draft-detour-turn")).toHaveCount(1);
+    await expect(display.getByRole("list",{name:"รายการจุดเลี้ยว"})).toHaveText("กลับรถ");
+    await expect(forward).toHaveCount(0);
     await expect(display.locator(".leaflet-marker-draggable")).toHaveCount(0);
     await expect(display.getByText("แก้ทางเลี่ยงแยกฝั่ง", { exact: true })).toHaveCount(0);
     const reader = await other.newPage();
@@ -72,5 +84,7 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await reader.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
     await reader.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
     await expect(reader.getByRole("textbox",{name:/^ต้นทาง B /})).toHaveValue("6.87, 101.51");
+    await expect(reader.getByRole("combobox",{name:"ชนิดจุดที่ 1"})).toHaveValue("uturn");
+    await expect(reader.getByRole("textbox",{name:"พิกัดจุดเลี้ยวที่ 1"})).toHaveValue("6.84, 101.48");
   } finally { await other.close(); }
 });
