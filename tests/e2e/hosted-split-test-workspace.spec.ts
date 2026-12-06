@@ -39,14 +39,15 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     const displayUrl = new URL(`${process.env.BASE_PATH ?? ""}/detour-map/`, baseURL);
     await display.goto(displayUrl.href);
     await expect(display.getByRole("heading", { name: "แผนที่ทางเลี่ยงแยกทิศ" })).toBeVisible();
-    await expect(display.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง/);
+    await expect(display.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง|ทดลอง|พรีวิว/);
+    await expect(display.getByRole("button",{name:"ซูมเข้า"})).toBeVisible();
     const forward = display.locator(".doh-draft-endpoint");
     const reverse = display.locator(".doh-draft-rev-endpoint");
     await expect(forward).toHaveCount(0);
     await expect(reverse).toHaveCount(0);
     await page.goto(edit.href);
     await page.getByText("แก้ทางเลี่ยงแยกฝั่ง", {exact:true}).waitFor();
-    await expect(page.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง/);
+    await expect(page.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง|ทดลอง|พรีวิว/);
     await page.getByRole("combobox").selectOption("left");
     await page.getByRole("button",{name:/ซ้ายทาง.*A → B/}).click();
     await page.getByRole("textbox",{name:/^ต้นทาง A /}).fill("6.85, 101.49");
