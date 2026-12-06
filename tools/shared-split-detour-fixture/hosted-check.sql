@@ -13,8 +13,10 @@ begin
     or not has_function_privilege('service_role','public.hdms_split_test_workspace_v1(text,text,integer,jsonb)','EXECUTE')
     then raise exception 'unsafe data access'; end if;
   if public.hdms_split_test_workspace_v1('edit',null,null,null) <> '{}' then raise exception 'not empty'; end if;
-  perform public.hdms_split_test_workspace_v1('save','forward',0,path);
-  perform public.hdms_split_test_workspace_v1('save','reverse',0,path);
+  perform public.hdms_split_test_workspace_v1('save','forward',0,
+    path || '{"turns":[{"point":"6.85, 101.45","kind":"left"}]}');
+  perform public.hdms_split_test_workspace_v1('save','reverse',0,
+    path || '{"turns":[{"point":"6.84, 101.44","kind":"uturn"}]}');
   perform public.hdms_split_test_workspace_v1('save','forward',1,path || '{"routeNote":"replaced"}');
   begin
     perform public.hdms_split_test_workspace_v1('save','forward',1,path);
@@ -26,7 +28,14 @@ begin
   out := public.hdms_split_test_workspace_v1('display',null,null,null);
   if out#>>'{forward,path}' is null or (out->'forward') ?| array['routeNote','revision','guidance','value']
     then raise exception 'display projection leaks'; end if;
-  for i in 2..13 loop
+  if out#>>'{forward,turns,0,kind}' is distinct from 'left'
+    or out#>>'{reverse,turns,0,kind}' is distinct from 'uturn'
+    then raise exception 'turn lost or crossed direction'; end if;
+  perform public.hdms_split_test_workspace_v1('save','forward',2,path || '{"turns":[]}');
+  out := public.hdms_split_test_workspace_v1('display',null,null,null);
+  if out#>'{forward,turns}' is distinct from '[]'::jsonb or out#>>'{reverse,turns,0,kind}' is distinct from 'uturn'
+    then raise exception 'delete crossed direction'; end if;
+  for i in 3..13 loop
     perform public.hdms_split_test_workspace_v1('save','forward',i,path);
   end loop;
   begin
