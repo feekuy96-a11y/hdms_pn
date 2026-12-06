@@ -82,6 +82,7 @@ interface LongdoGisMapProps {
   onCoordinatePicked?: (lat: number, lon: number, mode: string) => void;
   savedEditReference?: SavedRouteEditReference | null;
   isolateRouteDraft?: boolean;
+  showWeatherHistory?: boolean;
   draftCoordinates?: [number, number][];
   draftReverseCoordinates?: [number, number][];
   draftWaypoints?: [number, number][];
@@ -153,7 +154,7 @@ export function LongdoGisMap({
   adminPickMode = null,
   onCoordinatePicked,
   savedEditReference,
-  isolateRouteDraft = false,
+  isolateRouteDraft = false, showWeatherHistory = true,
   draftCoordinates = EMPTY_COORDS,
   draftReverseCoordinates = EMPTY_COORDS,
   draftWaypoints = EMPTY_COORDS,
@@ -1574,7 +1575,7 @@ export function LongdoGisMap({
         <MapCurrentWeatherCard key={focusCoordinates?.join(",") ?? "pattani"} focusCoordinates={focusCoordinates} liveTest={weatherLiveTest} mapLocation={weatherMapLocation} />
       )}
 
-      {showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
+      {showWeatherHistory && showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
 
       <MapLegendOverlay
         publicMode={publicMode}
