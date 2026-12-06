@@ -1,7 +1,7 @@
 name: Shared split test workspace
 on:
   pull_request:
-    paths: ['.github/workflows/shared-split-test-workspace.yml','supabase/functions/hdms-split-test-workspace/**','supabase/migrations/*_split_test_workspace.sql','tools/shared-split-detour-fixture/**','app/admin/page.tsx','app/test-map/page.tsx','components/admin/tabs/*Split*','tests/e2e/hosted-split-test-workspace.spec.ts']
+    paths: ['.github/workflows/shared-split-test-workspace.yml','supabase/functions/hdms-split-test-workspace/**','supabase/migrations/*_split_test_workspace.sql','tools/shared-split-detour-fixture/**','app/admin/page.tsx','app/detour-map/page.tsx','components/admin/tabs/*Split*','tests/e2e/hosted-split-test-workspace.spec.ts']
 permissions:
   contents: read
 jobs:
