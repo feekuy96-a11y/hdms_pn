@@ -2,6 +2,7 @@
 
 ## Scope and evidence
 
+- Every time you start or resume HDMS work, follow [PDCA: เช็กลิสต์ก่อนเริ่มงาน](docs/ai-playbooks/release.md#plan-เช็กลิสต์ก่อนเริ่มงาน). Open and use the relevant skills and connected plugins before acting. Reconcile the latest confirmed scope without asking again about decisions already made.
 - For meaningful changes, turn the user's words into an outcome, affected surfaces, invariant data, edge cases, and acceptance checks before Plan; see [Task intake](docs/ai-playbooks/intake.md). Do not use this to expand permissions.
 
 - When starting or resuming HDMS work, read `docs/AI_HANDOFF.md` for the latest verified release and recent changes; verify against `origin/main` and the deployment workflow before relying on it.
