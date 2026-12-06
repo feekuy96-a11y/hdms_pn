@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { createHandler } from "../../supabase/functions/hdms-split-test-workspace/handler.mjs";
 
-test("shared split edit survives opening another browser; sibling and display remain independent", async ({ page, context, browser, baseURL }) => {
+test("shared split edit refreshes an already-open read-only map without overwriting the sibling", async ({ page, context, browser, baseURL }) => {
   test.skip(process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED !== "1", "Isolated split workspace build only");
   if (!baseURL) throw new Error("test base URL required");
   const origin = new URL(baseURL).origin;
@@ -30,22 +30,39 @@ test("shared split edit survives opening another browser; sibling and display re
   };
   await intercept(context);
   const edit = new URL(`${process.env.BASE_PATH ?? ""}/admin/?workspace=test&tool=split`, baseURL);
-  await page.goto(edit.href);
-  await page.getByText("แก้ทางเลี่ยงแยกฝั่ง", {exact:true}).waitFor();
-  await page.getByRole("combobox").selectOption("left");
-  await page.getByRole("button",{name:/ซ้ายทาง.*A → B/}).click();
-  await page.getByRole("textbox",{name:/^ต้นทาง A /}).fill("6.85, 101.49");
-  await page.getByRole("textbox",{name:/^ปลายทาง B /}).fill("6.86, 101.50");
-  await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
-  await expect(page.getByText("บันทึกทิศนี้แล้ว",{exact:true})).toHaveCount(1);
-  await page.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
-  await page.getByRole("textbox",{name:/^ต้นทาง B /}).fill("6.87, 101.51");
-  await page.getByRole("textbox",{name:/^ปลายทาง A /}).fill("6.83, 101.47");
-  await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
-  await expect(page.getByText("บันทึกทิศนี้แล้ว",{exact:true})).toHaveCount(2);
   const other = await browser.newContext();
   try {
     await intercept(other);
+    const display = await other.newPage();
+    // Model a second device with a visible map while the editor is active.
+    await display.addInitScript(() => Object.defineProperty(document, "hidden", { configurable: true, value: false }));
+    const displayUrl = new URL(edit.href);
+    displayUrl.searchParams.set("view", "map");
+    await display.goto(displayUrl.href);
+    await expect(display.getByRole("heading", { name: "แผนที่ทางเลี่ยงแยกทิศ" })).toBeVisible();
+    const forward = display.locator(".doh-draft-endpoint");
+    const reverse = display.locator(".doh-draft-rev-endpoint");
+    await expect(forward).toHaveCount(0);
+    await expect(reverse).toHaveCount(0);
+    await page.goto(edit.href);
+    await page.getByText("แก้ทางเลี่ยงแยกฝั่ง", {exact:true}).waitFor();
+    await page.getByRole("combobox").selectOption("left");
+    await page.getByRole("button",{name:/ซ้ายทาง.*A → B/}).click();
+    await page.getByRole("textbox",{name:/^ต้นทาง A /}).fill("6.85, 101.49");
+    await page.getByRole("textbox",{name:/^ปลายทาง B /}).fill("6.86, 101.50");
+    await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
+    await expect(page.getByText("บันทึกทิศนี้แล้ว",{exact:true})).toHaveCount(1);
+    await expect(forward).toHaveCount(2, { timeout: 10000 });
+    await expect(reverse).toHaveCount(0);
+    await page.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
+    await page.getByRole("textbox",{name:/^ต้นทาง B /}).fill("6.87, 101.51");
+    await page.getByRole("textbox",{name:/^ปลายทาง A /}).fill("6.83, 101.47");
+    await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
+    await expect(page.getByText("บันทึกทิศนี้แล้ว",{exact:true})).toHaveCount(2);
+    await expect(reverse).toHaveCount(2, { timeout: 10000 });
+    await expect(forward).toHaveCount(2);
+    await expect(display.locator(".leaflet-marker-draggable")).toHaveCount(0);
+    await expect(display.getByText("แก้ทางเลี่ยงแยกฝั่ง", { exact: true })).toHaveCount(0);
     const reader = await other.newPage();
     await reader.goto(edit.href);
     await reader.getByText("แก้ทางเลี่ยงแยกฝั่ง", {exact:true}).waitFor();
@@ -55,8 +72,5 @@ test("shared split edit survives opening another browser; sibling and display re
     await reader.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
     await reader.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
     await expect(reader.getByRole("textbox",{name:/^ต้นทาง B /})).toHaveValue("6.87, 101.51");
-    await reader.getByRole("link",{name:"ดูแผนที่ฝั่งแสดงผล"}).click();
-    await expect(reader.getByRole("heading",{name:"แผนที่ทางเลี่ยงแยกทิศ"})).toBeVisible();
-    await expect(reader.getByText("แก้ทางเลี่ยงแยกฝั่ง",{exact:true})).toHaveCount(0);
   } finally { await other.close(); }
 });

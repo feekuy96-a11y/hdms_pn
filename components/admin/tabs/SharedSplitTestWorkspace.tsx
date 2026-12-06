@@ -28,15 +28,42 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
   const [overlay, setOverlay] = useState<DraftMapOverlay | null>(null);
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(endpoint, { signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error("Unavailable");
-      const rows = await response.json();
-      setLoaded(viewOnly ? { initial: {}, display: rows } : {
-        initial: rows,
-        display: Object.fromEntries(directions.flatMap(d => rows[d] ? [[d, rows[d].value]] : [])),
-      });
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
+    let pending = false, received = false;
+    const reload = async () => {
+      if (pending || (viewOnly && document.hidden)) return;
+      pending = true;
+      try {
+        const signal = viewOnly ? AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) : controller.signal;
+        const response = await fetch(endpoint, { signal });
+        if (!response.ok) throw new Error("Unavailable");
+        const rows = await response.json();
+        if (signal.aborted) return;
+        if (!received) setFailed(false);
+        received = true;
+        setLoaded(previous => {
+          if (!viewOnly) return { initial: rows,
+            display: Object.fromEntries(directions.flatMap(d => rows[d] ? [[d, rows[d].value]] : [])),
+          };
+          if (previous && directions.every(direction => {
+            const before = previous.display[direction], after = rows[direction];
+            return before?.start === after?.start && before?.end === after?.end && before?.path === after?.path;
+          })) return previous;
+          return { initial: {}, display: rows };
+        });
+      } catch {
+        if (!controller.signal.aborted && !received) setFailed(true);
+      } finally {
+        pending = false;
+      }
+    };
+    void reload();
+    const timer = viewOnly ? window.setInterval(reload, 4000) : undefined;
+    if (viewOnly) document.addEventListener("visibilitychange", reload);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", reload);
+    };
   }, [endpoint, viewOnly]);
   if (!loaded) return failed ? <p role="alert">เปิดข้อมูลไม่ได้ กรุณาลองโหลดหน้าใหม่</p> : <p role="status">กำลังโหลดทางเลี่ยง</p>;
   const save: SharedSplitWorkspace["save"] = async ({ direction, expectedRevision, value }) => {
@@ -61,7 +88,7 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
     if (!value) return [];
     return [value.start, value.end].map((text, i) => {
       const [lon, lat] = point(text);
-      return { lat, lon, mode: direction === "reverse" ? (i ? "PICK_REV_END" : "PICK_REV_START") : (i ? "PICK_END" : "PICK_START"), label: direction === "forward" ? (i ? "B" : "A") : (i ? "A" : "B") };
+      return { lat, lon, draggable: !viewOnly, mode: direction === "reverse" ? (i ? "PICK_REV_END" : "PICK_REV_START") : (i ? "PICK_END" : "PICK_START"), label: direction === "forward" ? (i ? "B" : "A") : (i ? "A" : "B") };
     });
   });
   const forward = line(display.forward), reverse = line(display.reverse);
