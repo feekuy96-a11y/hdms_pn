@@ -122,7 +122,7 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
     <div className="grid gap-3 lg:grid-cols-2">
       <div className={viewOnly ? "h-[65dvh] lg:col-span-2" : "h-[48dvh] min-h-[350px] lg:sticky lg:top-2"}>
         <SharedOperationalMap systemData={INITIAL_SYSTEM_DATA} initialBasemap="road" selectedFloodId="" onSelectFlood={() => {}} draftMode="DETOUR"
-          isolateRouteDraft showWeatherHistory={false} draftCoordinates={overlay?.channel === "primary" ? overlay.line : forward}
+          isolateRouteDraft showMapExtras={false} draftCoordinates={overlay?.channel === "primary" ? overlay.line : forward}
           draftReverseCoordinates={overlay?.channel === "reverse" ? overlay.line : reverse}
           draftPickMarkers={overlay?.markers ?? markerData}
           detourTurnMarkers={turnMarkers} detourTurnDirection={selected ? turnDirection : undefined}
