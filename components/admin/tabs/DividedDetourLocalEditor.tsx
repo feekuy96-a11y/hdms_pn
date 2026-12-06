@@ -358,7 +358,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
           </>}
           <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
             <legend className="px-1 text-sm font-bold text-slate-100">เครื่องมือปรับจุดดัดเส้น</legend>
-            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ เครื่องมือในพรีวิวแก้เฉพาะทิศนี้และไม่คำนวณตามถนน</p>
+            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ {shared ? "การแก้ไขมีผลเฉพาะทิศนี้และไม่คำนวณแนวเส้นตามถนน" : "เครื่องมือในพรีวิวแก้เฉพาะทิศนี้และไม่คำนวณตามถนน"}</p>
             <div className="flex flex-wrap gap-2">
               {bridge && <>
                 <ActionButton className="min-h-11" aria-pressed={!deletingVertices} active={!deletingVertices} disabled={lineSize < 2}
