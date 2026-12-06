@@ -1,12 +1,15 @@
+"use client";
+
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { INITIAL_SYSTEM_DATA } from "@/db/default-data";
 import { SharedOperationalMap } from "@/components/map/SharedOperationalMap";
-import { DividedDetourLocalEditor, type SharedSplitWorkspace } from "./DividedDetourLocalEditor";
+import { DividedDetourLocalEditor, testTurnLabels, type SharedSplitWorkspace, type TestTurn } from "./DividedDetourLocalEditor";
 import { DividedDraftMapContext, type DraftMapOverlay, type DraftPick } from "./divided-detour-local-map";
 
 const directions = ["forward", "reverse"] as const;
 type Direction = (typeof directions)[number];
-type Geometry = { start: string; end: string; path: string };
+type Geometry = { start: string; end: string; path: string; turns?: TestTurn[] };
 type Display = Partial<Record<Direction, Geometry>>;
 type Loaded = { initial: SharedSplitWorkspace["initial"]; display: Display };
 const emptyMap = { detourDirectionMode: "TWO_WAY" as const, startLat: "", startLon: "",
@@ -25,6 +28,7 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
   const [failed, setFailed] = useState(false);
   const [mode, setMode] = useState<string | null>(null);
   const [picked, setPicked] = useState<DraftPick | null>(null);
+  const [focus, setFocus] = useState<Direction | null>(null);
   const [overlay, setOverlay] = useState<DraftMapOverlay | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -46,7 +50,9 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
           };
           if (previous && directions.every(direction => {
             const before = previous.display[direction], after = rows[direction];
-            return before?.start === after?.start && before?.end === after?.end && before?.path === after?.path;
+            return before?.start === after?.start && before?.end === after?.end && before?.path === after?.path &&
+              (before?.turns?.length ?? 0) === (after?.turns?.length ?? 0) &&
+              (before?.turns ?? []).every((mark, i) => mark.kind === after?.turns?.[i]?.kind && mark.point === after?.turns?.[i]?.point);
           })) return previous;
           return { initial: {}, display: rows };
         });
@@ -67,23 +73,30 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
   }, [endpoint, viewOnly]);
   if (!loaded) return failed ? <p role="alert">เปิดข้อมูลไม่ได้ กรุณาลองโหลดหน้าใหม่</p> : <p role="status">กำลังโหลดทางเลี่ยง</p>;
   const save: SharedSplitWorkspace["save"] = async ({ direction, expectedRevision, value }) => {
-    const { start, end, path, routeNote, guidance } = value;
+    const { start, end, path, routeNote, guidance, turns } = value;
     const response = await fetch(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ direction, expectedRevision, value: { start, end, path, routeNote, guidance } }),
+      body: JSON.stringify({ direction, expectedRevision, value: { start, end, path, routeNote, guidance, turns } }),
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) throw new Error("Save failed");
     const receipt = await response.json();
     if (receipt.direction === direction && receipt.revision === expectedRevision + 1) {
       setLoaded(prev => prev && ({ ...prev, display: { ...prev.display, [direction]: {
-        start, end, path: path.trim() ? path.split("\n").filter(row => row.trim()).join("\n") : `${start}\n${end}`,
+        start, end, turns, path: path.trim() ? path.split("\n").filter(row => row.trim()).join("\n") : `${start}\n${end}`,
       } } }));
     }
     return receipt;
   };
   const { display } = loaded;
-  const markerData = directions.flatMap(direction => {
+  const selected = !overlay && focus && display[focus] ? focus : null;
+  const visible = selected ? [selected] : directions;
+  const turnList = selected ? display[selected]?.turns ?? [] : [];
+  const turnDirection = selected === "reverse" ? "REVERSE" as const : "FORWARD" as const;
+  const turnMarkers = turnList.map((turn, index) => ({
+    number: index + 1, coordinate: point(turn.point), direction: turnDirection,
+  }));
+  const markerData = visible.flatMap(direction => {
     const value = display[direction];
     if (!value) return [];
     return [value.start, value.end].map((text, i) => {
@@ -91,18 +104,30 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
       return { lat, lon, draggable: !viewOnly, mode: direction === "reverse" ? (i ? "PICK_REV_END" : "PICK_REV_START") : (i ? "PICK_END" : "PICK_START"), label: direction === "forward" ? (i ? "B" : "A") : (i ? "A" : "B") };
     });
   });
-  const forward = line(display.forward), reverse = line(display.reverse);
+  const forward = line(selected === "reverse" ? undefined : display.forward);
+  const reverse = line(selected === "forward" ? undefined : display.reverse);
   return <main className="mx-auto max-w-screen-xl space-y-3 p-3 text-slate-100">
     <h1 className="text-xl font-bold">{viewOnly ? "แผนที่ทางเลี่ยงแยกทิศ" : "บันทึกทางเลี่ยงแยกทิศ"}</h1>
-    {!viewOnly && <a href="?workspace=test&tool=split&view=map" className="inline-block min-h-11 underline">ดูแผนที่ฝั่งแสดงผล</a>}
+    {!viewOnly && <Link href="/test-map/" className="inline-block min-h-11 underline">ดูแผนที่ฝั่งแสดงผล</Link>}
+    <nav aria-label="เลือกทิศทางบนแผนที่" className="flex flex-wrap gap-2">
+      <button type="button" className="min-h-11 rounded border px-2" aria-pressed={!selected} disabled={!!overlay}
+        onClick={() => setFocus(null)}>แสดงทุกทิศ</button>
+      {directions.map(direction => <button type="button" key={direction} className="min-h-11 rounded border px-2"
+        aria-pressed={selected === direction} disabled={!!overlay || !display[direction]}
+        onClick={() => setFocus(direction)}>โฟกัส {direction === "forward" ? "A → B" : "B → A"}</button>)}
+    </nav>
+    {selected && <ol aria-label="รายการจุดเลี้ยว" className="list-decimal pl-7 text-sm">
+      {turnList.map((turn, i) => <li key={i}>{testTurnLabels[turn.kind]}</li>)}
+    </ol>}
     <div className="grid gap-3 lg:grid-cols-2">
       <div className={viewOnly ? "h-[65dvh] lg:col-span-2" : "h-[48dvh] min-h-[350px] lg:sticky lg:top-2"}>
         <SharedOperationalMap systemData={INITIAL_SYSTEM_DATA} initialBasemap="road" selectedFloodId="" onSelectFlood={() => {}} draftMode="DETOUR"
           isolateRouteDraft draftCoordinates={overlay?.channel === "primary" ? overlay.line : forward}
           draftReverseCoordinates={overlay?.channel === "reverse" ? overlay.line : reverse}
           draftPickMarkers={overlay?.markers ?? markerData}
+          detourTurnMarkers={turnMarkers} detourTurnDirection={selected ? turnDirection : undefined}
           draftDirectionMeta={forward.length && reverse.length ? "TWO_WAY" : reverse.length ? "REVERSE" : "FORWARD"}
-          fitPreviewCoordinates={viewOnly ? [...forward, ...reverse] : undefined}
+          fitPreviewCoordinates={viewOnly || selected ? [...forward, ...reverse] : undefined}
           adminPickMode={viewOnly ? null : mode}
           onCoordinatePicked={viewOnly ? undefined : (lat, lon, pickMode) => {
             setPicked({ lat, lon, mode: pickMode, ts: Date.now() }); setMode(null);
