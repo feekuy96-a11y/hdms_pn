@@ -1,5 +1,8 @@
 // This fixture only connects to a disposable loopback database.
 import assert from "node:assert/strict";
+import postgres from "npm:postgres@3.4.7";
+import { createDirectFocusPostgres } from "../../supabase/functions/_shared/direct-focus-postgres.mjs";
+import { readHostedEligibilityWitness } from "../../supabase/functions/_shared/hosted-focus-witness.mjs";
 import { createFocusConnection } from "../../supabase/functions/_shared/hosted-focus-connection.ts";
 
 const port = Number(Deno.env.get("FOCUS_FIXTURE_PORT"));
@@ -40,6 +43,44 @@ switch (Deno.env.get("FOCUS_FIXTURE_PHASE")) {
     const wrongDb = createFocusConnection(writer, readerKey);
     assert.ok(wrongDb);
     await assert.rejects(wrongDb.transaction(ro, identify), /unexpected_focus_role/);
+    // Exercise concurrent legacy write and Focus save on the disposable TLS database only.
+    const legacy = postgres(`postgres://postgres:fixture_admin@localhost:${port}/postgres`, {
+      max: 1, ssl: "verify-full", connect_timeout: 5,
+    });
+    const focus = createDirectFocusPostgres({ db: writeDb, readEligibilityWitness: readHostedEligibilityWitness });
+    const forward = { routeId: "fixture-a", direction: "FORWARD" };
+    const reverse = { ...forward, direction: "REVERSE" };
+    try {
+      const saved = await focus.transaction(rw, async tx => {
+        const stamped = await tx.readEligibilityWitness(forward);
+        assert.match(stamped, /^[a-f0-9]{64}$/);
+        const result = await tx.commitDirectBoth({
+          scope: forward, slot: { id: "FT-00000000-0000-0000-0000-000000000001", batch: { fixture: true } },
+          receipt: { witness: stamped }, expectedSlotVersion: 0, expectedReceiptVersion: 0,
+        });
+        assert.deepEqual(result, { draftVersion: 1, receiptVersion: 1 });
+        // The Focus transaction is still open here; do not let the ordinary save wait on it.
+        await legacy.begin(async sql => {
+          await sql`set local lock_timeout = '750ms'`;
+          await sql`set local statement_timeout = '2000ms'`;
+          const rows = await sql`update public.doh_detour_routes
+            set geometry_revision = geometry_revision + 1 where id = 'fixture-a'
+            returning geometry_revision::integer as revision`;
+          assert.deepEqual(Array.from(rows), [{ revision: 2 }]);
+        });
+        return stamped;
+      });
+      await focus.transaction(ro, async tx => {
+        const next = await tx.readEligibilityWitness(forward);
+        assert.match(next, /^[a-f0-9]{64}$/);
+        assert.notEqual(next, saved, "A receipt from before the legacy edit must no longer match the current witness");
+        assert.equal((await tx.readDirectSlotAndReceipt(forward))?.receipt?.witness, saved);
+        assert.equal((await tx.readDirectSlotAndReceipt(reverse))?.receipt, null, "forward never writes reverse");
+      });
+      console.log("Focus concurrency fixture passed: legacy update did not wait; only forward slot written; stale witness changed.");
+    } finally {
+      await legacy.end({ timeout: 1 });
+    }
     break;
   }
   default:
