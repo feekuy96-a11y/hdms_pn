@@ -77,7 +77,23 @@ switch (Deno.env.get("FOCUS_FIXTURE_PHASE")) {
         assert.equal((await tx.readDirectSlotAndReceipt(forward))?.receipt?.witness, saved);
         assert.equal((await tx.readDirectSlotAndReceipt(reverse))?.receipt, null, "forward never writes reverse");
       });
-      console.log("Focus concurrency fixture passed: legacy update did not wait; only forward slot written; stale witness changed.");
+      await focus.transaction(rw, async tx => {
+        const stamp = await tx.readEligibilityWitness(forward);
+        const prior = await tx.readDirectSlotAndReceipt(forward);
+        assert.deepEqual(prior.slot?.batch, { fixture: true });
+        const updated = await tx.commitDirectBoth({
+          scope: forward, slot: { ...prior.slot, batch: { fixture: "updated" } },
+          receipt: { witness: stamp }, expectedSlotVersion: 1, expectedReceiptVersion: 1,
+        });
+        assert.deepEqual(updated, { draftVersion: 2, receiptVersion: 2 });
+      });
+      await focus.transaction(ro, async tx => {
+        const current = await tx.readDirectSlotAndReceipt(forward);
+        assert.deepEqual(current.slot?.batch, { fixture: "updated" });
+        assert.equal(current.receipt?.witness, await tx.readEligibilityWitness(forward));
+        assert.equal((await tx.readDirectSlotAndReceipt(reverse))?.receipt, null);
+      });
+      console.log("Focus concurrency fixture passed: insert and update decode JSON objects, legacy update returned while Focus was open, no reverse write.");
     } finally {
       await legacy.end({ timeout: 1 });
     }
