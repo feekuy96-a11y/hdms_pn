@@ -63,6 +63,8 @@ export function usePublicDashboardData({
   const previousDataFingerprint = useRef<string>("");
   const [floodAlbums, setFloodAlbums] = useState<Record<string, PublicFloodAlbum>>({});
   const floodAlbumCache = useRef(new Map<string, PublicFloodAlbum>());
+  const requestedFloodAlbumId = useRef<string | null>(null);
+  const inlineFloodAlbumId = useRef<string | null>(null);
   const [diskSnapshot, setDiskSnapshot] = useState<ReturnType<typeof readPublicOfflineDisplay>>(null);
   useEffect(() => {
     if (!PUBLIC_OFFLINE) {
@@ -237,11 +239,29 @@ export function usePublicDashboardData({
   // On-demand load of full photo album (photos 1..4) without bloating initial page payload
   const loadFloodPhotosOnDemand = useCallback(
     (flood: FloodRoute) => {
-      const cached = floodAlbumCache.current.get(flood.id);
+      const id = flood.id;
+      requestedFloodAlbumId.current = id;
+      const cached = floodAlbumCache.current.get(id);
       if (cached && cached.status !== "failed") return;
       const save = (album: PublicFloodAlbum) => {
-        floodAlbumCache.current.set(flood.id, album);
-        setFloodAlbums((prev) => ({ ...prev, [flood.id]: album }));
+        const hasInlinePhotos = album.status === "photos" && album.photos.some(({ dataUrl }) => /^data:/i.test(dataUrl));
+        let discard: string | null = null;
+        if (hasInlinePhotos) {
+          // Retain at most one legacy inline album; late results must not replace the active one.
+          if (requestedFloodAlbumId.current !== id) discard = id;
+          else {
+            discard = inlineFloodAlbumId.current === id ? null : inlineFloodAlbumId.current;
+            inlineFloodAlbumId.current = id;
+          }
+        }
+        if (discard !== id) floodAlbumCache.current.set(id, album);
+        if (discard !== null) floodAlbumCache.current.delete(discard);
+        setFloodAlbums((prev) => {
+          const next = { ...prev };
+          if (discard !== id) next[id] = album;
+          if (discard !== null) delete next[discard];
+          return next;
+        });
       };
       save({ status: "loading" });
       void (async () => {
