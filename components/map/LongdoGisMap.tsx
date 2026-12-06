@@ -82,7 +82,7 @@ interface LongdoGisMapProps {
   onCoordinatePicked?: (lat: number, lon: number, mode: string) => void;
   savedEditReference?: SavedRouteEditReference | null;
   isolateRouteDraft?: boolean;
-  showWeatherHistory?: boolean;
+  showMapExtras?: boolean;
   draftCoordinates?: [number, number][];
   draftReverseCoordinates?: [number, number][];
   draftWaypoints?: [number, number][];
@@ -154,7 +154,7 @@ export function LongdoGisMap({
   adminPickMode = null,
   onCoordinatePicked,
   savedEditReference,
-  isolateRouteDraft = false, showWeatherHistory = true,
+  isolateRouteDraft = false, showMapExtras = true,
   draftCoordinates = EMPTY_COORDS,
   draftReverseCoordinates = EMPTY_COORDS,
   draftWaypoints = EMPTY_COORDS,
@@ -1575,9 +1575,9 @@ export function LongdoGisMap({
         <MapCurrentWeatherCard key={focusCoordinates?.join(",") ?? "pattani"} focusCoordinates={focusCoordinates} liveTest={weatherLiveTest} mapLocation={weatherMapLocation} />
       )}
 
-      {showWeatherHistory && showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
+      {showMapExtras && showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
 
-      <MapLegendOverlay
+      {showMapExtras ? <MapLegendOverlay
         publicMode={publicMode}
         placeControl={LONGDO_PLACES_AVAILABLE && activeBaseMap === "longdo" && showReadOnlyTools && leafletMapRef.current
           ? <LongdoPublicPlaceControl map={leafletMapRef.current} /> : undefined}
@@ -1630,7 +1630,10 @@ export function LongdoGisMap({
         locationStatus={locationStatus}
         previewPointPhoto={previewPointPhoto}
         setPreviewPointPhoto={setPreviewPointPhoto}
-      />
+      /> : <div className="absolute right-3 top-3 z-[520] flex gap-1" aria-label="ปรับขนาดแผนที่" role="group">
+        <button type="button" className="hdms-map-control min-h-11 min-w-11 rounded-lg shadow" aria-label="ซูมเข้า" onClick={() => leafletMapRef.current?.zoomIn()}>+</button>
+        <button type="button" className="hdms-map-control min-h-11 min-w-11 rounded-lg shadow" aria-label="ซูมออก" onClick={() => leafletMapRef.current?.zoomOut()}>−</button>
+      </div>}
     </div>
   );
 }
