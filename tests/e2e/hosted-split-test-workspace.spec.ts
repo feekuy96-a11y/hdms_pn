@@ -50,6 +50,7 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await expect(page.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง|ทดลอง|พรีวิว/);
     await page.getByRole("combobox").selectOption("left");
     await page.getByRole("button",{name:/ซ้ายทาง.*A → B/}).click();
+    await expect(page.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง|ทดลอง|พรีวิว/);
     await page.getByRole("textbox",{name:/^ต้นทาง A /}).fill("6.85, 101.49");
     await page.getByRole("textbox",{name:/^ปลายทาง B /}).fill("6.86, 101.50");
     await page.getByRole("button",{name:"เพิ่มจุดเลี้ยว"}).click();
@@ -59,6 +60,7 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await expect(forward).toHaveCount(2, { timeout: 10000 });
     await expect(reverse).toHaveCount(0);
     await page.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
+    await expect(page.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง|ทดลอง|พรีวิว/);
     await page.getByRole("textbox",{name:/^ต้นทาง B /}).fill("6.87, 101.51");
     await page.getByRole("textbox",{name:/^ปลายทาง A /}).fill("6.83, 101.47");
     await page.getByRole("button",{name:"เพิ่มจุดเลี้ยว"}).click();
