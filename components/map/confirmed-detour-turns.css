@@ -1,0 +1,19 @@
+.hdms-confirmed-turn-icon { pointer-events: none !important; }
+.hdms-confirmed-turn-pin {
+  inline-size: 44px; block-size: 44px; display: grid; place-items: center;
+  border: 0; background: transparent; cursor: pointer; pointer-events: auto;
+}
+.hdms-confirmed-turn-pin > span {
+  inline-size: 20px; block-size: 20px; display: grid; place-items: center;
+  border: 2px solid white; border-radius: 50%; box-sizing: border-box;
+  background: #075985; color: white; font: 700 11px/1 system-ui;
+  box-shadow: 0 1px 3px #0f172a99;
+}
+.hdms-confirmed-turn-pin:focus-visible > span,
+.hdms-confirmed-turn-pin[aria-pressed="true"] > span { outline: 2px solid #0f172a; outline-offset: 2px; }
+.hdms-confirmed-turn-row {
+  min-block-size: 44px; inline-size: 100%; padding: .35rem .6rem; text-align: start; cursor: pointer;
+  border: 1px solid #94a3b8; border-radius: .5rem; background: #f8fafc; color: #0f172a;
+}
+.hdms-confirmed-turn-row[aria-pressed="true"] { border: 2px solid #0369a1; background: #e0f2fe; }
+.hdms-confirmed-turn-row:focus-visible { outline: 2px solid #0369a1; outline-offset: 2px; }
