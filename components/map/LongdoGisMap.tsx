@@ -905,7 +905,9 @@ export function LongdoGisMap({
   );
 
   // 4a. Highway network (Zoom-dependent rendering per Item 1: Zoom < 11 hides secondary highways unless they have active critical incidents or forceShowAllHighways is toggled).
+  const isLowZoom = currentZoom < 11;
   const showSecondaryAtCurrentZoom = forceShowAllHighways || currentZoom >= 11;
+  const highwayMotionZoomAllowed = currentZoom >= HIGHWAY_MOTION_MIN_ZOOM;
 
   useEffect(() => {
     const L = leafletRef.current;
@@ -913,13 +915,12 @@ export function LongdoGisMap({
     if (!mapReady || !L || !group) return;
     group.clearLayers();
     const renderer = rendererRef.current;
-    const isLowZoom = currentZoom < 11;
     const motionLines: Record<"primary" | "secondary", Polyline[]> = { primary: [], secondary: [] };
     highwayMotionLinesRef.current = motionLines;
     if (adminDraftIsolation) return;
     const collectMotion = (kind: "primary" | "secondary") => {
       const style = mapStyles[kind];
-      return currentZoom >= HIGHWAY_MOTION_MIN_ZOOM && routeMotionEffect(style) !== "none"
+      return highwayMotionZoomAllowed && routeMotionEffect(style) !== "none"
         && routeMotionSpeedPercent(style?.animationSpeed) > 0;
     };
     const motionRequested = { primary: collectMotion("primary"), secondary: collectMotion("secondary") };
@@ -1032,7 +1033,7 @@ export function LongdoGisMap({
       highwayMotionLinesRef.current = { primary: [], secondary: [] };
       group.clearLayers();
     };
-  }, [mapReady, systemData.highwayLayers, mapStyles, adminDraftIsolation, effectiveShowMainHwy, effectiveShowSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, publicMode]);
+  }, [mapReady, systemData.highwayLayers, mapStyles, adminDraftIsolation, effectiveShowMainHwy, effectiveShowSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, isLowZoom, highwayMotionZoomAllowed, publicMode]);
 
   // 4b. Highway shield labels - viewport-limited, grid-based collision check, redrawn on pan/zoom.
   useEffect(() => {
