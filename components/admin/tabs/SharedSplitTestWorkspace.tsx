@@ -108,7 +108,7 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
   const reverse = line(selected === "forward" ? undefined : display.reverse);
   return <main className="mx-auto max-w-screen-xl space-y-3 p-3 text-slate-100">
     <h1 className="text-xl font-bold">{viewOnly ? "แผนที่ทางเลี่ยงแยกทิศ" : "บันทึกทางเลี่ยงแยกทิศ"}</h1>
-    {!viewOnly && <Link href="/test-map/" className="inline-block min-h-11 underline">ดูแผนที่ฝั่งแสดงผล</Link>}
+    {!viewOnly && <Link href="/detour-map/" className="inline-block min-h-11 underline">ดูแผนที่ฝั่งแสดงผล</Link>}
     <nav aria-label="เลือกทิศทางบนแผนที่" className="flex flex-wrap gap-2">
       <button type="button" className="min-h-11 rounded border px-2" aria-pressed={!selected} disabled={!!overlay}
         onClick={() => setFocus(null)}>แสดงทุกทิศ</button>
