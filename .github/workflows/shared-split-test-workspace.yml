@@ -32,10 +32,13 @@ jobs:
           deno-version: v2.x
       - run: deno check supabase/functions/hdms-split-test-workspace/index.ts
       - name: Verify shared JPEG preparation
-        if: github.head_ref == 'dot/wave1a-shared-split-photo-preparation'
+        if: github.head_ref == 'dot/wave1a-shared-split-photo-preparation' || github.head_ref == 'dot/wave1a-shared-split-photo-adapter'
         run: |
           deno check --node-modules-dir=none supabase/functions/hdms-closure-test-workspace/index.ts
           deno test --node-modules-dir=none supabase/functions/_shared/endpoint-jpeg.test.ts
+      - name: Verify scoped split image adapter
+        if: github.head_ref == 'dot/wave1a-shared-split-photo-adapter'
+        run: deno test --node-modules-dir=none supabase/functions/_shared/split-endpoint-media.test.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 24
