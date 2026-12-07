@@ -1,6 +1,6 @@
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { insertVertex, moveVertex, removeVertex } from "@/lib/line-edit";
-import { RouteToolGroup, RouteVertexButton } from "./RouteVertexTools";
+import { RouteCalculateControl, RouteToolGroup, RouteVertexButton } from "./RouteVertexTools";
 import { DividedDraftMapContext, localDraftPickMode, type DraftMapOverlay, type DraftPick, type DraftVertex } from "./divided-detour-local-map";
 
 type Num = number | string;
@@ -150,6 +150,9 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
   }));
   const revisions = useRef({ forward: shared?.initial.forward?.revision ?? 0, reverse: shared?.initial.reverse?.revision ?? 0 });
   const saveInFlight = useRef(false);
+  const calculation = useRef<{ cancelled: boolean } | null>(null);
+  const [calculating, setCalculating] = useState(false);
+  const [calculationStatus, setCalculationStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<"conflict" | "error" | null>(null);
   const [chosenSide, setChosenSide] = useState<PhysicalSide | "">("");
@@ -178,14 +181,23 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
     pending.current = { target, before: picked };
     setMode?.(localDraftPickMode);
   };
+  const cancelCalculation = useCallback(() => {
+    if (!calculation.current) return;
+    calculation.current.cancelled = true;
+    calculation.current = null;
+    setCalculating(false);
+    setCalculationStatus("");
+  }, []);
   const close = () => {
+    cancelCalculation();
+    setCalculationStatus("");
     if (pending.current && mapMode === localDraftPickMode) setMode?.(null);
     pending.current = null;
     setDeletingVertices(false);
     setActive(null);
   };
   const saveSide = async () => {
-    if (!active || !draftIsValid(active.value) || active.value.turns?.some(t => !coordinates(t.point)) || saveInFlight.current) return;
+    if (!active || !draftIsValid(active.value) || active.value.turns?.some(t => !coordinates(t.point)) || saveInFlight.current || calculation.current) return;
     const { side, value } = active;
     if (shared) {
       // The in-page draft validator also permits partial work; shared saves need a complete route.
@@ -211,11 +223,14 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
   };
   const fieldBefore = useRef<Geometry | null>(null);
   const editGeometry = useCallback((update: (value: Draft) => Draft) => {
-    if (!saveInFlight.current) setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
-  }, []);
+    if (saveInFlight.current) return;
+    cancelCalculation();
+    setActive(current => current ? addGeometryHistory(current, geometryOf(current.value), update(current.value)) : current);
+  }, [cancelCalculation]);
   const onVertex = useCallback((event: DraftVertex) =>
     editGeometry(value => updateLocalDraftVertex(value, event)), [editGeometry]);
   const restoreOrHistory = (direction: "undo" | "redo" | "restore") => {
+    cancelCalculation();
     setDeletingVertices(false);
     setActive(current => {
       if (!current) return current;
@@ -271,7 +286,8 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
     fieldBefore.current = null;
     setActive({ side, value, original: geometryOf(value), past: [], future: [] });
   };
-  const write = (key: "start" | "end" | "path" | "routeNote" | "guidance", input: string) =>
+  const write = (key: "start" | "end" | "path" | "routeNote" | "guidance", input: string) => {
+    if (key === "start" || key === "end" || key === "path") cancelCalculation();
     setActive(current => {
       if (!current) return current;
       const currentValue = current.value;
@@ -286,6 +302,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
       }
       return { ...current, value };
     });
+  };
   const startFieldChange = () => { if (active) fieldBefore.current = geometryOf(active.value); };
   const finishFieldChange = () => {
     const before = fieldBefore.current;
@@ -304,6 +321,39 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
     ...current, value: { ...current.value, endpoints: { ...current.value.endpoints,
       [end]: { ...current.value.endpoints?.[end], ...patch } } },
   } : current);
+  const calculateRoad = async () => {
+    if (!active || !shared || calculation.current || saveInFlight.current) return;
+    const start = coordinates(active.value.start), end = coordinates(active.value.end);
+    if (!start || !end || (start[0] === end[0] && start[1] === end[1])) return;
+    const snapshot = geometryOf(active.value), direction = active.side;
+    const request = { cancelled: false };
+    calculation.current = request;
+    setCalculating(true);
+    setCalculationStatus("กำลังหาแนวถนนจากฐาน HDMS…");
+    try {
+      const [{ readStoredRoad }, { buildStoredRoadPreview }] = await Promise.all([
+        import("@/lib/hdms-api"), import("./split-road-preview"),
+      ]);
+      if (request.cancelled) return;
+      const preview = buildStoredRoadPreview(start, end, await readStoredRoad(start, end));
+      const path = preview.every(([lon, lat]) => anchor(lat, lon)) ? lineText(preview) : "";
+      if (request.cancelled) return;
+      if (!path || path.length > 11000) {
+        setCalculationStatus("ไม่พบแนวถนนที่ใช้กับหมุดคู่นี้ ตรวจหมุดหรือลากเส้นเองได้");
+        return;
+      }
+      setActive(current => current?.side === direction && sameGeometry(snapshot, current.value)
+        ? addGeometryHistory(current, snapshot, { ...current.value, path }) : current);
+      setCalculationStatus("ตรวจแนวเส้นบนแผนที่ก่อนบันทึก ระบบไม่ได้ยืนยันว่าผ่านได้");
+    } catch {
+      if (!request.cancelled) setCalculationStatus("หาแนวถนนไม่ได้ แนวเดิมยังอยู่ กรุณาลองใหม่");
+    } finally {
+      if (!request.cancelled && calculation.current === request) {
+        calculation.current = null;
+        setCalculating(false);
+      }
+    }
+  };
   const desc = active ? captions[active.side] : null;
   const lineSize = active ? validLine(active.value).length : 0;
   return (
@@ -348,8 +398,14 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
           {bridge && <>
             <button type="button" className={buttonStyle} onClick={() => beginPick("end")}>เลือก {desc[2]} บนแผนที่</button>
           </>}
+          {shared && <RouteToolGroup title="หาแนวเส้นทางอัตโนมัติ">
+            <RouteCalculateControl id={`${editorId}-calculate-help`}
+              help={calculationStatus || "ใช้แนวถนนในฐาน HDMS ตรวจเส้นก่อนบันทึก"}
+              disabled={calculating || !coordinates(active.value.start) || !coordinates(active.value.end)}
+              onClick={() => void calculateRoad()} />
+          </RouteToolGroup>}
           <RouteToolGroup title="เครื่องมือปรับจุดดัดเส้น">
-            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ {shared ? "การแก้ไขมีผลเฉพาะทิศนี้และไม่คำนวณแนวเส้นตามถนน" : "เครื่องมือในพรีวิวแก้เฉพาะทิศนี้และไม่คำนวณตามถนน"}</p>
+            <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ {shared ? "การแก้ไขมีผลเฉพาะทิศนี้" : "เครื่องมือในพรีวิวแก้เฉพาะทิศนี้และไม่คำนวณตามถนน"}</p>
             <div className="flex flex-wrap gap-2">
               {bridge && <>
                 <RouteVertexButton tool="move" aria-pressed={!deletingVertices} active={!deletingVertices} disabled={lineSize < 2}
@@ -422,7 +478,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
           {!draftIsValid(active.value) && <p role="status" className="text-xs text-amber-200">ตรวจพิกัดและใช้จุดแนวเส้นอย่างน้อย 2 จุด</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonStyle}
-              disabled={!draftIsValid(active.value) || active.value.turns?.some(t => !coordinates(t.point)) || !!shared && validLine(active.value).length < 2}
+              disabled={!draftIsValid(active.value) || active.value.turns?.some(t => !coordinates(t.point)) || calculating || !!shared && validLine(active.value).length < 2}
               onClick={() => void saveSide()}>{saving ? "กำลังบันทึก" : shared ? "บันทึกทิศนี้" : "เก็บร่างทิศนี้ในหน้านี้"}</button>
             <button type="button" className={buttonStyle} onClick={close}>ยกเลิกการแก้ฝั่งนี้</button>
           </div>

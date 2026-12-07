@@ -29,6 +29,17 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     });
   };
   await intercept(context);
+  const snapped = ["6.85, 101.49", "6.852, 101.497", "6.86, 101.5"];
+  let snapCalls = 0;
+  await page.route("**/rest/v1/rpc/doh_snap_line_rpc", async route => {
+    snapCalls += 1;
+    expect(route.request().postDataJSON()).toEqual({
+      p_a_lng: 101.49, p_a_lat: 6.85, p_b_lng: 101.5, p_b_lat: 6.86, p_max_m: 250,
+    });
+    await route.fulfill({ json: { found: true, geojson: {
+      type: "LineString", coordinates: [[101.49, 6.85], [101.497, 6.852], [101.5, 6.86]],
+    } } });
+  });
   const edit = new URL(`${process.env.BASE_PATH ?? ""}/admin/?workspace=test&tool=split`, baseURL);
   const other = await browser.newContext();
   try {
@@ -60,10 +71,17 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await history.getByRole("button", { name: "ทำซ้ำ", exact: true }).click();
     await page.locator("summary").filter({ hasText: /^กรอกพิกัดแนวเส้นเพิ่มเติม$/ }).click();
     await expect(page.getByRole("textbox", { name: /^แนวเส้น / })).toHaveValue(/\n[^\n]+\n/);
+    expect(snapCalls).toBe(0);
+    await page.getByRole("button", { name: "คำนวณตามถนน", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: /^แนวเส้น / })).toHaveValue(snapped.join("\n"));
+    expect(snapCalls).toBe(1);
+    expect(Object.keys(rows)).toEqual([]);
+    await expect(forward).toHaveCount(0);
     await page.getByRole("button",{name:"เพิ่มจุดเลี้ยว"}).click();
     await page.getByRole("textbox",{name:"พิกัดจุดเลี้ยวที่ 1"}).fill("6.855, 101.495");
     await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
     await expect(page.getByText("บันทึกทิศนี้แล้ว",{exact:true})).toHaveCount(1);
+    expect(rows.forward.value.path).toBe(snapped.join("\n"));
     await expect(forward).toHaveCount(2, { timeout: 10000 });
     await expect(reverse).toHaveCount(0);
     await page.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
@@ -103,6 +121,8 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await reader.getByRole("combobox").selectOption("left");
     await reader.getByRole("button",{name:/ซ้ายทาง.*A → B/}).click();
     await expect(reader.getByRole("textbox",{name:/^ต้นทาง A /})).toHaveValue("6.85, 101.49");
+    await reader.locator("summary").filter({ hasText: /^กรอกพิกัดแนวเส้นเพิ่มเติม$/ }).click();
+    await expect(reader.getByRole("textbox", { name: /^แนวเส้น / })).toHaveValue(snapped.join("\n"));
     await reader.getByRole("button",{name:"ยกเลิกการแก้ฝั่งนี้",exact:true}).click();
     await reader.getByRole("button",{name:/ขวาทาง.*B → A/}).click();
     await expect(reader.getByRole("textbox",{name:/^ต้นทาง B /})).toHaveValue("6.87, 101.51");
