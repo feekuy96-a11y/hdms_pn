@@ -100,3 +100,13 @@ jobs:
             | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
           FOCUS_FIXTURE_PHASE=untrusted run_fixture
           DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_fixture
+  installer-lock-measurement:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/focus-installer-lock-measure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Measure Focus installer and legacy writes on isolated PostgreSQL
+        run: python3 tools/focus-commissioning/measure-installer.py
