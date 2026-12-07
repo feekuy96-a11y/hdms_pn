@@ -27,6 +27,9 @@ jobs:
       - run: |
           psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls;'
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205210000_split_test_workspace.sql -f supabase/migrations/20261206082500_focus_turns_split_test_workspace.sql -f tools/shared-split-detour-fixture/hosted-check.sql
+      - name: Verify isolated endpoint image storage contract
+        if: github.head_ref == 'dot/wave1a-shared-split-photo-proof'
+        run: psql -v ON_ERROR_STOP=1 -f tools/shared-split-detour-fixture/endpoint-media-check.sql
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
