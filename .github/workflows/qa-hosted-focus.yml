@@ -45,7 +45,7 @@ jobs:
           node --input-type=module -e 'import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; const rows=readFileSync(process.argv[1],"utf8").split("\n").filter(x=>x.startsWith("{")).map(JSON.parse); assert.equal(rows.length,2); assert.equal(rows[0].shape_ok,true); assert.deepEqual(rows[0].missing_columns,[]); assert.equal(rows[1].shape_ok,false); assert.ok(rows[1].installer_collisions.includes("schema:hdms_focus_direct")); assert.ok(rows[1].installer_collisions.includes("role:hdms_focus_reader")); assert.ok(rows[1].installer_collisions.includes("trigger:doh_detour_routes.hdms_focus_graph_row"));' "$RUNNER_TEMP/focus-db.log"
           node --test tests/backend/direct-focus-slot.test.mjs
   isolated-driver:
-    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'review/focus-loopback-tls-current-main'
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'review/focus-loopback-tls-current-main' || github.event.pull_request.head.ref == 'review/focus-private-checkpoint')
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -100,3 +100,10 @@ jobs:
             | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
           FOCUS_FIXTURE_PHASE=untrusted run_fixture
           DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_fixture
+          if [[ "$GITHUB_HEAD_REF" == 'review/focus-private-checkpoint' ]]; then
+            cat tools/focus-commissioning/private-slot.staged.sql tools/focus-commissioning/private-slot-fixture.sql \
+              | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+            DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" \
+              deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT" \
+                tools/focus-commissioning/private-slot-driver.mjs
+          fi

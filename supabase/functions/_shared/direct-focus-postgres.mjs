@@ -60,3 +60,42 @@ export function createDirectFocusPostgres({db,readEligibilityWitness}) {
     },
   };
 }
+
+const readPrivateSlot = `select slot_version, saved from hdms_focus_direct.private_slot where route_id=$1 and direction=$2`;
+const createPrivateSlot = `insert into hdms_focus_direct.private_slot(route_id,direction,slot_version,saved) values($1,$2,1,$3::text::jsonb)
+ on conflict(route_id,direction) do nothing returning slot_version`;
+const updatePrivateSlot = `update hdms_focus_direct.private_slot set slot_version=slot_version+1,saved=$3::text::jsonb
+ where route_id=$1 and direction=$2 and slot_version=$4 returning slot_version`;
+
+export function createPrivateFocusPostgres({db}) {
+  if(typeof db?.transaction!=="function")return null;
+  return {transaction(mode,work){
+    return db.transaction(mode,tx=>{
+      const scopeValues=scope=>[scope.routeId,scope.direction];
+      return work({
+        async authorizeOwnerScope(owner,scope) {
+          if(typeof owner?.userId!=="string"||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(owner.userId))return false;
+          return !!await row(tx,granted,[owner.userId,...scopeValues(scope)]);
+        },
+        async readEligibleRoute(scope) {
+          const current=await row(tx,published,scopeValues(scope));
+          const raw=current?.geometry_revision;
+          // postgres.js exposes bigint columns as decimal strings by default.
+          const revision=typeof raw==="string"&&/^[1-9][0-9]{0,15}$/.test(raw)?Number(raw):raw;
+          return Number.isSafeInteger(revision)&&revision>0 ? {...current,geometry_revision:revision} : null;
+        },
+        async readPrivateSlot(scope) {
+          const current=await row(tx,readPrivateSlot,scopeValues(scope));
+          return current?{version:Number(current.slot_version),saved:current.saved}:{version:0};
+        },
+        async compareAndSavePrivateSlot(scope,version,saved) {
+          if(mode.readOnly||mode.isolation!=="SERIALIZABLE")throw Error("transaction_scope");
+          const args=[...scopeValues(scope),JSON.stringify(saved)];
+          const result=await row(tx,version===0?createPrivateSlot:updatePrivateSlot,version===0?args:[...args,version]);
+          return result?Number(result.slot_version):null;
+        }
+      });
+    });
+  }};
+}
+
