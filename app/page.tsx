@@ -363,16 +363,15 @@ export default function HomePage() {
     return () => window.clearTimeout(timer);
   }, [showDossier, selectedFloodId]);
 
-  // Auto-synchronize fallback event advice direction to match the selected flood segment (per-route detours stay independent)
+  // Match fallback event advice to the flood segment; per-route detours stay independent.
+  const syncEventAdviceDirection = useCallback((flood: FloodRoute) => {
+    const { directionCode } = parseFloodDirectionMeta(flood.direction_meta, flood);
+    if (directionCode === "B_TO_A") setEventAdviceDirection("REVERSE");
+    else if (directionCode === "A_TO_B") setEventAdviceDirection("FORWARD");
+  }, []);
   useEffect(() => {
-    if (!selectedFlood) return;
-    const meta = parseFloodDirectionMeta(selectedFlood.direction_meta, selectedFlood);
-    if (meta.directionCode === "B_TO_A") {
-      setEventAdviceDirection("REVERSE");
-    } else if (meta.directionCode === "A_TO_B") {
-      setEventAdviceDirection("FORWARD");
-    }
-  }, [selectedFlood]);
+    if (selectedFlood) syncEventAdviceDirection(selectedFlood);
+  }, [selectedFlood, syncEventAdviceDirection]);
 
   const showMapList = (tab: "FLOOD" | "DETOUR") => {
     setSidebarTab(tab);
@@ -398,12 +397,7 @@ export default function HomePage() {
       preModalViewportRef.current = mapViewportApiRef.current?.getViewport() ?? null;
     }
     setSelectedFloodId(flood.id);
-    const meta = parseFloodDirectionMeta(flood.direction_meta, flood);
-    if (meta.directionCode === "B_TO_A") {
-      setEventAdviceDirection("REVERSE");
-    } else if (meta.directionCode === "A_TO_B") {
-      setEventAdviceDirection("FORWARD");
-    }
+    syncEventAdviceDirection(flood);
     setActivePhotoIdx(0);
     setDetourModal(null);
     setShowDossier(true);
@@ -413,7 +407,7 @@ export default function HomePage() {
       setFocusCoordinates([flood.lon_start, flood.lat_start]);
     }
     loadFloodPhotosOnDemand(flood);
-  }, [gisFocus.status, loadFloodPhotosOnDemand, setActivePhotoIdx, setEventAdviceDirection, setFocusCoordinates, setIsMobileDrawerOpen, setSelectedFloodId, setShowDossier, setDetourModal]);
+  }, [gisFocus.status, loadFloodPhotosOnDemand, setActivePhotoIdx, setFocusCoordinates, setIsMobileDrawerOpen, setSelectedFloodId, setShowDossier, setDetourModal, syncEventAdviceDirection]);
 
   useEffect(() => {
     if (publicShareHandled.current) return;
