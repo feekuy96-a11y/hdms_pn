@@ -58,7 +58,7 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await tools.getByRole("button", { name: "เพิ่มจุดกึ่งกลางอัตโนมัติ", exact: true }).click();
     await history.getByRole("button", { name: "ย้อนกลับ", exact: true }).click();
     await history.getByRole("button", { name: "ทำซ้ำ", exact: true }).click();
-    await page.getByRole("button", { name: "กรอกพิกัดแนวเส้นเพิ่มเติม" }).click();
+    await page.locator("summary").filter({ hasText: /^กรอกพิกัดแนวเส้นเพิ่มเติม$/ }).click();
     await expect(page.getByRole("textbox", { name: /^แนวเส้น / })).toHaveValue(/\n[^\n]+\n/);
     await page.getByRole("button",{name:"เพิ่มจุดเลี้ยว"}).click();
     await page.getByRole("textbox",{name:"พิกัดจุดเลี้ยวที่ 1"}).fill("6.855, 101.495");
