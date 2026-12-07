@@ -130,3 +130,54 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await expect(reader.getByRole("textbox",{name:"พิกัดจุดเลี้ยวที่ 1"})).toHaveValue("6.84, 101.48");
   } finally { await other.close(); }
 });
+
+test("invite opens saved endpoint photos only in invited browser", async ({page,context,browser,baseURL}) => {
+  test.skip(process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED !== "1", "Isolated split workspace build only");
+  if (!baseURL) throw new Error("test base URL required");
+  const invite="a".repeat(43), path=`${process.env.BASE_PATH ?? ""}/admin/?workspace=test&tool=split`;
+  const row={forward:{revision:1,value:{start:"6.85, 101.49",end:"6.86, 101.5",path:"6.85, 101.49\n6.86, 101.5"}}};
+  let reads=0;
+  const saved=Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDzKiiivFP0w//Z","base64");
+  const intercept=async(ctx: typeof context) => ctx.route("**/functions/v1/hdms-split-test-workspace*",async route=>{
+    const req=route.request(), isMedia=new URL(req.url()).search==="?media=1";
+    const cors={"Access-Control-Allow-Origin":new URL(baseURL).origin,"Access-Control-Allow-Headers":"content-type,authorization",
+      "Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
+    if(req.method()==="OPTIONS"){await route.fulfill({status:204,headers:cors});return;}
+    if (!isMedia) {await route.fulfill({headers:cors,json:row});return;}
+    expect(req.headers().authorization).toBe("Bearer "+invite);
+    const input=req.postDataJSON();
+    if (input.action==="read") {
+      reads++;
+      expect(input.direction).toBe("forward");
+      await route.fulfill({headers:cors,contentType:"image/jpeg",body:saved});return;
+    }
+    if (input.action==="save") {
+      expect(input.photos).toEqual({start:null,end:"keep"});
+      expect(input.revision).toBe(1);
+      await route.fulfill({headers:cors,json:{direction:"forward",revision:2}});return;
+    }
+    await route.fulfill({headers:cors,json:{allowed:true}});
+  });
+  const openDirection=async(p: typeof page,url: string) => {
+    await p.goto(url);
+    await p.getByRole("combobox").selectOption("left");
+    await p.getByRole("button",{name:/ซ้ายทาง.*A → B/}).click();
+  };
+  await intercept(context);
+  const second=await browser.newContext();
+  try {
+    await intercept(second);
+    const reader=await second.newPage();
+    await openDirection(reader,new URL(path,baseURL).href);
+    await expect(reader.locator("input[type=file]")).toHaveCount(0);
+    expect(reads).toBe(0);
+    await openDirection(page,new URL(path+"#invite="+invite,baseURL).href);
+    await expect(page).not.toHaveURL(/#invite=/);
+    await expect(page.locator("input[type=file]")).toHaveCount(2);
+    await expect(page.getByText("รูปที่บันทึกไว้",{exact:true})).toHaveCount(2);
+    await expect.poll(() => page.getByRole("img", {name:/พรีวิวรูป/}).first().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2);
+    await page.getByRole("button",{name:/ลบรูปต้นทาง/}).click();
+    await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
+    await expect(page.getByRole("button",{name:"บันทึกทิศนี้",exact:true})).toHaveCount(0);
+  } finally { await second.close(); }
+});

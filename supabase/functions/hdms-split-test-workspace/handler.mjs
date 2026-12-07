@@ -6,7 +6,7 @@ function point(value) {
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? `${lat}, ${lon}` : null;
 }
 
-function payload(v) {
+export function payload(v) {
   if (!v || typeof v !== "object" || Array.isArray(v) ||
       Object.keys(v).some(k => !["start", "end", "path", "routeNote", "guidance", "turns"].includes(k))) return null;
   const start = point(v.start), end = point(v.end);
@@ -31,7 +31,7 @@ function payload(v) {
     ...(turns === undefined ? {} : {turns})};
 }
 
-async function limitedJSON(request) {
+export async function limitedJSON(request, limit=24576) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return null;
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -42,7 +42,7 @@ async function limitedJSON(request) {
       const {value,done} = await reader.read();
       if (done) return JSON.parse(text + decoder.decode());
       bytes += value.byteLength;
-      if (bytes > 24576) { await reader.cancel(); return null; }
+      if (bytes > limit) { await reader.cancel(); return null; }
       text += decoder.decode(value,{stream:true});
     }
   } catch { return null; }

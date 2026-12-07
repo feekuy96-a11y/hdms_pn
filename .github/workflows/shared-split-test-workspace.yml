@@ -27,14 +27,16 @@ jobs:
       - run: |
           psql -v ON_ERROR_STOP=1 -c 'create role anon; create role authenticated; create role service_role bypassrls;'
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205210000_split_test_workspace.sql -f supabase/migrations/20261206082500_focus_turns_split_test_workspace.sql -f tools/shared-split-detour-fixture/hosted-check.sql
+      - name: Verify invite media storage on isolated PostgreSQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207225500_invite_media_split_test_workspace.sql -f tools/shared-split-detour-fixture/invite-media-check.sql
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - run: deno check supabase/functions/hdms-split-test-workspace/index.ts
+      - run: deno check --node-modules-dir=none supabase/functions/hdms-split-test-workspace/index.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test tools/shared-split-detour-fixture/hosted-transport.test.mjs
+      - run: node --test tools/shared-split-detour-fixture/{hosted-transport,invite-media}.test.mjs
       - run: npm ci
       - run: npm run build:pages
       - run: node scripts/assert-isolated-pages.mjs
