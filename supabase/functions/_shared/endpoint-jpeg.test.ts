@@ -1,5 +1,5 @@
 import jpeg from "npm:jpeg-js@0.4.4";
-import { cleanEndpointJpeg } from "../../supabase/functions/_shared/endpoint-jpeg.ts";
+import { cleanEndpointJpeg } from "./endpoint-jpeg.ts";
 
 function data(bytes: Uint8Array) {
   return "data:image/jpeg;base64," + btoa(Array.from(bytes, v => String.fromCharCode(v)).join(""));

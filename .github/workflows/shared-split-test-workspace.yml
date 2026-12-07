@@ -34,8 +34,8 @@ jobs:
       - name: Verify shared JPEG preparation
         if: github.head_ref == 'dot/wave1a-shared-split-photo-preparation'
         run: |
-          deno check supabase/functions/hdms-closure-test-workspace/index.ts
-          deno test tools/shared-split-detour-fixture/endpoint-jpeg.test.ts
+          deno check --node-modules-dir=none supabase/functions/hdms-closure-test-workspace/index.ts
+          deno test --node-modules-dir=none supabase/functions/_shared/endpoint-jpeg.test.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 24
