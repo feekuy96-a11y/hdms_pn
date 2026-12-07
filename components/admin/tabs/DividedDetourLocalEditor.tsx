@@ -1,5 +1,6 @@
 import { startTransition, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
-import { ActionButton } from "@/components/admin/ui";
+import { insertVertex, moveVertex, removeVertex } from "@/lib/line-edit";
+import { RouteToolGroup, RouteVertexButton } from "./RouteVertexTools";
 import { DividedDraftMapContext, localDraftPickMode, type DraftMapOverlay, type DraftPick, type DraftVertex } from "./divided-detour-local-map";
 
 type Num = number | string;
@@ -59,19 +60,16 @@ export function getMapDraft(map: MapState, side: Side): Draft {
   };
 }
 
-export function draftIsValid(data: Draft) {
-  const line = readLine(data.path);
-  return (!data.start || !!coordinates(data.start)) && (!data.end || !!coordinates(data.end))
-    && (line.length === 0 || (line.length >= 2 && line.length <= 300 && line.every(Boolean)
-      && !!coordinates(data.start) && !!coordinates(data.end)));
-}
-
 const validLine = (value: Draft): XY[] => {
   const parsed = readLine(value.path);
   const start = coordinates(value.start), end = coordinates(value.end);
   if (parsed.length) return start && end && parsed.length >= 2 && parsed.length <= 300 && parsed.every(Boolean) ? parsed as XY[] : [];
   return start && end ? [start, end] : [];
 };
+export function draftIsValid(data: Draft) {
+  return data.path.trim() ? validLine(data).length >= 2
+    : (!data.start || !!coordinates(data.start)) && (!data.end || !!coordinates(data.end));
+}
 const lineText = (line: XY[]) => line.map(p => anchor(p[1], p[0])).join("\n");
 
 export function updateLocalDraftVertex(value: Draft, event: DraftVertex): Draft {
@@ -79,22 +77,14 @@ export function updateLocalDraftVertex(value: Draft, event: DraftVertex): Draft 
   const i = event.index;
   if (!Number.isInteger(i) || path.length < 2 ||
      (event.kind === "insert" ? i <= 0 || i >= path.length : i < 0 || i >= path.length)) return value;
-  const next = [...path];
-  if (event.kind === "delete") {
-    if (i === 0 || i === path.length - 1) return value;
-    next.splice(i, 1);
-  } else {
-    if (!anchor(event.coord[1], event.coord[0])) return value;
-    if (event.kind === "insert") {
-      if (path.length >= 300) return value;
-      next.splice(i, 0, event.coord);
-    } else {
-      next[i] = event.coord;
-      if (i === 0) value = { ...value, start: anchor(event.coord[1], event.coord[0]) };
-      if (i === path.length - 1) value = { ...value, end: anchor(event.coord[1], event.coord[0]) };
-    }
-  }
-  return { ...value, path: lineText(next) };
+  if (event.kind === "delete")
+    return i === 0 || i === path.length - 1 ? value : { ...value, path: lineText(removeVertex(path, i)) };
+  const position = anchor(event.coord[1], event.coord[0]);
+  if (!position) return value;
+  if (event.kind === "insert")
+    return path.length >= 300 ? value : { ...value, path: lineText(insertVertex(path, i, event.coord)) };
+  return { ...value, path: lineText(moveVertex(path, i, event.coord)),
+    start: i === 0 ? position : value.start, end: i === path.length - 1 ? position : value.end };
 }
 
 export function updateLocalDraftPin(value: Draft, key: "start" | "end", lat: number, lon: number): Draft {
@@ -358,25 +348,24 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
           {bridge && <>
             <button type="button" className={buttonStyle} onClick={() => beginPick("end")}>เลือก {desc[2]} บนแผนที่</button>
           </>}
-          <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
-            <legend className="px-1 text-sm font-bold text-slate-100">เครื่องมือปรับจุดดัดเส้น</legend>
+          <RouteToolGroup title="เครื่องมือปรับจุดดัดเส้น">
             <p className="text-xs text-slate-300">ปักหรือกรอกหมุดต้นทางและปลายทางก่อน แล้วลากจุดดัดหรือแตะจุดกึ่งกลางเพื่อเพิ่มจุดบนแผนที่ {shared ? "การแก้ไขมีผลเฉพาะทิศนี้และไม่คำนวณแนวเส้นตามถนน" : "เครื่องมือในพรีวิวแก้เฉพาะทิศนี้และไม่คำนวณตามถนน"}</p>
             <div className="flex flex-wrap gap-2">
               {bridge && <>
-                <ActionButton className="min-h-11" aria-pressed={!deletingVertices} active={!deletingVertices} disabled={lineSize < 2}
-                  onClick={() => setDeletingVertices(false)}>ลากจุดดัด</ActionButton>
-                <ActionButton className="min-h-11" variant="danger" aria-pressed={deletingVertices} active={deletingVertices} disabled={lineSize < 3}
-                  onClick={() => setDeletingVertices(!deletingVertices)}>ลบจุดดัด</ActionButton>
+                <RouteVertexButton tool="move" aria-pressed={!deletingVertices} active={!deletingVertices} disabled={lineSize < 2}
+                  onClick={() => setDeletingVertices(false)} />
+                <RouteVertexButton tool="remove" aria-pressed={deletingVertices} active={deletingVertices} disabled={lineSize < 3}
+                  onClick={() => setDeletingVertices(!deletingVertices)} />
               </>}
-              <ActionButton className="min-h-11" disabled={lineSize < 2 || lineSize >= 300} onClick={addMidpoint}>เพิ่มจุดกึ่งกลางอัตโนมัติ</ActionButton>
+              <RouteVertexButton tool="midpoint" disabled={lineSize < 2 || lineSize >= 300} onClick={addMidpoint} />
             </div>
             {deletingVertices && <p role="status" className="text-xs text-slate-300">แตะจุดดัดที่ต้องการลบบนแผนที่ โดยไม่ลบหมุดต้นทางหรือปลายทาง</p>}
-            <div className="flex flex-wrap gap-2">
-              <ActionButton className="min-h-11" disabled={!active.past.length} onClick={() => restoreOrHistory("undo")}>ย้อนกลับ</ActionButton>
-              <ActionButton className="min-h-11" disabled={!active.future.length} onClick={() => restoreOrHistory("redo")}>ทำซ้ำ</ActionButton>
-              <ActionButton className="min-h-11" disabled={sameGeometry(active.original, active.value)} onClick={() => restoreOrHistory("restore")}>คืนค่าแนวเดิม</ActionButton>
-            </div>
-          </fieldset>
+          </RouteToolGroup>
+          <RouteToolGroup title="ย้อนกลับและคืนแนวเส้น" buttons={<>
+              <RouteVertexButton tool="undo" disabled={!active.past.length} onClick={() => restoreOrHistory("undo")} />
+              <RouteVertexButton tool="redo" disabled={!active.future.length} onClick={() => restoreOrHistory("redo")} />
+              <RouteVertexButton tool="restore" disabled={sameGeometry(active.original, active.value)} onClick={() => restoreOrHistory("restore")} />
+          </>} />
           <details className="space-y-2 rounded-lg border border-surface p-2">
             <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-100">กรอกพิกัดแนวเส้นเพิ่มเติม</summary>
             {!shared && <button type="button" className={buttonStyle} onClick={() => editGeometry(value => ({ ...value, ...getMapDraft(map, active.side) }))}>

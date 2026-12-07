@@ -53,6 +53,13 @@ test("shared split edit refreshes an already-open read-only map without overwrit
     await expect(page.getByRole("main")).not.toContainText(/จำลอง|ตัวอย่าง|ทดสอบ|ร่าง|ทดลอง|พรีวิว/);
     await page.getByRole("textbox",{name:/^ต้นทาง A /}).fill("6.85, 101.49");
     await page.getByRole("textbox",{name:/^ปลายทาง B /}).fill("6.86, 101.50");
+    const tools = page.getByRole("group", { name: "เครื่องมือปรับจุดดัดเส้น" });
+    const history = page.getByRole("group", { name: "ย้อนกลับและคืนแนวเส้น" });
+    await tools.getByRole("button", { name: "เพิ่มจุดกึ่งกลางอัตโนมัติ", exact: true }).click();
+    await history.getByRole("button", { name: "ย้อนกลับ", exact: true }).click();
+    await history.getByRole("button", { name: "ทำซ้ำ", exact: true }).click();
+    await page.locator("summary").filter({ hasText: /^กรอกพิกัดแนวเส้นเพิ่มเติม$/ }).click();
+    await expect(page.getByRole("textbox", { name: /^แนวเส้น / })).toHaveValue(/\n[^\n]+\n/);
     await page.getByRole("button",{name:"เพิ่มจุดเลี้ยว"}).click();
     await page.getByRole("textbox",{name:"พิกัดจุดเลี้ยวที่ 1"}).fill("6.855, 101.495");
     await page.getByRole("button",{name:"บันทึกทิศนี้",exact:true}).click();
