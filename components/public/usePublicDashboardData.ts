@@ -164,30 +164,36 @@ export function usePublicDashboardData({
     ];
   }, [systemData.floodRoutes]);
 
-  const detourRouteChips = useMemo(() => {
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const detour of systemData.detourRoutes || []) {
-      if (!detour.is_active) continue;
-      const linked = getLinkedEventsForDetour(detour, systemData);
-      const labels =
-        linked.length > 0
-          ? linked.map((event) => ({ id: event.routeNo, label: `ทล.${event.routeNo}` }))
-          : [...`${detour.route_name || ""} ${detour.description || ""}`.matchAll(/(ปน\.(?:ถ\.)?\s*\d{1,5})/gi)].map(
-              (match) => ({ id: match[1].replace(/\s+/g, ""), label: match[1].replace(/\s+/g, "") })
-            );
-      for (const item of labels) {
-        const current = counts.get(item.id);
-        counts.set(item.id, { label: item.label, count: (current?.count || 0) + 1 });
+  // Build detour chips only when requested, once per data snapshot.
+  const getDetourRouteChips = useMemo(() => {
+    let chips: typeof floodRouteChips | undefined;
+    return () => {
+      if (chips) return chips;
+      const counts = new Map<string, { label: string; count: number }>();
+      for (const detour of systemData.detourRoutes || []) {
+        if (!detour.is_active) continue;
+        const linked = getLinkedEventsForDetour(detour, systemData);
+        const labels =
+          linked.length > 0
+            ? linked.map((event) => ({ id: event.routeNo, label: `ทล.${event.routeNo}` }))
+            : [...`${detour.route_name || ""} ${detour.description || ""}`.matchAll(/(ปน\.(?:ถ\.)?\s*\d{1,5})/gi)].map(
+                (match) => ({ id: match[1].replace(/\s+/g, ""), label: match[1].replace(/\s+/g, "") })
+              );
+        for (const item of labels) {
+          const current = counts.get(item.id);
+          counts.set(item.id, { label: item.label, count: (current?.count || 0) + 1 });
+        }
       }
-    }
-    const sorted = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b, "th", { numeric: true }));
-    return [
-      { id: "ALL", label: "ทุกสายทาง", count: (systemData.detourRoutes || []).filter((route) => route.is_active).length },
-      ...sorted.map(([id, item]) => ({ id, ...item })),
-    ];
+      const sorted = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b, "th", { numeric: true }));
+      chips = [
+        { id: "ALL", label: "ทุกสายทาง", count: (systemData.detourRoutes || []).filter((route) => route.is_active).length },
+        ...sorted.map(([id, item]) => ({ id, ...item })),
+      ];
+      return chips;
+    };
   }, [systemData]);
 
-  const routeChips = sidebarTab === "FLOOD" ? floodRouteChips : detourRouteChips;
+  const routeChips = sidebarTab === "FLOOD" ? floodRouteChips : getDetourRouteChips();
   useEffect(() => {
     if (!routeChips.some((chip) => chip.id === selectedRouteFilter)) setSelectedRouteFilter("ALL");
   }, [routeChips, selectedRouteFilter, setSelectedRouteFilter]);
