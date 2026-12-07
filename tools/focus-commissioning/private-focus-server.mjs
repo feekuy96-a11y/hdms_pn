@@ -8,8 +8,8 @@ const dbPort = Number(Deno.env.get("FOCUS_FIXTURE_PORT"));
 assert.ok(Number.isInteger(dbPort) && dbPort > 1024 && dbPort <= 65535);
 const port = 41958;
 const origin = `https://localhost:${port}`;
-const key = "HDMS_FOCUS_WRITER_DATABASE_URL";
-Deno.env.set(key, `postgres://hdms_focus_runtime:fixture_writer@localhost:${dbPort}/postgres`);
+const key = "HDMS_FOCUS_PRIVATE_WRITER_DATABASE_URL";
+Deno.env.set(key, `postgres://hdms_focus_private_runtime:fixture_writer@localhost:${dbPort}/postgres`);
 const auth = {
   async getUser(token) {
     if (token !== "scoped-fixture" && token !== "unscoped-fixture") return {data:null,error:true};
@@ -19,7 +19,7 @@ const auth = {
     }},error:null};
   }
 };
-const endpoint = createPrivateFocusEdge({enabled:true,ownerOrigin:origin,auth,db:createFocusConnection("hdms_focus_runtime",key)});
+const endpoint = createPrivateFocusEdge({enabled:true,ownerOrigin:origin,auth,db:createFocusConnection("hdms_focus_private_runtime",key)});
 const [cert, serverKey, bundle] = await Promise.all([certPath,keyPath,JSPath].map(path => Deno.readTextFile(path)));
 Deno.serve({ hostname:"127.0.0.1",port,cert,key:serverKey }, async request => {
   const path = new URL(request.url).pathname;

@@ -96,29 +96,23 @@ jobs:
             sleep 1
           done
           docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
-          { cat tools/focus-commissioning/fixture-before.sql tools/focus-commissioning/install.sql
-            printf '%s\n' "alter role hdms_focus_runtime password 'fixture_writer';" \
-              "alter role hdms_focus_reader password 'fixture_reader';"
-          } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
           binding="$(docker port "$db" 5432/tcp)"
           [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
           export FOCUS_FIXTURE_PORT="${binding##*:}"
-          run_fixture() {
-            deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT" \
-              tools/focus-commissioning/driver-fixture.mjs
-          }
-          DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=nologin run_fixture
-          # Only this disposable database gets credentialed LOGIN roles; install.sql stays NOLOGIN.
-          printf '%s\n' 'alter role hdms_focus_runtime login;' 'alter role hdms_focus_reader login;' \
-            | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
-          FOCUS_FIXTURE_PHASE=untrusted run_fixture
-          DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_fixture
           if [[ "$GITHUB_HEAD_REF" == 'review/focus-private-checkpoint' ]]; then
-            cat tools/focus-commissioning/private-slot.staged.sql tools/focus-commissioning/private-slot-fixture.sql \
-              | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
-            DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" \
+            { cat tools/focus-commissioning/fixture-before.sql tools/focus-commissioning/private-slot.staged.sql \
+                tools/focus-commissioning/private-slot-fixture.sql
+              printf '%s\n' "alter role hdms_focus_private_runtime password 'fixture_writer';"
+            } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+            run_private_fixture() {
               deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT" \
                 tools/focus-commissioning/private-slot-driver.mjs
+            }
+            DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=nologin run_private_fixture
+            printf '%s\n' 'alter role hdms_focus_private_runtime login;' \
+              | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+            FOCUS_FIXTURE_PHASE=untrusted run_private_fixture
+            DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_private_fixture
             DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" \
               deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT,127.0.0.1:41958" \
                 --allow-read="$tls,$RUNNER_TEMP/private-focus-fixture.js" tools/focus-commissioning/private-focus-server.mjs \
@@ -134,10 +128,25 @@ jobs:
             docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1 <<'BROWSER_DB_CHECK'
           do $focus$
           begin
-            if (select count(*) from hdms_focus_direct.private_slot where route_id='fixture-browser' and slot_version=1) <> 2
-              or exists(select 1 from hdms_focus_direct.slot where route_id='fixture-browser')
-              or exists(select 1 from hdms_focus_direct.receipt where route_id='fixture-browser')
+            if (select count(*) from hdms_focus_private.slot where route_id='fixture-browser' and slot_version=1) <> 2
+              or to_regnamespace('hdms_focus_direct') is not null
+              or exists(select 1 from pg_trigger where tgname in ('hdms_focus_graph_row','hdms_focus_graph_truncate'))
             then raise exception 'browser save violated private CAS or publication isolation'; end if;
           end $focus$;
           BROWSER_DB_CHECK
+          else
+            { cat tools/focus-commissioning/fixture-before.sql tools/focus-commissioning/install.sql
+              printf '%s\n' "alter role hdms_focus_runtime password 'fixture_writer';" \
+                "alter role hdms_focus_reader password 'fixture_reader';"
+            } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+            run_fixture() {
+              deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT" \
+                tools/focus-commissioning/driver-fixture.mjs
+            }
+            DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=nologin run_fixture
+            # Only this disposable database gets credentialed LOGIN roles; install.sql stays NOLOGIN.
+            printf '%s\n' 'alter role hdms_focus_runtime login;' 'alter role hdms_focus_reader login;' \
+              | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+            FOCUS_FIXTURE_PHASE=untrusted run_fixture
+            DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_fixture
           fi

@@ -4,7 +4,7 @@ import { privateFocusCheckpoint } from "./private-focus-checkpoint.mjs";
 
 export function createPrivateFocusEdge({ enabled, ownerOrigin, auth, db }) {
   const store = createPrivateFocusPostgres({ db });
-  return createOwnerFocusSaveHandler({
+  const handle = createOwnerFocusSaveHandler({
     enabled, ownerOrigin, auth, store,
     async prepare({ owner, scope, store }) {
       const state = await privateFocusCheckpoint({ owner, scope, store });
@@ -17,4 +17,9 @@ export function createPrivateFocusEdge({ enabled, ownerOrigin, auth, db }) {
       return privateFocusCheckpoint({ owner, scope: command.scope, change: command.change, store });
     },
   });
+  return async request => {
+    const response = await handle(request);
+    if (response.status === 401 || response.status === 403) console.warn("private_focus_access_denied", response.status);
+    return response;
+  };
 }
