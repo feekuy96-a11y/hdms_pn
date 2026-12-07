@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { makeClosurePreview } from "@/components/closure/closure-sandbox-photo";
 import { INITIAL_SYSTEM_DATA } from "@/db/default-data";
 import { SharedOperationalMap } from "@/components/map/SharedOperationalMap";
 import { DividedDetourLocalEditor, SplitSaveConflict, testTurnLabels, type SharedSplitWorkspace, type TestTurn } from "./DividedDetourLocalEditor";
@@ -24,6 +25,37 @@ function line(geometry?: Geometry) {
 }
 
 export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: string; viewOnly: boolean }) {
+  const [invite, setInvite] = useState("");
+  const [allowed, setAllowed] = useState(false);
+  useEffect(() => {
+    if (viewOnly) return;
+    const match = /^#invite=([A-Za-z0-9_-]{43})$/.exec(window.location.hash);
+    if (!match) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    setInvite(match[1]);
+  }, [viewOnly]);
+  const requestMedia = useCallback((body: object, signal: AbortSignal) => {
+    const url = new URL(endpoint, window.location.href);
+    url.search = "?media=1";
+    url.hash = "";
+    return fetch(url, {method:"POST",signal,cache:"no-store",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer " + invite},
+      body:JSON.stringify(body)});
+  }, [endpoint, invite]);
+  useEffect(() => {
+    if (!invite) return;
+    const controller = new AbortController();
+    void requestMedia({action:"access"},controller.signal).then(response => {
+      if (!controller.signal.aborted) setAllowed(response.ok);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [invite, requestMedia]);
+  const readMedia = useCallback<NonNullable<SharedSplitWorkspace["media"]>["read"]>(
+    async (direction, revision, slot, signal) => {
+      const response = await requestMedia({action:"read",direction,revision,slot},signal);
+      if (!response.ok || response.headers.get("Content-Type") !== "image/jpeg") return null;
+      return response.blob();
+    }, [requestMedia]);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [mode, setMode] = useState<string | null>(null);
@@ -74,9 +106,17 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
   if (!loaded) return failed ? <p role="alert">เปิดข้อมูลไม่ได้ กรุณาลองโหลดหน้าใหม่</p> : <p role="status">กำลังโหลดทางเลี่ยง</p>;
   const save: SharedSplitWorkspace["save"] = async ({ direction, expectedRevision, value }) => {
     const { start, end, path, routeNote, guidance, turns } = value;
-    const response = await fetch(endpoint, {
+    const photoSlot = async (slot: "start" | "end") => {
+      const file = value.endpoints?.[slot]?.photo;
+      return file === undefined ? "keep" : file === null ? null : makeClosurePreview(file);
+    };
+    const geometry = { start, end, path, routeNote, guidance, turns };
+    const response = allowed && !viewOnly ? await requestMedia({
+      action:"save",direction,revision:expectedRevision,value:geometry,
+      photos:{start:await photoSlot("start"),end:await photoSlot("end")},
+    },AbortSignal.timeout(10000)) : await fetch(endpoint, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ direction, expectedRevision, value: { start, end, path, routeNote, guidance, turns } }),
+      body: JSON.stringify({ direction, expectedRevision, value: geometry }),
       signal: AbortSignal.timeout(10000),
     });
     if (response.status === 409) throw new SplitSaveConflict();
@@ -142,7 +182,7 @@ export function SharedSplitTestWorkspace({ endpoint, viewOnly }: { endpoint: str
         />
       </div>
       {!viewOnly && <DividedDraftMapContext.Provider value={{ picked, mode, setMode, setOverlay }}>
-        <DividedDetourLocalEditor map={emptyMap} shared={{ initial: loaded.initial, save }} />
+        <DividedDetourLocalEditor map={emptyMap} shared={{ initial: loaded.initial, save, ...(allowed ? {media:{read:readMedia}} : {}) }} />
       </DividedDraftMapContext.Provider>}
     </div>
   </main>;

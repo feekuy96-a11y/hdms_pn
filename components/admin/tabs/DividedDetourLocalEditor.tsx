@@ -10,7 +10,7 @@ type Side = "forward" | "reverse";
 type PhysicalSide = "left" | "right";
 type Point = "" | string;
 type Endpoint = "start" | "end";
-type EndpointInfo = { photo?: File; note?: string };
+type EndpointInfo = { photo?: File | null; note?: string };
 export const testTurnLabels = { left: "เลี้ยวซ้าย", right: "เลี้ยวขวา", uturn: "กลับรถ" } as const;
 export type TestTurn = { point: string; kind: keyof typeof testTurnLabels };
 type Draft = { turns?: TestTurn[]; start: Point; end: Point; path: string; endpoints?: Partial<Record<Endpoint, EndpointInfo>>; routeNote?: string; guidance?: string };
@@ -20,6 +20,7 @@ export class SplitSaveConflict extends Error {}
 
 export type SharedSplitWorkspace = {
   initial: Partial<Record<Side, SharedSplitSide>>;
+  media?: { read(side: Side, revision: number, slot: Endpoint, signal: AbortSignal): Promise<Blob | null> };
   save(input: { direction: Side; expectedRevision: number; value: Draft }): Promise<{ direction: Side; revision: number }>;
 };
 type Active = { side: Side; value: Draft; original: Geometry; past: Geometry[]; future: Geometry[] };
@@ -98,7 +99,7 @@ export function updateLocalDraftPin(value: Draft, key: "start" | "end", lat: num
 const inputStyle = "w-full min-h-11 min-w-0 rounded-md border border-surface bg-surface-card px-2 py-1.5 text-sm text-slate-100";
 const buttonStyle = "min-h-11 rounded-md border border-surface px-2.5 py-1.5 text-left text-sm font-bold text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-400";
 
-function LocalEndpointPhoto({ file, label }: { file: File; label: string }) {
+function LocalEndpointPhoto({ file, label }: { file: Blob; label: string }) {
   const ref = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const img = ref.current;
@@ -111,7 +112,7 @@ function LocalEndpointPhoto({ file, label }: { file: File; label: string }) {
   return <img ref={ref} alt={`พรีวิวรูป ${label}`} className="max-h-24 max-w-full rounded object-contain" />;
 }
 
-function LocalEndpointInfo({ label, value, update }: { label: string; value: EndpointInfo; update: (patch: EndpointInfo) => void }) {
+function LocalEndpointInfo({ label, value, update, stored, shared = false }: { label: string; value: EndpointInfo; update: (patch: EndpointInfo) => void; stored?: Blob | null; shared?: boolean }) {
   const [error, setError] = useState(false);
   return <fieldset className="min-w-0 space-y-2 rounded-lg border border-surface p-2">
     <legend className="px-1 text-sm font-bold text-slate-100">ข้อมูล{label}</legend>
@@ -129,15 +130,31 @@ function LocalEndpointInfo({ label, value, update }: { label: string; value: End
       }} />
     </label>
     {error && <p role="status" className="text-xs text-amber-200">เลือกไฟล์ PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB</p>}
-    {value.photo && <div className="space-y-1">
-      <LocalEndpointPhoto file={value.photo} label={label} />
-      <p className="break-all text-xs text-slate-300">{value.photo.name}</p>
-      <button type="button" className={buttonStyle} onClick={() => { update({ photo: undefined }); setError(false); }}>ลบรูป{label}</button>
+    {(value.photo || value.photo !== null && stored) && <div className="space-y-1">
+      <LocalEndpointPhoto file={(value.photo || stored)!} label={label} />
+      <p className="break-all text-xs text-slate-300">{value.photo?.name ?? "รูปที่บันทึกไว้"}</p>
+      <button type="button" className={buttonStyle} onClick={() => { update({ photo: shared ? null : undefined }); setError(false); }}>ลบรูป{label}</button>
     </div>}
-    <label className="block text-sm text-slate-200">คำบรรยาย{label}
+    {!shared && <label className="block text-sm text-slate-200">คำบรรยาย{label}
       <input className={inputStyle} maxLength={160} value={value.note ?? ""} onChange={e => update({ note: e.currentTarget.value })} />
-    </label>
+    </label>}
   </fieldset>;
+}
+
+function SharedEndpointInfo({ side, revision, slot, field, value, update, read }: {
+  side: Side; revision: number; slot: Endpoint; field: string; value: EndpointInfo;
+  update: (patch: EndpointInfo) => void; read: NonNullable<SharedSplitWorkspace["media"]>["read"];
+}) {
+  const [stored, setStored] = useState<Blob | null>(null);
+  useEffect(() => {
+    if (!revision) return;
+    const controller = new AbortController();
+    void read(side, revision, slot, controller.signal).then(photo => {
+      if (!controller.signal.aborted) setStored(photo);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [side, revision, slot, read]);
+  return <LocalEndpointInfo label={field} value={value} update={update} stored={stored} shared />;
 }
 
 export function DividedDetourLocalEditor({ map, shared }: { map: MapState; shared?: SharedSplitWorkspace }) {
@@ -218,7 +235,7 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
         setSaving(false);
       }
     }
-    setSaved(previous => ({ ...previous, [side]: value }));
+    setSaved(previous => ({ ...previous, [side]: shared?.media ? { ...value, endpoints: undefined } : value }));
     close();
   };
   const fieldBefore = useRef<Geometry | null>(null);
@@ -436,6 +453,13 @@ export function DividedDetourLocalEditor({ map, shared }: { map: MapState; share
           {!shared && <div className="grid gap-2 sm:grid-cols-2">
             <LocalEndpointInfo label={desc[1]} value={active.value.endpoints?.start ?? {}} update={patch => updateInfo("start", patch)} />
             <LocalEndpointInfo label={desc[2]} value={active.value.endpoints?.end ?? {}} update={patch => updateInfo("end", patch)} />
+          </div>}
+          {shared?.media && <div className="grid gap-2 sm:grid-cols-2">
+            {(["start", "end"] as const).map(slot => <SharedEndpointInfo
+              key={active.side + slot + revisions.current[active.side]} side={active.side}
+              revision={revisions.current[active.side]} slot={slot} field={slot === "start" ? desc[1] : desc[2]}
+              value={active.value.endpoints?.[slot] ?? {}} update={patch => updateInfo(slot, patch)}
+              read={shared.media!.read} />)}
           </div>}
           <label className="block text-sm text-slate-200">หมายเหตุสำหรับทิศนี้
             <textarea className={inputStyle} rows={2} maxLength={300} value={active.value.routeNote ?? ""}
