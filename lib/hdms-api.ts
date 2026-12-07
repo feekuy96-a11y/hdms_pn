@@ -50,6 +50,11 @@ async function executeDirectAction<T = any>(client: any, action: string, args: u
   }
 }
 
+// Use the same read-only fallback for isolated editor previews without the admin Edge writer.
+export function readStoredRoad(start: [number, number], end: [number, number]) {
+  return executeDirectAction<[number, number][] | null>(createClient(), "snapRouteAction", [start, end]);
+}
+
 // Saving or re-importing a highway layer sends a whole GeoJSON FeatureCollection and the server then
 // rebuilds the system payload, so it needs far longer than a small edit. Aborting it early would also
 // leave the admin unsure whether the save went through.

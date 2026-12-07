@@ -2,7 +2,7 @@
 
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
-import { RouteToolGroup, RouteVertexButton } from "./RouteVertexTools";
+import { RouteCalculateControl, RouteToolGroup, RouteVertexButton } from "./RouteVertexTools";
 
 import React from "react";
 import type { DetourPointLocationSource } from "@/db/default-data";
@@ -764,18 +764,8 @@ export function RouteGeometryEditorSection({
         <legend className="max-w-full px-2 text-base font-bold text-slate-100">จัดการเส้นบนแผนที่</legend>
         <RouteToolGroup title="หาแนวเส้นทางอัตโนมัติ">
           {routeMode === "DETOUR" ? <>
-          <p id="detour-calculate-help" role="status" className="text-xs text-slate-300">{detourCalculationHelp}</p>
-          <ActionButton
-            variant="primary"
-            className="min-h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-70 sm:w-auto"
-            aria-disabled={!canCalculateDetour}
-            aria-describedby="detour-calculate-help"
-            onClick={() => {
-              if (canCalculateDetour) triggerDualRoadSnapping(startLat, startLon, endLat, endLon, draftWaypoints, draftReverseWaypoints);
-            }}
-          >
-            <Wand2 className="h-4 w-4" aria-hidden="true" /> คำนวณตามถนน
-          </ActionButton>
+          <RouteCalculateControl id="detour-calculate-help" help={detourCalculationHelp} disabled={!canCalculateDetour}
+            onClick={() => triggerDualRoadSnapping(startLat, startLon, endLat, endLon, draftWaypoints, draftReverseWaypoints)} />
           </> : <>
             <div>
               <p className="text-[11px] text-slate-300">{supportsTwoWayLineEdit ? "คำนวณ A→B ก่อน แล้วคำนวณ B→A แยกด้วยหมุดอีกชุด" : "คำนวณเส้นเกาะแนวถนนจริงระหว่างจุดที่เลือก"}</p>
