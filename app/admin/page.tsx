@@ -35,6 +35,7 @@ function isAdminTheme(value: string | null): value is AdminTheme {
 import { SharedOperationalMap, type GisMapViewportApi } from "@/components/map/SharedOperationalMap";
 import { CompactGisFocusModeBar } from "@/components/map/GisFocusModeBar";
 import { DirectOwnerFocusTurn } from "@/components/admin/tabs/DirectOwnerFocusTurn";
+import { PrivateFocusCheckpoint } from "@/components/admin/tabs/PrivateFocusCheckpoint";
 import { useSharedGisFocus } from "@/components/map/useSharedGisFocus";
 import { resolveAdminRegistryMapRoutes, type AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 import { computeGisFilterHighlights } from "@/lib/gis-filter-rules";
@@ -785,11 +786,13 @@ function AdminWorkspace() {
             />
 
             {isFocused && adminFocusLabel && <CompactGisFocusModeBar label={adminFocusLabel} onExit={handleExitGisFocus}/>}
-            {process.env.NEXT_PUBLIC_HDMS_DIRECT_FOCUS_OWNER === "1" && isFocused &&
+            {(process.env.NEXT_PUBLIC_HDMS_PRIVATE_FOCUS_OWNER === "1" || process.env.NEXT_PUBLIC_HDMS_DIRECT_FOCUS_OWNER === "1") && isFocused &&
               gisFocus.targetType === "DETOUR" && gisFocus.targetId && (gisFocus.direction === "FORWARD" || gisFocus.direction === "REVERSE") && (
               <div className="pointer-events-none absolute right-3 top-20 z-[650]">
                 <div className="pointer-events-auto">
-                  <DirectOwnerFocusTurn routeId={gisFocus.targetId} direction={gisFocus.direction}/>
+                  {process.env.NEXT_PUBLIC_HDMS_PRIVATE_FOCUS_OWNER === "1"
+                    ? <PrivateFocusCheckpoint routeId={gisFocus.targetId} direction={gisFocus.direction}/>
+                    : <DirectOwnerFocusTurn routeId={gisFocus.targetId} direction={gisFocus.direction}/>}
                 </div>
               </div>
             )}

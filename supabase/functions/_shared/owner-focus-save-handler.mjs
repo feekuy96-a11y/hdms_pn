@@ -68,6 +68,6 @@ export function createOwnerFocusSaveHandler({enabled,ownerOrigin,auth,store,prep
       : body.action==="PREVIEW" && Object.hasOwn(body,"scope")
         ? await prepare({owner,scope:body.scope,store})
         : {status:"invalid"};
-    return reply(result,({ready:200,published:200,conflict:409,denied:403,invalid:422,unavailable:503,reopen:409})[result.status]??503);
+    return reply(result,({ready:200,published:200,saved:200,conflict:409,denied:403,invalid:422,unavailable:503,reopen:409})[result.status]??503);
   };
 }

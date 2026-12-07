@@ -47,7 +47,7 @@ jobs:
   isolated-driver:
     if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'review/focus-loopback-tls-current-main' || github.event.pull_request.head.ref == 'review/focus-private-checkpoint')
     runs-on: ubuntu-24.04
-    timeout-minutes: 7
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,13 +55,26 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - uses: actions/setup-node@v4
+        if: github.event.pull_request.head.ref == 'review/focus-private-checkpoint'
+        with:
+          node-version: 24
+      - name: Prepare the isolated Chromium fixture
+        if: github.event.pull_request.head.ref == 'review/focus-private-checkpoint'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx --yes esbuild@0.25.12 tools/focus-commissioning/private-focus-browser.tsx \
+            --bundle --jsx=automatic --platform=browser "--outfile=$RUNNER_TEMP/private-focus-fixture.js"
+          deno check --node-modules-dir=none supabase/functions/hdms-owner-private-focus/index.ts
       - name: Qualify exact Deno driver with loopback TLS and isolated SQL roles
         shell: bash
         run: |
           set -euo pipefail
           db=hdms-focus-driver
           tls="$(mktemp -d)"
-          trap 'docker rm -f "$db" >/dev/null 2>&1 || true; rm -rf "$tls"' EXIT
+          focus_fixture_pid=""
+          trap 'if [[ -n "$focus_fixture_pid" ]]; then kill "$focus_fixture_pid" || true; fi; docker rm -f "$db" >/dev/null 2>&1 || true; rm -rf "$tls"' EXIT
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Focus fixture CA' \
             -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
             -keyout "$tls/fixture-ca.key" -out "$tls/fixture-ca.crt" 2>/dev/null
@@ -106,4 +119,25 @@ jobs:
             DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" \
               deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT" \
                 tools/focus-commissioning/private-slot-driver.mjs
+            DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" \
+              deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT,127.0.0.1:41958" \
+                --allow-read="$tls,$RUNNER_TEMP/private-focus-fixture.js" tools/focus-commissioning/private-focus-server.mjs \
+                "$tls/fixture.crt" "$tls/fixture.key" "$RUNNER_TEMP/private-focus-fixture.js" &
+            focus_fixture_pid="$!"
+            for attempt in {1..30}; do
+              if curl --silent --fail --noproxy '*' --cacert "$tls/fixture-ca.crt" "https://localhost:41958/admin" >/dev/null; then break; fi
+              kill -0 "$focus_fixture_pid"
+              sleep 1
+            done
+            curl --fail --noproxy '*' --cacert "$tls/fixture-ca.crt" "https://localhost:41958/admin" >/dev/null
+            node tools/focus-commissioning/private-focus-browser-check.mjs
+            docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1 <<'BROWSER_DB_CHECK'
+          do $focus$
+          begin
+            if (select count(*) from hdms_focus_direct.private_slot where route_id='fixture-browser' and slot_version=1) <> 2
+              or exists(select 1 from hdms_focus_direct.slot where route_id='fixture-browser')
+              or exists(select 1 from hdms_focus_direct.receipt where route_id='fixture-browser')
+            then raise exception 'browser save violated private CAS or publication isolation'; end if;
+          end $focus$;
+          BROWSER_DB_CHECK
           fi
