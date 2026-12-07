@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   isolated-commissioning:
-    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/focus-hosted-commissioning' || github.event.pull_request.head.ref == 'dot/focus-catalog-preflight' || github.event.pull_request.head.ref == 'dot/focus-main-integration' || github.event.pull_request.head.ref == 'dot/focus-reconcile-current-main')
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'dot/focus-hosted-commissioning' || github.event.pull_request.head.ref == 'dot/focus-catalog-preflight' || github.event.pull_request.head.ref == 'dot/focus-main-integration' || github.event.pull_request.head.ref == 'dot/focus-reconcile-current-main' || github.event.pull_request.head.ref == 'dot/focus-installer-contention')
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -34,8 +34,9 @@ jobs:
             if docker exec hdms-focus-commission pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
             sleep 1
           done
+          docker exec -i hdms-focus-commission psql -XAtq -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 < tools/focus-commissioning/fixture-before.sql
+          bash tools/focus-commissioning/installer-lock-fixture.sh
           {
-            cat tools/focus-commissioning/fixture-before.sql
             cat tools/focus-commissioning/preflight.sql
             cat tools/focus-commissioning/install.sql
             cat tools/focus-commissioning/preflight.sql
