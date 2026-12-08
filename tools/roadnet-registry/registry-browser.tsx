@@ -2,17 +2,7 @@ import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import { formatRegistryKmPost, searchRegistryRoutes, selectRegistrySection, type RegistryRoute } from "../../lib/roadnet-registry";
 
-const routes: readonly RegistryRoute[] = [
-  { ownerCode: "fixture-doh", routeCode: "0043", officialName: "สายทดสอบ ก", sections: [
-    {sectionCode: "0302", sectionName: "ช่วงสมมติหนึ่ง", kmStartM: 0, kmEndM: 400},
-    {sectionCode: "0303", sectionName: "ช่วงสมมติสอง", kmStartM: 400, kmEndM: 1400},
-  ] },
-  { ownerCode: "fixture-rural", routeCode: "0043", officialName: "สายทดสอบ ข", sections: [
-    {sectionCode: "0302", sectionName: "ช่วงสมมติอีกโครงข่าย", kmStartM: 1500, kmEndM: 1900},
-  ] },
-];
-
-function RoadnetRegistryFixture() {
+function RoadnetRegistryFixture({ routes }: { routes: readonly RegistryRoute[] }) {
   const [owner, setOwner] = useState("fixture-doh");
   const [query, setQuery] = useState("");
   const [sectionQuery, setSectionQuery] = useState("");
@@ -49,4 +39,11 @@ function RoadnetRegistryFixture() {
 
 const node = document.getElementById("roadnet-fixture");
 if (!node) throw new Error("Missing Roadnet test fixture root");
-createRoot(node).render(<RoadnetRegistryFixture />);
+const root = createRoot(node);
+fetch("/registry-approved", { credentials: "omit", cache: "no-store" })
+  .then(async response => {
+    if (!response.ok) throw Error("fixture_registry_unavailable");
+    const routes: RegistryRoute[] = await response.json();
+    root.render(<RoadnetRegistryFixture routes={routes} />);
+  })
+  .catch(() => root.render(<p role="alert">เปิดทะเบียนไม่ได้</p>));

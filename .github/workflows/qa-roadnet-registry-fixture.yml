@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   isolated-registry:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/roadnet-registry-browser-fixture'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/roadnet-registry-browser-fixture' || github.head_ref == 'review/roadnet-registry-approved-read-fixture')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
