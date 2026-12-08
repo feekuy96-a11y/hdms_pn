@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { FloodRoute } from "../../db/default-data";
+import type { DetourRoute, FloodRoute } from "../../db/default-data";
 import { groupFloodReports } from "../../components/public/FloodReportGroups";
 
 const updatedAt = "2026-11-30T02:00:00.000Z";
@@ -29,11 +29,18 @@ test("group only unambiguous opposite sides of the same kilometer interval", ({ 
 
 test("citizen can compare opposite sides and open each report; filter never revives a hidden side", async ({ page, isMobile }) => {
   if (isMobile) await page.setViewportSize({ width: 320, height: 650 });
-  const left = flood("side-left", "LEFT", { water_level_cm: 51, district: "หนองจิก" });
-  const right = flood("side-right", "RIGHT", { water_level_cm: 31, district: "มายอ", traffic_status: "LIGHT_VEHICLES_ONLY" });
+  const advice = "=== ทิศทางขาไป ===\nคำแนะนำขาไป\n=== ทิศทางขากลับ ===\nคำแนะนำขากลับ";
+  const left = flood("side-left", "LEFT", { water_level_cm: 51, district: "หนองจิก", detour_advice: advice });
+  const right = flood("side-right", "RIGHT", { water_level_cm: 31, district: "มายอ", traffic_status: "LIGHT_VEHICLES_ONLY", detour_advice: advice });
+  const detour = (floodId: string, lat: number, mode: DetourRoute["direction_mode"]): DetourRoute => ({
+    id: `d-${floodId}`, flood_id_ref: floodId, route_name: `ทางเลี่ยง ${floodId}`, direction_mode: mode,
+    lat_start: lat, lon_start: 101.19, lat_end: lat, lon_end: 101.21,
+    coordinates_json: [[101.19, lat], [101.21, lat]], description: "", is_active: true, updated_at: updatedAt,
+  });
+  const detours = [detour(left.id, 6.87, "FORWARD_ONLY"), detour(right.id, 6.88, "REVERSE_ONLY")];
   await page.route("**/functions/v1/hdms-api", (route) => {
     if (["getSystemDataAction", "getPublicSystemDataAction"].includes(route.request().postDataJSON()?.action)) {
-      return route.fulfill({ json: { updatedAt, highwayLayers: [], offices: [], detourRoutes: [], timelineUpdates: [],
+      return route.fulfill({ json: { updatedAt, highwayLayers: [], offices: [], detourRoutes: detours, timelineUpdates: [],
         mitigationProjects: [], systemSettings: { name: "ระบบทดสอบ", org: "ปัตตานี", phone: "1586" }, floodRoutes: [left, right] } });
     }
     return route.fulfill({ json: [] });
@@ -52,11 +59,26 @@ test("citizen can compare opposite sides and open each report; filter never revi
   await expect(leftSummary).toBeVisible();
   await expect(rightSummary).toBeVisible();
   const dialog = page.getByRole("dialog", { name: /รายละเอียดจุดน้ำท่วม/ });
+  const expectDetourDirection = async (sideIndex: 0 | 1, direction: RegExp, origin: string, destination: string) => {
+    const route = detours[sideIndex];
+    const adviceDirections = dialog.getByRole("group", { name: "ทิศทางคำแนะนำเพิ่มเติมจากเหตุการณ์" });
+    await expect(adviceDirections.getByRole("button", { name: direction })).toHaveAttribute("aria-pressed", "true");
+    const card = dialog.locator(`[data-detour-card="${route.id}"]`);
+    await expect(dialog.locator(`[data-detour-card="${detours[1 - sideIndex].id}"]`)).toHaveCount(0);
+    await card.getByRole("button", { name: new RegExp(route.route_name) }).click();
+    const link = card.getByRole("link", { name: "นำทางจากฝั่งนี้" });
+    await expect(link).toBeVisible();
+    const params = new URL((await link.getAttribute("href"))!).searchParams;
+    expect(params.get("origin")).toBe(origin);
+    expect(params.get("destination")).toBe(destination);
+  };
   await pair.getByRole("button", { name: /ดูรายละเอียด ซ้ายทาง/ }).click();
   await expect(dialog).toContainText("หนองจิก");
+  await expectDetourDirection(0, /ขาไป/, "6.87,101.19", "6.87,101.21");
   await dialog.getByRole("button", { name: "ปิดรายละเอียด" }).click();
   await rightSummary.click();
   await expect(dialog).toContainText("มายอ");
+  await expectDetourDirection(1, /ขากลับ/, "6.88,101.21", "6.88,101.19");
   await dialog.getByRole("button", { name: "ปิดรายละเอียด" }).click();
 
   await page.getByRole("textbox", { name: "ค้นหาหมายเลขทางหลวงหรือพื้นที่" })
