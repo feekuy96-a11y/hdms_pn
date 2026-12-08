@@ -26,14 +26,41 @@ No public publication or writes to canonical operational route rows.
    direction are approved, check the exact runtime credentials and release with
    production gates. No test save of an operational record by the assistant.
 
-## Verification matrix
-| Condition | Expected | Evidence at this revision |
-| --- | --- | --- |
-| Invited route/direction, save and reopen | Same saved coordinates; stale revision denied | Node fixture |
-| Wrong route/direction, expired or revoked token (including after preview) | No route read or write after denial | Node fixture |
-| A/B media token, bad origin, unexpected query or large body | Rejected without touching data | Node fixture |
-| DB runtime, grant operations, expiry/revoke race and normal legacy writes | Exact scope, no deleted/public/canonical modifications | Pending disposable real PostgreSQL |
-| /admin fragment handling and desktop/mobile save/reopen | No login or leaked token; no citizen UI change | Pending integration and CI |
+## Shared-access contract
+- No Supabase user login. Keep the browser on the dedicated HTTPS Edge transport;
+  the privileged `hdms_focus_invite.checkpoint` RPC remains in a non-exposed
+  schema and executable only by the dedicated runtime, never `anon`, `PUBLIC`,
+  or `authenticated`. The Edge validates the request; PostgreSQL enforces the
+  same link and exact scope before reading or saving. Visiting `/admin` grants
+  nothing. The general public display is unchanged.
+- First production scope: ปน.2065 A→B only, route
+  `D-aa337c1d-536d-47ba-867a-292151263d2e`, geometry revision 3. Recheck
+  revision and eligibility immediately before issuance.
 
-The test gateway is not mounted. The mock grant decision is not proof that a
-production service, database runtime or live link is ready.
+## Verification matrix
+| Condition | Expected | Evidence (ef928a9, isolated only) |
+| --- | --- | --- |
+| Invited route and direction; second browser opens saved checkpoint | Same coordinates; stale revision denied | Chromium + WebKit, real handler and TLS PostgreSQL |
+| Wrong route/direction, expired or revoked token | No private read or write | Browser and disposable PostgreSQL checks |
+| A/B media token, bad origin, unexpected query or oversized request | Rejected before database call | Node fixtures |
+| Legacy or public rows and grants | Unchanged; no direct API grants | Disposable PostgreSQL checks |
+| Trusted Pages main with or without explicit flag | Unset and non-1 remain disabled | Check workflow configuration and exact release run |
+
+[Integrated evidence](https://github.com/feekuy96-a11y/hdms_pn/actions/runs/47982629071/job/147195333480)
+does not establish deployment to the real Supabase project.
+
+## Production gate and rollback
+1. Prepare an additive production migration separately from the fixture SQL;
+   review ownership, narrow definer privileges, and forbidden role grants in the
+   actual PG17 catalog. Do not apply the disposable bootstrap verbatim.
+2. Provision only the scoped runtime credential in the Edge secret store and
+   verify TLS identity and current database role. Keep the Edge enable flag off
+   until verified; no service-role key in the browser and no widened native
+   session permissions. Keep the public projection unchanged.
+3. Only after the backend gate passes, allow
+   `HDMS_FOCUS_INVITE_WEB_ROLLOUT=1` on the trusted Pages release. Confirm the
+   deployed SHA and unauthorised denial. No production test save or private
+   credential in logs. Issue one expiring link only after verifying scope.
+4. To roll back, revoke only the pilot grant and disable the Edge feature first;
+   turn off the Pages flag on the next approved build. Do not delete saved
+   checkpoints or revert unrelated routes.
