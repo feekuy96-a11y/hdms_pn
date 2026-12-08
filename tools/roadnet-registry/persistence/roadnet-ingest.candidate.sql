@@ -2,6 +2,7 @@
 begin;
 create role hdms_roadnet_ingest_definer nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 create role hdms_roadnet_ingest_runtime nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+create role hdms_roadnet_ingest_issuer nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 create schema hdms_roadnet;
 revoke all on schema hdms_roadnet from public, anon, authenticated, service_role;
 
@@ -105,6 +106,47 @@ revoke all on function hdms_roadnet.preflight_account(text,uuid,text)
 grant execute on function hdms_roadnet.preflight_account(text,uuid,text)
   to hdms_roadnet_ingest_runtime;
 
+-- An explicitly bound operator may issue or revoke only the two approved grant
+-- kinds for the verified Roadnet pilot. No role memberships are granted here.
+create function hdms_roadnet.set_pilot_invite(
+  p_digest text, p_piece_id uuid, p_kind text, p_revoke boolean
+) returns text language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $fn$
+declare v_now timestamptz;
+begin
+  if p_digest is null or p_digest !~ '^[0-9a-f]{64}$' or p_piece_id is null
+    or p_kind is null or p_kind not in ('pavement','row') or p_revoke is null
+    then return 'denied'; end if;
+  if not exists (
+    select from hdms_roadnet.registry_piece
+    where id=p_piece_id and district_code='313' and road_no='42' and cs_no='201'
+      and start_mm=69759000 and end_mm=90000000
+  ) then return 'denied'; end if;
+
+  -- Serialize each pilot kind without granting the issuer direct table access.
+  perform pg_advisory_xact_lock(hashtext('hdms-roadnet-pilot:' || p_piece_id::text || ':' || p_kind));
+  v_now := clock_timestamp();
+  if p_revoke then
+    update hdms_roadnet.ingest_invite set revoked_at=v_now
+    where digest=p_digest and piece_id=p_piece_id and kind=p_kind and revoked_at is null;
+    if found then return 'revoked'; end if;
+    return 'denied';
+  end if;
+  if exists (select from hdms_roadnet.ingest_invite where piece_id=p_piece_id and kind=p_kind
+      and revoked_at is null and expires_at > v_now)
+    then return 'already_active'; end if;
+  insert into hdms_roadnet.ingest_invite(digest,piece_id,kind,issued_at,expires_at)
+    values(p_digest,p_piece_id,p_kind,v_now,v_now + interval '2 hours')
+    on conflict(digest) do nothing;
+  if not found then return 'denied'; end if;
+  return 'issued';
+end
+$fn$;
+revoke all on function hdms_roadnet.set_pilot_invite(text,uuid,text,boolean)
+  from public, anon, authenticated, service_role, hdms_roadnet_ingest_runtime;
+grant usage on schema hdms_roadnet to hdms_roadnet_ingest_issuer;
+grant execute on function hdms_roadnet.set_pilot_invite(text,uuid,text,boolean)
+  to hdms_roadnet_ingest_issuer;
+
 revoke all on function hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb) from public, anon, authenticated, service_role;
 grant usage on schema hdms_roadnet to hdms_roadnet_ingest_runtime;
 grant execute on function hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb) to hdms_roadnet_ingest_runtime;
@@ -120,6 +162,7 @@ create policy roadnet_definer_batch_insert on hdms_roadnet.import_batch for inse
 -- SUPERUSER. Permit owner transfers of new objects, then remove that right.
 grant hdms_roadnet_ingest_definer to current_user with admin false, inherit false, set true granted by current_user;
 alter table hdms_roadnet.ingest_invite owner to hdms_roadnet_ingest_definer;
+alter function hdms_roadnet.set_pilot_invite(text,uuid,text,boolean) owner to hdms_roadnet_ingest_definer;
 alter function hdms_roadnet.preflight_account(text,uuid,text) owner to hdms_roadnet_ingest_definer;
 alter function hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb) owner to hdms_roadnet_ingest_definer;
 revoke create on schema hdms_roadnet from hdms_roadnet_ingest_definer;
