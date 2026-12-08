@@ -1,0 +1,17 @@
+name: Roadnet private persistence rehearsal
+on:
+  pull_request:
+    paths:
+      - 'tools/roadnet-registry/persistence/**'
+      - '.github/workflows/qa-roadnet-persistence.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-pg17:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/roadnet-private-persistence-a'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify isolated private candidate
+        run: bash tools/roadnet-registry/persistence/rehearse.sh
