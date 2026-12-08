@@ -60,7 +60,7 @@ test("HDMS registry shows recorded metadata without defaulting missing fields", 
       body: JSON.stringify({
         updatedAt: "2026-11-13T00:00:00.000Z",
         floodRoutes: [], detourRoutes: [], timelineUpdates: [], mitigationProjects: [], mapStyles: null,
-        offices: [{ office_id: "fixture-office", name: "หน่วยงานตัวเลือกแรก", is_active: true }],
+        offices: [{ office_id: "fixture-office", name: "หน่วยงานตัวเลือกแรก", lat: 6.875, lon: 101.25, is_active: true }],
         systemSettings: { name: "ระบบทดสอบ", org: "แขวงทางหลวงปัตตานี", phone: "1586" },
         highwayLayers: [{
           layer_id: "MAIN_HIGHWAY", layer_name: "กลุ่ม 999", is_visible: true, metadata: {},
@@ -92,7 +92,8 @@ test("HDMS registry shows recorded metadata without defaulting missing fields", 
   await expect(unknown).toBeVisible();
   await expect(unknown.getByText("ไม่ระบุ", { exact: true })).toHaveCount(4);
   await expect(unknown).not.toContainText(/999|AC\.|4 ช่องจราจร|หน่วยงานตัวเลือกแรก/);
-  await unknown.getByText("ข้อมูลที่ขาด", { exact: true }).click();
+  // Tap the visible row-number cell; on phones the sticky action column can cover the title.
+  await unknown.getByRole("cell").first().click();
   const detail = page.getByRole("dialog", { name: "รายละเอียดสายทาง" });
   await expect(detail.getByText("ไม่ระบุ", { exact: true })).toHaveCount(4);
   await expect(detail).not.toContainText(/AC\.|หน่วยงานตัวเลือกแรก/);
