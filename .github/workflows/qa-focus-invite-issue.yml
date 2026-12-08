@@ -1,0 +1,18 @@
+name: Focus invite issuance rehearsal
+on:
+  pull_request:
+    paths:
+      - 'tools/focus-commissioning/private-invite-issue.candidate.sql'
+      - 'tools/focus-commissioning/rehearse-private-invite-issue.sh'
+      - '.github/workflows/qa-focus-invite-issue.yml'
+permissions:
+  contents: read
+jobs:
+  disposable-pg17-issue:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/focus-private-invite-issuance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rehearse exact commissioning with a managed installer
+        run: bash tools/focus-commissioning/rehearse-private-invite-issue.sh
