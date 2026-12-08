@@ -168,14 +168,18 @@ jobs:
           set -euo pipefail
           db=hdms-focus-invite-fixture
           trap 'docker rm -f "$db" >/dev/null 2>&1 || true' EXIT
-          docker run -d --name "$db" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          docker run -d --name "$db" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
           for attempt in {1..30}; do
             if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
             sleep 1
           done
           docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
-          cat tools/focus-commissioning/{fixture-before,private-slot.staged,private-slot-fixture,private-invite.staged,private-invite-fixture}.sql \
+          cat tools/focus-commissioning/{fixture-before,private-slot.staged,private-slot-fixture,private-invite.staged,private-invite-narrow-role-fixture,private-invite-fixture}.sql \
             | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          readiness="$(docker exec -i "$db" psql -XqAt -U postgres -v ON_ERROR_STOP=1 \
+            < tools/focus-commissioning/private-invite-preflight.sql)"
+          [[ "$readiness" == "t|t|t|t|t" ]]
+          echo 'Focus invite: five least-privilege catalog checks PASS (disposable only)'
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
