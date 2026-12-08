@@ -120,6 +120,10 @@ create policy invite_definer_flood_pilot on public.doh_flood_routes
 
 -- The grant row is locked during save. Ownership of this new private table
 -- permits that lock without an additional privilege in the runtime login.
+-- Managed Supabase postgres has CREATEROLE but not SUPERUSER. Role creation
+-- supplies ADMIN, not SET. Allow only the existing deployer to transfer these
+-- two new objects, then remove the temporary grant within the transaction.
+grant hdms_focus_invite_definer to current_user with admin false, inherit false, set true granted by current_user;
 alter table hdms_focus_invite.grant_entry owner to hdms_focus_invite_definer;
 grant select, insert, update on hdms_focus_private.slot to hdms_focus_invite_definer;
 create policy invite_definer_slot_pilot on hdms_focus_private.slot
@@ -128,4 +132,13 @@ create policy invite_definer_slot_pilot on hdms_focus_private.slot
   with check(route_id='D-aa337c1d-536d-47ba-867a-292151263d2e' and direction='FORWARD');
 alter function hdms_focus_invite.checkpoint(text,text,text,text,bigint,jsonb) owner to hdms_focus_invite_definer;
 revoke create on schema hdms_focus_invite from hdms_focus_invite_definer;
+revoke hdms_focus_invite_definer from current_user granted by current_user;
+do $owner_check$
+begin
+  if not (select rolsuper from pg_roles where rolname=current_user)
+    and pg_has_role(current_user,'hdms_focus_invite_definer','SET') then
+    raise exception 'transient owner transfer grant still permits SET ROLE';
+  end if;
+end
+$owner_check$;
 commit;
