@@ -88,6 +88,23 @@ exception when sqlstate 'P1001' then return 'denied';
 end
 $fn$;
 
+-- Trusted receiver preflight returns only the approved piece, not an authorization
+-- to write. stage_account rechecks the same grant atomically.
+create function hdms_roadnet.preflight_account(p_digest text, p_piece_id uuid, p_kind text)
+returns jsonb language sql stable security definer set search_path = pg_catalog, pg_temp as $fn$
+  select jsonb_build_object('pieceId', p.id, 'kind', i.kind, 'section',
+    jsonb_build_object('districtCode', p.district_code, 'roadNo', p.road_no,
+      'csNo', p.cs_no, 'startMm', p.start_mm, 'endMm', p.end_mm))
+  from hdms_roadnet.ingest_invite i join hdms_roadnet.registry_piece p on p.id = i.piece_id
+  where i.digest = p_digest and i.piece_id = p_piece_id and i.kind = p_kind
+    and i.revoked_at is null and i.issued_at <= statement_timestamp()
+    and i.expires_at > statement_timestamp()
+$fn$;
+revoke all on function hdms_roadnet.preflight_account(text,uuid,text)
+  from public, anon, authenticated, service_role;
+grant execute on function hdms_roadnet.preflight_account(text,uuid,text)
+  to hdms_roadnet_ingest_runtime;
+
 revoke all on function hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb) from public, anon, authenticated, service_role;
 grant usage on schema hdms_roadnet to hdms_roadnet_ingest_runtime;
 grant execute on function hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb) to hdms_roadnet_ingest_runtime;
@@ -103,6 +120,7 @@ create policy roadnet_definer_batch_insert on hdms_roadnet.import_batch for inse
 -- SUPERUSER. Permit owner transfers of new objects, then remove that right.
 grant hdms_roadnet_ingest_definer to current_user with admin false, inherit false, set true granted by current_user;
 alter table hdms_roadnet.ingest_invite owner to hdms_roadnet_ingest_definer;
+alter function hdms_roadnet.preflight_account(text,uuid,text) owner to hdms_roadnet_ingest_definer;
 alter function hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb) owner to hdms_roadnet_ingest_definer;
 revoke create on schema hdms_roadnet from hdms_roadnet_ingest_definer;
 revoke hdms_roadnet_ingest_definer from current_user granted by current_user;
