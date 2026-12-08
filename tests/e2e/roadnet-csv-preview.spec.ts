@@ -6,7 +6,7 @@ const sentinel = "no-transport-roadnet-fixture";
 const registry = (start: string, end: string) =>
   ["099", "Fixture district", "0007", "0081", "0002", "Fixture depot", "Fixture section", start, end, "", "", sentinel];
 const row = (start: string, end: string) => [start, end, "10", "5", "5", sentinel, "", ""];
-const pavement = ["0+650", "0+750", "0.100", "0.200", "4", "2", "2", "", "", "", "",
+const pavement = ["0+650", "0+750", "0.100", "0.200", "4", "4", "0", "", "1.250", "", "",
   "", "", "วัสดุพื้นผิว", "", "", "", sentinel];
 const csv = (kind: keyof typeof ROADNET_CSV_HEADERS, data: string[][]) => ({
   name: sentinel + "-" + kind + ".csv",
@@ -61,9 +61,12 @@ test("Roadnet preview is opt-in and keeps file data on the device", async ({ pag
   await sourceType.selectOption("pavement");
   await expect(file).toBeDisabled();
   await select.selectOption({ label: second });
-  await file.setInputFiles(csv("pavement", [pavement]));
-  await expect(result).toContainText("แถวที่อ่านได้ 1 · ข้อผิดพลาด 0");
-  await expect(result).toContainText("กม. 0+650–0+750");
+  const pavementWithoutCounts = ["0+750", "0+850", ...Array<string>(16).fill("")];
+  await file.setInputFiles(csv("pavement", [pavement, pavementWithoutCounts]));
+  await expect(result).toContainText("แถวที่อ่านได้ 2 · ข้อผิดพลาด 0");
+  await expect(result).toContainText("กม. 0+650–0+750 · ระยะทาง 0.1 กม. · เทียบ 2 ช่อง 0.2 กม. · ช่องรวม 4 · ซ้าย 4 · ขวา 0 · กว้างฉนวนกั้นกลาง 1.25 ม.");
+  await expect(result).toContainText("กม. 0+750–0+850 · ระยะทาง – · เทียบ 2 ช่อง – · ช่องรวม – · ซ้าย – · ขวา – · กว้างฉนวนกั้นกลาง –");
+  await expect(result).toContainText("CSV มีคอลัมน์ Eq เดียวและไม่ระบุชนิดผิวแยกตามช่องจราจร");
   await expect(page.getByRole("button", { name: /บันทึก|นำเข้า/ })).toHaveCount(0);
   await expect(page.getByText(sentinel, { exact: false })).toHaveCount(0);
   expect(requests.filter(r => r.body !== null || ["xhr", "fetch", "websocket", "eventsource", "ping"].includes(r.type)
