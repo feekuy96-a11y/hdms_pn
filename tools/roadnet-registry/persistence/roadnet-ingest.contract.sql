@@ -21,6 +21,7 @@ reset session authorization;
 do $check$
 declare
   rpc regprocedure := 'hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb)'::regprocedure;
+  preflight regprocedure := 'hdms_roadnet.preflight_account(text,uuid,text)'::regprocedure;
   blocked text;
   rel text;
 begin
@@ -32,11 +33,13 @@ begin
     or not exists (select from pg_proc p join pg_roles r on r.oid=p.proowner
       where p.oid=rpc and r.rolname='hdms_roadnet_ingest_definer' and p.prosecdef
         and 'search_path=pg_catalog, pg_temp'=any(p.proconfig))
-    or not has_function_privilege('hdms_roadnet_ingest_runtime',rpc,'EXECUTE') then
+    or not has_function_privilege('hdms_roadnet_ingest_runtime',rpc,'EXECUTE')
+    or not has_function_privilege('hdms_roadnet_ingest_runtime',preflight,'EXECUTE') then
     raise exception 'Roadnet role or RPC contract widened';
   end if;
   foreach blocked in array array['anon','authenticated','service_role'] loop
-    if has_schema_privilege(blocked,'hdms_roadnet','USAGE') or has_function_privilege(blocked,rpc,'EXECUTE') then
+    if has_schema_privilege(blocked,'hdms_roadnet','USAGE') or has_function_privilege(blocked,rpc,'EXECUTE')
+      or has_function_privilege(blocked,preflight,'EXECUTE') then
       raise exception 'unexpected schema or RPC access for %', blocked;
     end if;
   end loop;
@@ -80,6 +83,17 @@ declare
   data jsonb := '[{"startMm":0,"endMm":400000,"data":{"label":"synthetic"}}]';
   valid2 jsonb := '[{"startMm":600000,"endMm":1000000,"data":{}}]';
 begin
+  if hdms_roadnet.preflight_account(repeat('a',64),p1,'pavement') is distinct from
+    jsonb_build_object('pieceId',p1,'kind','pavement','section',
+      jsonb_build_object('districtCode','001','roadNo','0007','csNo','0081','startMm',0,'endMm',400000))
+    or hdms_roadnet.preflight_account(repeat('b',64),p1,'row')->>'kind' is distinct from 'row'
+    or hdms_roadnet.preflight_account(repeat('a',64),p1,'row') is not null
+    or hdms_roadnet.preflight_account(repeat('a',64),p2,'pavement') is not null
+    or hdms_roadnet.preflight_account(repeat('d',64),p1,'pavement') is not null
+    or hdms_roadnet.preflight_account(repeat('e',64),p1,'pavement') is not null
+    or hdms_roadnet.preflight_account(null,p1,'pavement') is not null then
+    raise exception 'read-only preflight scope contract failed';
+  end if;
   if hdms_roadnet.stage_account(repeat('a',64),p1,'pavement',op,repeat('f',64),data) is distinct from 'staged'
     then raise exception 'first Roadnet batch not staged'; end if;
   if hdms_roadnet.stage_account(repeat('a',64),p1,'pavement',op,repeat('f',64),data) is distinct from 'replayed'
