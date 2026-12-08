@@ -1,0 +1,32 @@
+name: Roadnet registry fixture QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-roadnet-registry-fixture.yml
+      - lib/roadnet-registry.ts
+      - tests/backend/roadnet-registry.test.mjs
+      - tools/roadnet-registry/**
+permissions:
+  contents: read
+jobs:
+  isolated-registry:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/roadnet-registry-browser-fixture'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/backend/roadnet-registry.test.mjs
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Bundle fixture and verify isolated browsers
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --yes esbuild@0.25.12 tools/roadnet-registry/registry-browser.tsx --bundle --jsx=automatic --platform=browser "--outfile=$RUNNER_TEMP/roadnet-fixture.js"
+          node tools/roadnet-registry/registry-browser-check.mjs "$RUNNER_TEMP/roadnet-fixture.js"
