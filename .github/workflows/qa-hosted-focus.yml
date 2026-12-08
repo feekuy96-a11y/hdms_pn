@@ -176,3 +176,20 @@ jobs:
           docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
           cat tools/focus-commissioning/{fixture-before,private-slot.staged,private-slot-fixture,private-invite.staged,private-invite-fixture}.sql \
             | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check invite Edge entry
+        run: deno check --node-modules-dir=none supabase/functions/hdms-private-focus-invite/index.ts
+      - name: Verify the no-login form in Chromium and WebKit
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npx playwright install --with-deps chromium webkit
+          npx --yes esbuild@0.25.12 tools/focus-commissioning/private-invite-browser.tsx \
+            --bundle --jsx=automatic --platform=browser \
+            --define:process.env.NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED='"1"' \
+            --define:process.env.NEXT_PUBLIC_SUPABASE_URL='"https://supabase-invite.example"' \
+            "--outfile=$RUNNER_TEMP/private-focus-invite.js"
+          node tools/focus-commissioning/private-invite-browser-check.mjs "$RUNNER_TEMP/private-focus-invite.js"
