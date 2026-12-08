@@ -47,13 +47,12 @@ export async function stageRoadnetCsv(request, dependencies) {
     if (!scope || scope.pieceId !== pieceId || scope.kind !== kind || !validSection(scope.section)) {
       return status("denied");
     }
-    if (typeof operationId !== "string" || !UUID.test(operationId)
-      || !(request.bytes instanceof Uint8Array) || request.bytes.byteLength > MAX_BYTES) {
-      return status("invalid");
-    }
+    if (typeof operationId !== "string" || !UUID.test(operationId)) return status("invalid");
+    const input = typeof request.readBytes === "function" ? await request.readBytes(MAX_BYTES) : request.bytes;
+    if (!(input instanceof Uint8Array) || input.byteLength > MAX_BYTES) return status("invalid");
     // Preserve the exact bytes for both validation and idempotency. Strip BOM
     // only inside the parser, not before hashing.
-    const bytes = Uint8Array.from(request.bytes);
+    const bytes = Uint8Array.from(input);
     const preview = previewRoadnetCsv(kind, bytes, scope.section);
     if (!preview.valid || preview.rows.length > 500) return status("invalid");
     if (preview.issues.length) return status("review_required");

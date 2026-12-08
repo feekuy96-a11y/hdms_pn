@@ -8,14 +8,14 @@ permissions:
   contents: read
 jobs:
   isolated-contract:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/roadnet-csv-staging-transport'
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/roadnet-csv-staging-transport' || github.head_ref == 'review/roadnet-http-receiver')
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: '40553aa2243393fdcc0483a51c311e7d1a7fbb7a'
+          ref: 'a893ee706c66c697a23b3f203dca3b13446caf6c'
           path: .roadnet-phase-a-fixture
           persist-credentials: false
       - uses: actions/setup-node@v4
