@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { ROADNET_CSV_HEADERS } from "../roadnet-csv.mjs";
 import { stageRoadnetCsv } from "./stage-roadnet-csv.mjs";
+import { receiveRoadnetCsv } from "./stage-roadnet-csv-http.mjs";
 
 const pieceId = "11111111-1111-4111-8111-111111111111";
 const otherPiece = "22222222-2222-4222-8222-222222222222";
@@ -88,6 +89,34 @@ test("null or unexpected stages, endpoint errors and revoked races are normalize
   }
 });
 
+
+const httpRequest = (body, override = {}, method = "POST") => new Request("https://example.invalid/roadnet", {
+  method, ...(method === "POST" ? { body, duplex: "half" } : {}),
+  headers: { "content-type":"text/csv", authorization:"Bearer "+bearer,
+    "x-roadnet-piece":pieceId, "x-roadnet-kind":"row", "x-roadnet-operation":operationId, ...override },
+});
+test("HTTP receiver reads only an authorized bounded CSV and returns no private result fields", async () => {
+  const raw = bytes(undefined, true);
+  const done = await receiveRoadnetCsv(httpRequest(raw), {
+    authorize: scope,
+    stage: q => { assert.equal(q.fileSha256, sha(raw)); return "staged"; },
+  });
+  assert.equal(done.status, 201);
+  assert.equal(done.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await done.json(), statuses("staged"));
+  let reads = 0;
+  const stream = new ReadableStream({ pull(c) { reads++; c.enqueue(raw); c.close(); } }, { highWaterMark: 0 });
+  assert.equal((await receiveRoadnetCsv(httpRequest(stream), {authorize:()=>null,stage:neverStage})).status,403);
+  assert.equal(reads,0,"unauthorized request body not read");
+  for(const headers of [{"content-length":"10000000"},{"content-length":"1"}]){
+    assert.equal((await receiveRoadnetCsv(httpRequest(raw,headers),{authorize:scope,stage:neverStage})).status,400);
+  }
+  const oversized = new ReadableStream({start(c){c.enqueue(new Uint8Array(8*1024*1024+1));c.close();}});
+  assert.equal((await receiveRoadnetCsv(httpRequest(oversized),{authorize:scope,stage:neverStage})).status,400);
+  assert.equal((await receiveRoadnetCsv(httpRequest(raw,{"content-type":"text/plain"}),{authorize:neverStage,stage:neverStage})).status,415);
+  assert.equal((await receiveRoadnetCsv(httpRequest(null,{},"GET"),{authorize:neverStage,stage:neverStage})).status,405);
+});
+
 const db = process.env.ROADNET_TRANSPORT_FIXTURE_DB;
 function psql(sql, variables = {}) {
   const args = ["exec", "-i", db, "psql", "-XqAt", "-U", "postgres", "-v", "ON_ERROR_STOP=1"];
@@ -105,12 +134,8 @@ test("isolated exact Phase A PG17 scopes and stages the adapter contract atomica
   { good: sha(bearer), old: sha(expired), piece: pieceId });
   let stages = 0;
   const authorize = ({ inviteHash, pieceId: id, kind }) => {
-    // Synthetic fixture only. There is deliberately no real grant-reader here.
-    const payload = psql("select jsonb_build_object('pieceId', p.id, 'kind', g.kind, 'section', " +
-      "jsonb_build_object('districtCode',p.district_code,'roadNo',p.road_no,'csNo',p.cs_no,'startMm',p.start_mm,'endMm',p.end_mm)) " +
-      "from hdms_roadnet.registry_piece p join hdms_roadnet.ingest_invite g on g.piece_id=p.id " +
-      "where g.digest=:'hash' and g.piece_id=:'piece' and g.kind=:'kind' and g.revoked_at is null and g.expires_at>clock_timestamp();",
-    { hash: inviteHash, piece: id, kind });
+    const payload = psql("set role hdms_roadnet_ingest_runtime; " +
+      "select hdms_roadnet.preflight_account(:'hash',:'piece',:'kind');", {hash:inviteHash,piece:id,kind});
     return payload ? JSON.parse(payload) : null;
   };
   const stage = (q) => {
@@ -125,7 +150,9 @@ test("isolated exact Phase A PG17 scopes and stages the adapter contract atomica
   assert.deepEqual(await stageRoadnetCsv(request({ pieceId: otherPiece }), deps), statuses("denied"));
   assert.deepEqual(await stageRoadnetCsv(request({ kind: "pavement" }), deps), statuses("denied"));
   assert.equal(stages, 0);
-  assert.deepEqual(await stageRoadnetCsv(request(), deps), statuses("staged"));
+  const received = await receiveRoadnetCsv(httpRequest(bytes()), deps);
+  assert.equal(received.status,201);
+  assert.deepEqual(await received.json(),statuses("staged"));
   assert.deepEqual(await stageRoadnetCsv(request(), deps), statuses("replayed"));
   // Same parsed data but altered exact source digest is an operation collision.
   assert.deepEqual(await stageRoadnetCsv(request({ bytes: bytes(undefined, true) }), deps), statuses("conflict"));
