@@ -21,6 +21,7 @@ import { useGisDataImport } from "@/components/admin/tabs/useGisDataImport";
 import { useHighwayGeometryEditor } from "@/components/admin/tabs/useHighwayGeometryEditor";
 import {
   kilometerPostMeters,
+  highwayRegistryDisplay,
   formatKilometerPost,
   normalizeSurface,
   normalizeLanes,
@@ -287,6 +288,7 @@ export function GisDataImportTab({
         layer.geojson_data.features.forEach((feature: any, idx: number) => {
           const props = feature.properties || {};
           list.push({
+            registry: highwayRegistryDisplay(props, layer.metadata),
             layerId: layer.layer_id,
             layerName: layer.layer_name,
             featureIdx: idx,

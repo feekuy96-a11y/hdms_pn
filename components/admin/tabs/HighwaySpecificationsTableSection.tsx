@@ -24,6 +24,7 @@ export interface HighwaySpecificationsTableSectionProps {
   highwaySectionGroups: HighwaySectionGroup[];
   allHighwayFeatures: HighwayFeatureSummary[];
   matchingHighwayGroups: HighwaySectionGroup[];
+  registryByFeature: Map<string, HighwayFeatureSummary["registry"]>;
   handleExportHighwayGis: (format: GisExportFormat) => Promise<void>;
   setEditingRouteSpecs: React.Dispatch<React.SetStateAction<EditingRouteSpecsState | null>>;
   offices: DohOfficeItem[];
@@ -50,6 +51,7 @@ export function HighwaySpecificationsTableSection({
   highwaySectionGroups,
   allHighwayFeatures,
   matchingHighwayGroups,
+  registryByFeature,
   handleExportHighwayGis,
   setEditingRouteSpecs,
   offices,
@@ -79,7 +81,7 @@ export function HighwaySpecificationsTableSection({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-[260px]">
           <h3 className="font-heading font-bold text-sm text-white flex items-center gap-2">
-            <Building className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" /> ตารางรายการทางหลวงและคุณสมบัติทางวิศวกรรม
+            <Building className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" /> ข้อมูลสายทาง HDMS
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
             คลิกไอคอนรูปดวงตาเพื่อ เปิด/ปิด การแสดงผลเส้นทาง หรือคลิก &quot;ตั้งค่า&quot; เพื่อปรับแต่งช่องจราจร (มีผลต่อความหนาเส้นบนแผนที่) ผิวจราจร และข้อมูลเฉพาะสายทาง
@@ -220,6 +222,9 @@ export function HighwaySpecificationsTableSection({
                 const isExpanded = expandedGroupIds.has(group.groupId);
                 const isMultiBranch = group.branches.length > 1;
                 const primaryBranch = group.primaryBranch || group.branches[0];
+                const recorded = registryByFeature.get(`${group.layerId}:${group.branches[0]?.featureIdx}`);
+                const routeLabel = recorded?.routeNo ? `ทล.${recorded.routeNo}` : "ไม่ระบุ";
+                const sectionLabel = recorded?.sectionName || "ไม่ระบุ";
 
                 return (
                   <React.Fragment key={group.groupId}>
@@ -244,7 +249,7 @@ export function HighwaySpecificationsTableSection({
                         <button
                           type="button"
                           onClick={() => handleToggleGroupVisibility(group)}
-                          aria-label={group.isVisible ? `ซ่อนสายทาง ทล.${group.routeNo} ${group.sectionName} บนแผนที่` : `แสดงสายทาง ทล.${group.routeNo} ${group.sectionName} บนแผนที่`}
+                          aria-label={group.isVisible ? `ซ่อนสายทาง ${routeLabel} ${sectionLabel} บนแผนที่` : `แสดงสายทาง ${routeLabel} ${sectionLabel} บนแผนที่`}
                           className={`min-h-9 min-w-9 inline-flex items-center justify-center rounded-lg border transition ${
                             group.isVisible
                               ? "bg-emerald-950/80 text-emerald-300 border-emerald-600 hover:bg-emerald-900"
@@ -257,13 +262,13 @@ export function HighwaySpecificationsTableSection({
                       </td>
                       <td className="p-3">
                         <span className="font-heading font-black text-xs px-2 py-0.5 rounded bg-amber-400 text-slate-950 shadow-sm inline-block whitespace-nowrap">
-                          ทล.{group.routeNo}
+                          {routeLabel}
                         </span>
                       </td>
                       <td className="p-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-white max-w-[240px] truncate" title={group.sectionName}>
-                            {group.sectionName}
+                          <span className="font-medium text-white max-w-[240px] truncate" title={sectionLabel}>
+                            {sectionLabel}
                           </span>
                           {isMultiBranch ? (
                             <button
@@ -295,11 +300,11 @@ export function HighwaySpecificationsTableSection({
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         <span className="px-2 py-0.5 rounded-full text-[10px] bg-sky-950 text-sky-300 border border-sky-700 font-mono">
-                          {group.lanes}
+                          {recorded?.lanes || "ไม่ระบุ"}
                         </span>
-                        <span className="ml-1 text-[11px] text-slate-300 font-mono">{group.surface}</span>
+                        <span className="ml-1 text-[11px] text-slate-300 font-mono">{recorded?.surface || "ไม่ระบุ"}</span>
                       </td>
-                      <td className="p-3 text-[11px] text-slate-300 whitespace-nowrap">{group.responsibleOffice}</td>
+                      <td className="p-3 text-[11px] text-slate-300 whitespace-nowrap">{recorded?.responsibleOffice || "ไม่ระบุ"}</td>
                       <td className="p-3 text-[11px] text-slate-400 max-w-[120px] truncate" title={group.remarks}>
                         {group.remarks || "-"}
                       </td>
@@ -312,7 +317,7 @@ export function HighwaySpecificationsTableSection({
                                 e.stopPropagation();
                                 toggleGroupExpand(group.groupId);
                               }}
-                              aria-label={isExpanded ? `ย่อรายละเอียด ทล.${group.routeNo} ${group.sectionName}` : `เปิดดูรายละเอียด ทล.${group.routeNo} ${group.sectionName}`}
+                              aria-label={isExpanded ? `ย่อรายละเอียด ${routeLabel} ${sectionLabel}` : `เปิดดูรายละเอียด ${routeLabel} ${sectionLabel}`}
                               className="min-h-9 min-w-9 inline-flex items-center justify-center bg-slate-900 hover:bg-slate-800 text-sky-300 border border-slate-700 hover:border-sky-400 rounded-xl text-xs transition"
                               title={isExpanded ? "ย่อรายละเอียดเส้น ๒ ฝั่ง" : "เปิดดูรายละเอียดเส้น ๒ ฝั่ง"}
                             >
@@ -358,7 +363,7 @@ export function HighwaySpecificationsTableSection({
                           <button
                             type="button"
                             onClick={() => handleDeleteHighwayGroup(group)}
-                            aria-label={`ลบสายทาง ทล.${group.routeNo} ${group.sectionName}`}
+                            aria-label={`ลบสายทาง ${routeLabel} ${sectionLabel}`}
                             className="min-h-9 min-w-9 inline-flex items-center justify-center bg-slate-900 hover:bg-rose-950 text-rose-400 border border-slate-700 hover:border-rose-600 rounded-xl transition shadow-sm"
                             title="ลบสายทางนี้"
                           >
@@ -373,6 +378,7 @@ export function HighwaySpecificationsTableSection({
                       isMultiBranch &&
                       group.branches.map((branch, bIdx) => {
                         const isBranchVis = branch.properties?.is_visible !== false;
+                        const branchRegistry = registryByFeature.get(`${group.layerId}:${branch.featureIdx}`);
                         return (
                           <tr
                             key={`${group.groupId}-b-${branch.featureIdx}`}
@@ -432,10 +438,10 @@ export function HighwaySpecificationsTableSection({
                               </div>
                             </td>
                             <td className="p-2.5 text-[11px] whitespace-nowrap">
-                              <span className="font-mono text-slate-300">{group.lanes}</span>
-                              <span className="ml-1 text-[10px] text-slate-500 font-mono">{group.surface}</span>
+                              <span className="font-mono text-slate-300">{branchRegistry?.lanes || "ไม่ระบุ"}</span>
+                              <span className="ml-1 text-[10px] text-slate-500 font-mono">{branchRegistry?.surface || "ไม่ระบุ"}</span>
                             </td>
-                            <td className="p-2.5 text-[11px] text-slate-400 whitespace-nowrap">{group.responsibleOffice}</td>
+                            <td className="p-2.5 text-[11px] text-slate-400 whitespace-nowrap">{branchRegistry?.responsibleOffice || "ไม่ระบุ"}</td>
                             <td className="p-2.5 text-[11px] text-slate-500 truncate max-w-[120px]" title={branch.properties?.remarks}>
                               {branch.properties?.remarks || "-"}
                             </td>
