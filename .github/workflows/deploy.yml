@@ -49,6 +49,8 @@ jobs:
           # Explicit opt-in, only the trusted main build; normal /admin remains unchanged.
           NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED: ${{ (vars.HDMS_CLOSURE_TEST_WEB_ROLLOUT == '1' || (vars.HDMS_CLOSURE_TEST_WEB_ROLLOUT == '' && env.HDMS_CLOSURE_TEST_SOURCE_ROLLOUT == '1')) && ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
           NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED: "1"
+          # The Pages build already requires trusted main. Leave this off until the scoped Edge/DB pilot is ready.
+          NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED: ${{ vars.HDMS_FOCUS_INVITE_WEB_ROLLOUT == '1' && '1' || '0' }}
           # The separate QA URL still requires one explicit ?preview=basemaps parameter.
           NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
           NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (vars.HDMS_LONGDO_RENDERER_STANDBY == '' || vars.HDMS_LONGDO_RENDERER_STANDBY == '1') && '1' || '0' }}

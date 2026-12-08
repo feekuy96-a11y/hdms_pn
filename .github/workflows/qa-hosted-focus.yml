@@ -150,3 +150,154 @@ jobs:
             FOCUS_FIXTURE_PHASE=untrusted run_fixture
             DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_fixture
           fi
+  isolated-private-invite:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'review/focus-private-expiring-invite'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tools/focus-commissioning/private-focus-invite*.test.mjs
+      - name: Verify expiring invite in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=hdms-focus-invite-fixture
+          trap 'docker rm -f "$db" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$db" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+          for attempt in {1..30}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          cat tools/focus-commissioning/{fixture-before,private-slot.staged,private-slot-fixture,private-invite.staged,private-invite-narrow-role-fixture,private-invite-fixture}.sql \
+            | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          readiness="$(docker exec -i "$db" psql -XqAt -U postgres -v ON_ERROR_STOP=1 \
+            < tools/focus-commissioning/private-invite-preflight.sql)"
+          [[ "$readiness" == "t|t|t|t|t" ]]
+          echo 'Focus invite: five least-privilege catalog checks PASS (disposable only)'
+      - name: Rehearse the exact pilot candidate without native tables
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=hdms-focus-pilot-fixture
+          trap 'docker rm -f "$db" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$db" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+          for attempt in {1..30}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          {
+            cat tools/focus-commissioning/fixture-before.sql
+            cat <<'MANAGED_OWNER'
+          create role fixture_deployer nologin noinherit nosuperuser createrole;
+          grant create on database postgres to fixture_deployer;
+          grant usage,create on schema public to fixture_deployer;
+          alter table public.doh_detour_routes owner to fixture_deployer;
+          alter table public.doh_flood_routes owner to fixture_deployer;
+          alter table public.doh_event_detour_links owner to fixture_deployer;
+          alter table public.doh_event_segments owner to fixture_deployer;
+          alter function public.doh_detour_has_active_event_link(text,boolean) security definer;
+          alter function public.doh_detour_has_active_event_link(text,boolean) owner to fixture_deployer;
+          set role fixture_deployer;
+          MANAGED_OWNER
+            cat tools/focus-commissioning/private-invite-pilot.candidate.sql
+            printf '%s\n' 'reset role;'
+            cat tools/focus-commissioning/private-invite-pilot-fixture.sql
+          } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          readiness="$(docker exec -i "$db" psql -XqAt -U postgres -v ON_ERROR_STOP=1 \
+            < tools/focus-commissioning/private-invite-preflight.sql)"
+          [[ "$readiness" == "t|t|t|t|t" ]]
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check invite Edge entry
+        run: deno check --node-modules-dir=none supabase/functions/hdms-private-focus-invite/index.ts
+      - name: Verify the no-login form in Chromium and WebKit
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npx playwright install --with-deps chromium webkit
+          npx --yes esbuild@0.25.12 tools/focus-commissioning/private-invite-browser.tsx \
+            --bundle --jsx=automatic --platform=browser \
+            --define:process.env.NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED='"1"' \
+            --define:process.env.NEXT_PUBLIC_SUPABASE_URL='"https://supabase-invite.example"' \
+            "--outfile=$RUNNER_TEMP/private-focus-invite.js"
+          node tools/focus-commissioning/private-invite-browser-check.mjs "$RUNNER_TEMP/private-focus-invite.js"
+      - name: Verify unmocked browser save and reopen through TLS PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=hdms-focus-tls-invite
+          tls="$(mktemp -d)"
+          focus_fixture_pid=""
+          trap 'if [[ -n "$focus_fixture_pid" ]]; then kill "$focus_fixture_pid" || true; fi; docker rm -f "$db" >/dev/null 2>&1 || true; rm -rf "$tls"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Focus fixture CA' \
+            -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
+            -keyout "$tls/fixture-ca.key" -out "$tls/fixture-ca.crt" 2>/dev/null
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=localhost \
+            -keyout "$tls/fixture.key" -out "$tls/fixture.csr" 2>/dev/null
+          printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'subjectAltName=DNS:localhost' \
+            'keyUsage=critical,digitalSignature,keyEncipherment' 'extendedKeyUsage=serverAuth' > "$tls/fixture.ext"
+          openssl x509 -req -days 1 -in "$tls/fixture.csr" -CA "$tls/fixture-ca.crt" \
+            -CAkey "$tls/fixture-ca.key" -CAcreateserial -extfile "$tls/fixture.ext" \
+            -out "$tls/fixture.crt" 2>/dev/null
+          openssl verify -CAfile "$tls/fixture-ca.crt" -verify_hostname localhost "$tls/fixture.crt"
+          docker run -d --name "$db" --publish 127.0.0.1::5432 \
+            -e POSTGRES_PASSWORD=fixture_admin -v "$tls:/fixture-certs:ro" postgres:16 \
+            bash -ec 'install -o postgres -g postgres -m 600 /fixture-certs/fixture.key /tmp/fixture.key
+            install -o postgres -g postgres -m 644 /fixture-certs/fixture.crt /tmp/fixture.crt
+            exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/fixture.crt -c ssl_key_file=/tmp/fixture.key'
+          for attempt in {1..30}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          binding="$(docker port "$db" 5432/tcp)"
+          [[ "$binding" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+          export FOCUS_FIXTURE_PORT="${binding##*:}"
+          {
+            cat tools/focus-commissioning/{fixture-before,private-slot.staged,private-slot-fixture,private-invite.staged}.sql
+            printf '%s\n' "alter role hdms_focus_invite_runtime login password 'fixture_invite';"
+          } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          export FOCUS_TEST_TOKEN="$(node --input-type=module -e 'import {randomBytes} from "node:crypto"; console.log("hfi1_"+randomBytes(32).toString("base64url"))')"
+          hash="$(node --input-type=module -e 'import {createHash} from "node:crypto"; console.log(createHash("sha256").update(process.env.FOCUS_TEST_TOKEN).digest("hex"))')"
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          printf "insert into hdms_focus_invite.grant_entry(secret_hash,route_id,direction,expires_at) values('%s','fixture-browser','FORWARD',clock_timestamp()+interval '10 minutes');\n" "$hash" \
+            | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          npx --yes esbuild@0.25.12 tools/focus-commissioning/private-invite-browser.tsx \
+            --bundle --jsx=automatic --platform=browser \
+            --define:process.env.NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED='"1"' \
+            --define:process.env.NEXT_PUBLIC_SUPABASE_URL='"https://localhost:41959"' \
+            "--outfile=$RUNNER_TEMP/private-focus-invite-tls.js"
+          DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" \
+            deno run --node-modules-dir=none --allow-env --allow-net="localhost:$FOCUS_FIXTURE_PORT,127.0.0.1:41959" \
+            --allow-read="$tls,$RUNNER_TEMP/private-focus-invite-tls.js" tools/focus-commissioning/private-invite-tls-server.mjs \
+            "$tls/fixture.crt" "$tls/fixture.key" "$RUNNER_TEMP/private-focus-invite-tls.js" &
+          focus_fixture_pid="$!"
+          for attempt in {1..30}; do
+            if curl --silent --fail --noproxy '*' --cacert "$tls/fixture-ca.crt" "https://localhost:41959/admin/focus/" >/dev/null; then break; fi
+            kill -0 "$focus_fixture_pid"
+            sleep 1
+          done
+          curl --fail --noproxy '*' --cacert "$tls/fixture-ca.crt" "https://localhost:41959/admin/focus/" >/dev/null
+          node tools/focus-commissioning/private-invite-tls-browser-check.mjs
+          docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1 <<'VERIFY_AND_REVOKE'
+          do $focus$
+          begin
+            if (select count(*) from hdms_focus_private.slot) <> 1
+              or not exists(select 1 from hdms_focus_private.slot where route_id='fixture-browser' and direction='FORWARD' and slot_version=1)
+              or (select geometry_revision from public.doh_detour_routes where id='fixture-browser') <> 1
+              or to_regnamespace('hdms_focus_direct') is not null
+              or exists(select 1 from pg_trigger where tgname in ('hdms_focus_graph_row','hdms_focus_graph_truncate'))
+            then raise exception 'Invite violated directional isolation or canonical records'; end if;
+          end $focus$;
+          update hdms_focus_invite.grant_entry set revoked_at=clock_timestamp() where route_id='fixture-browser' and direction='FORWARD';
+          VERIFY_AND_REVOKE
+          node tools/focus-commissioning/private-invite-tls-browser-check.mjs revoked
