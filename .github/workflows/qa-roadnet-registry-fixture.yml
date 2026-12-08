@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   isolated-registry:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/roadnet-registry-browser-fixture' || github.head_ref == 'review/roadnet-registry-approved-read-fixture')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/roadnet-registry-browser-fixture' || github.head_ref == 'review/roadnet-registry-approved-read-fixture' || github.head_ref == 'review/roadnet-row-dry-run')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -22,6 +22,9 @@ jobs:
         with:
           node-version: 24
       - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/backend/roadnet-registry.test.mjs
+      - name: Verify synthetic right-of-way preview
+        if: github.head_ref == 'review/roadnet-row-dry-run'
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tools/roadnet-registry/right-of-way-dry-run.test.mjs
       - run: npm ci
       - run: npx playwright install --with-deps chromium webkit
       - name: Bundle fixture and verify isolated browsers
