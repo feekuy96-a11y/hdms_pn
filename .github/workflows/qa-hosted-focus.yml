@@ -150,3 +150,29 @@ jobs:
             FOCUS_FIXTURE_PHASE=untrusted run_fixture
             DENO_CERT="$tls/fixture-ca.crt" NODE_EXTRA_CA_CERTS="$tls/fixture-ca.crt" FOCUS_FIXTURE_PHASE=qualified run_fixture
           fi
+  isolated-private-invite:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'review/focus-private-expiring-invite'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tools/focus-commissioning/private-focus-invite*.test.mjs
+      - name: Verify expiring invite in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=hdms-focus-invite-fixture
+          trap 'docker rm -f "$db" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$db" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for attempt in {1..30}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          cat tools/focus-commissioning/{fixture-before,private-slot.staged,private-slot-fixture,private-invite.staged,private-invite-fixture}.sql \
+            | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
