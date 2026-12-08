@@ -180,6 +180,26 @@ jobs:
             < tools/focus-commissioning/private-invite-preflight.sql)"
           [[ "$readiness" == "t|t|t|t|t" ]]
           echo 'Focus invite: five least-privilege catalog checks PASS (disposable only)'
+      - name: Rehearse the exact pilot candidate without native tables
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=hdms-focus-pilot-fixture
+          trap 'docker rm -f "$db" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$db" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
+          for attempt in {1..30}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          {
+            cat tools/focus-commissioning/fixture-before.sql
+            printf '%s\n' 'alter function public.doh_detour_has_active_event_link(text,boolean) security definer;'
+            cat tools/focus-commissioning/{private-invite-pilot.candidate,private-invite-pilot-fixture}.sql
+          } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
+          readiness="$(docker exec -i "$db" psql -XqAt -U postgres -v ON_ERROR_STOP=1 \
+            < tools/focus-commissioning/private-invite-preflight.sql)"
+          [[ "$readiness" == "t|t|t|t|t" ]]
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
