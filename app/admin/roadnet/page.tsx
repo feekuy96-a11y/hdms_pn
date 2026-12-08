@@ -55,6 +55,25 @@ function pieceLabel(piece: Piece) {
     + " · กม. " + piece.sourceStart + "–" + piece.sourceEnd;
 }
 
+function pavementPreviewLabel(row: {
+  sourceStart: string;
+  sourceEnd: string;
+  lengthM?: number | null;
+  twoLaneLengthM?: number | null;
+  laneTotal?: number | null;
+  laneLeft?: number | null;
+  laneRight?: number | null;
+  medianWidthMm?: number | null;
+}) {
+  const measured = (value: number | null | undefined, divisor: number, unit: string) =>
+    value == null ? "–" : value / divisor + " " + unit;
+  return "กม. " + row.sourceStart + "–" + row.sourceEnd
+    + " · ระยะทาง " + measured(row.lengthM, 1_000, "กม.")
+    + " · เทียบ 2 ช่อง " + measured(row.twoLaneLengthM, 1_000, "กม.")
+    + " · ช่องรวม " + (row.laneTotal ?? "–") + " · ซ้าย " + (row.laneLeft ?? "–") + " · ขวา " + (row.laneRight ?? "–")
+    + " · กว้างฉนวนกั้นกลาง " + measured(row.medianWidthMm, 1_000, "ม.");
+}
+
 export default function RoadnetCsvPreviewPage() {
   const [visible, setVisible] = useState(false);
   const [kind, setKind] = useState<Kind>("registry");
@@ -107,8 +126,11 @@ export default function RoadnetCsvPreviewPage() {
       setSummary({
         valid: result.valid, accepted: result.rows.length, errors, warnings: result.issues.length - errors,
         issues: result.issues.slice(0, maxIssues),
-        examples: result.valid ? result.rows.slice(0, 3).map(({ section, sourceStart, sourceEnd }) =>
-          kind === "registry" ? pieceLabel({ ...section, sourceStart, sourceEnd }) : "กม. " + sourceStart + "–" + sourceEnd) : [],
+        examples: result.valid ? result.rows.slice(0, 3).map(row => {
+          if (kind === "pavement") return pavementPreviewLabel(row);
+          const { section, sourceStart, sourceEnd } = row;
+          return kind === "registry" ? pieceLabel({ ...section, sourceStart, sourceEnd }) : "กม. " + sourceStart + "–" + sourceEnd;
+        }) : [],
       });
       if (kind === "registry" && result.valid) {
         setPieces(result.rows.map(({ section, sourceStart, sourceEnd }) => ({ ...section, sourceStart, sourceEnd })));
@@ -175,6 +197,9 @@ export default function RoadnetCsvPreviewPage() {
         {summary.examples.length > 0 && <ul aria-label="ช่วง กม. ที่อ่านได้" className="list-inside list-disc text-sm">
           {summary.examples.map((label, index) => <li key={index}>{label}</li>)}
         </ul>}
+        {kind === "pavement" && summary.valid && <p className="text-sm">
+          CSV มีคอลัมน์ Eq เดียวและไม่ระบุชนิดผิวแยกตามช่องจราจร เทียบกับฟอร์ม Roadnet3 ได้เฉพาะค่าที่อยู่ในไฟล์
+        </p>}
         {summary.issues.length > 0 && <ul className="list-inside list-disc text-sm">
           {summary.issues.map((issue, index) => <li key={index}>
             {issue.row > 0 && "แถว " + issue.row + ": "}{issueLabels[issue.code] ?? issue.code}
