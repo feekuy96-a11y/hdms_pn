@@ -3,12 +3,13 @@ on:
   pull_request:
     paths:
       - 'tools/roadnet-registry/persistence/stage-roadnet-csv*'
+      - 'tools/roadnet-registry/persistence/roadnet-edge.candidate*'
       - '.github/workflows/qa-roadnet-transport.yml'
 permissions:
   contents: read
 jobs:
   isolated-contract:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/roadnet-csv-staging-transport' || github.head_ref == 'review/roadnet-http-receiver')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.head_ref == 'review/roadnet-csv-staging-transport' || github.head_ref == 'review/roadnet-http-receiver' || github.head_ref == 'review/roadnet-edge-binding-candidate')
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -34,4 +35,4 @@ jobs:
           docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
           docker cp .roadnet-phase-a-fixture/tools/roadnet-registry/persistence "$db:/tmp/roadnet"
           docker exec -i "$db" psql -XqAt -U postgres -v ON_ERROR_STOP=1 -f /tmp/roadnet/roadnet-ingest.contract.sql
-          ROADNET_TRANSPORT_FIXTURE_DB="$db" node --test tools/roadnet-registry/persistence/stage-roadnet-csv.test.mjs
+          ROADNET_TRANSPORT_FIXTURE_DB="$db" node --test tools/roadnet-registry/persistence/*.test.mjs
