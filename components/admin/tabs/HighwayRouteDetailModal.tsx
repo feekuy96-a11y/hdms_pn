@@ -28,6 +28,7 @@ export function HighwayRouteDetailModal({
     (entry) => entry.layerId === selectedRoute.layerId && entry.featureIdx === selectedRoute.featureIdx
   );
   if (!item) return null;
+  const { registry, ...editorValues } = item;
 
   return (
     <div className="fixed inset-0 z-[1001] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-label="รายละเอียดสายทาง">
@@ -41,10 +42,10 @@ export function HighwayRouteDetailModal({
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
             <span className="rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/40 px-2.5 py-1 text-sm font-black font-heading">
-              ทล.{item.routeNo}
+              {registry.routeNo ? `ทล.${registry.routeNo}` : "ไม่ระบุ"}
             </span>
             <span className="text-base font-bold font-heading text-white truncate max-w-[280px] sm:max-w-xs">
-              {item.sectionName}
+              {registry.sectionName || "ไม่ระบุ"}
             </span>
           </div>
           <button
@@ -85,17 +86,17 @@ export function HighwayRouteDetailModal({
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
             <span className="text-[11px] text-slate-400 block">จำนวนช่องจราจร</span>
-            <p className="text-sm font-medium text-slate-200">{item.lanes}</p>
+            <p className="text-sm font-medium text-slate-200">{registry.lanes || "ไม่ระบุ"}</p>
           </div>
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
             <span className="text-[11px] text-slate-400 block">ชนิดผิวจราจร</span>
-            <p className="text-sm font-medium text-slate-200">{item.surface}</p>
+            <p className="text-sm font-medium text-slate-200">{registry.surface || "ไม่ระบุ"}</p>
           </div>
 
           <div className="col-span-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3 flex items-center justify-between">
             <span className="text-slate-400">หน่วยงานรับผิดชอบ</span>
-            <span className="text-slate-200 font-medium">{item.responsibleOffice || "ไม่ระบุ"}</span>
+            <span className="text-slate-200 font-medium">{registry.responsibleOffice || "ไม่ระบุ"}</span>
           </div>
         </div>
 
@@ -106,7 +107,7 @@ export function HighwayRouteDetailModal({
             onClick={() => {
               setSelectedRoute(null);
               setEditingRouteSpecs({
-                ...item,
+                ...editorValues,
                 kmStart: item.kmStart === "-" ? "" : item.kmStart,
                 kmEnd: item.kmEnd === "-" ? "" : item.kmEnd,
                 lengthKm: item.lengthKm === "-" ? "" : item.lengthKm,
