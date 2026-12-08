@@ -1,0 +1,37 @@
+name: Roadnet CSV transport contract
+on:
+  pull_request:
+    paths:
+      - 'tools/roadnet-registry/persistence/stage-roadnet-csv*'
+      - '.github/workflows/qa-roadnet-transport.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-contract:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'review/roadnet-csv-staging-transport'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: '40553aa2243393fdcc0483a51c311e7d1a7fbb7a'
+          path: .roadnet-phase-a-fixture
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check exact adapter and Phase A candidate on disposable PG17
+        run: |
+          set -euo pipefail
+          db="roadnet-transport-$$"
+          trap 'docker rm -f "$db" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$db" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 >/dev/null
+          for _ in {1..50}; do
+            if docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
+            sleep .2
+          done
+          docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
+          docker cp .roadnet-phase-a-fixture/tools/roadnet-registry/persistence "$db:/tmp/roadnet"
+          docker exec -i "$db" psql -XqAt -U postgres -v ON_ERROR_STOP=1 -f /tmp/roadnet/roadnet-ingest.contract.sql
+          ROADNET_TRANSPORT_FIXTURE_DB="$db" node --test tools/roadnet-registry/persistence/stage-roadnet-csv.test.mjs
