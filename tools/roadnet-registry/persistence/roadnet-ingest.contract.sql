@@ -143,3 +143,63 @@ begin
 end
 $check$;
 \echo initial catalog/permission, scope, payload, idempotency, and transaction rollback checks passed
+
+-- Pilot coordinates here are the public approval constants, not a real
+-- registry import; this fixture and its synthetic grants are rolled back.
+begin;
+insert into hdms_roadnet.registry_piece values
+  ('77777777-7777-4777-8777-777777777777','313','42','201',69759000,90000000);
+do $check$
+declare
+  issuer regprocedure := 'hdms_roadnet.set_pilot_invite(text,uuid,text,boolean)'::regprocedure;
+  role_name text;
+begin
+  foreach role_name in array array['anon','authenticated','service_role','hdms_roadnet_ingest_runtime'] loop
+    if has_function_privilege(role_name,issuer,'EXECUTE') then
+      raise exception 'unexpected issuer function access for %',role_name;
+    end if;
+  end loop;
+  if pg_has_role('hdms_roadnet_ingest_runtime','hdms_roadnet_ingest_issuer','SET')
+    or has_table_privilege('hdms_roadnet_ingest_issuer','hdms_roadnet.ingest_invite','SELECT,INSERT,UPDATE,DELETE')
+    or has_function_privilege('hdms_roadnet_ingest_issuer','hdms_roadnet.stage_account(text,uuid,text,uuid,text,jsonb)','EXECUTE')
+    then raise exception 'issuer role exceeds its own contract'; end if;
+end
+$check$;
+
+set local role hdms_roadnet_ingest_issuer;
+do $check$
+declare
+  pilot uuid := '77777777-7777-4777-8777-777777777777';
+  other_piece uuid := '11111111-1111-4111-8111-111111111111';
+begin
+  if hdms_roadnet.set_pilot_invite(repeat('4',64),other_piece,'pavement',false) <> 'denied'
+    or hdms_roadnet.set_pilot_invite(repeat('4',64),pilot,'registry',false) <> 'denied'
+    or hdms_roadnet.set_pilot_invite('malformed',pilot,'row',false) <> 'denied'
+    or hdms_roadnet.set_pilot_invite(repeat('1',64),pilot,'pavement',false) <> 'issued'
+    or hdms_roadnet.set_pilot_invite(repeat('2',64),pilot,'row',false) <> 'issued'
+    or hdms_roadnet.set_pilot_invite(repeat('3',64),pilot,'pavement',false) <> 'already_active'
+    or hdms_roadnet.set_pilot_invite(repeat('1',64),pilot,'row',true) <> 'denied'
+    or hdms_roadnet.set_pilot_invite(repeat('1',64),pilot,'pavement',true) <> 'revoked'
+    then raise exception 'pilot issuance and release scope failed'; end if;
+end
+$check$;
+set local role hdms_roadnet_ingest_runtime;
+do $check$
+declare pilot uuid := '77777777-7777-4777-8777-777777777777';
+begin
+  if hdms_roadnet.preflight_account(repeat('1',64),pilot,'pavement') is not null
+    or hdms_roadnet.preflight_account(repeat('2',64),pilot,'row')->>'kind' is distinct from 'row'
+    then raise exception 'issuer revocation or independent kind failed'; end if;
+end
+$check$;
+reset role;
+do $check$
+begin
+  if (select count(*) from hdms_roadnet.ingest_invite where piece_id='77777777-7777-4777-8777-777777777777'
+     and expires_at-issued_at=interval '2 hours')<>2
+    or (select count(*) from hdms_roadnet.import_batch)<>1
+    then raise exception 'issuer changed a pending batch or wrong lifespan'; end if;
+end
+$check$;
+rollback;
+\echo isolated pilot issuance, two kind scopes, and revocation passed
