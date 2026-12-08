@@ -6,7 +6,10 @@ import { Save, Sliders, X } from "lucide-react";
 import { useModalAccessibility } from "@/components/ui/use-modal-accessibility";
 import type { DohOfficeLocation } from "@/db/default-data";
 
+import type { highwayRegistryDisplay } from "./gis-import-helpers";
+
 export interface HighwayFeatureSummary {
+  registry: ReturnType<typeof highwayRegistryDisplay>;
   layerId: string;
   layerName: string;
   featureIdx: number;
