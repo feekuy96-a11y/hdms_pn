@@ -194,8 +194,21 @@ jobs:
           docker exec "$db" pg_isready -q -h 127.0.0.1 -U postgres
           {
             cat tools/focus-commissioning/fixture-before.sql
-            printf '%s\n' 'alter function public.doh_detour_has_active_event_link(text,boolean) security definer;'
-            cat tools/focus-commissioning/{private-invite-pilot.candidate,private-invite-pilot-fixture}.sql
+            cat <<'MANAGED_OWNER'
+          create role fixture_deployer nologin noinherit nosuperuser createrole;
+          grant create on database postgres to fixture_deployer;
+          grant usage,create on schema public to fixture_deployer;
+          alter table public.doh_detour_routes owner to fixture_deployer;
+          alter table public.doh_flood_routes owner to fixture_deployer;
+          alter table public.doh_event_detour_links owner to fixture_deployer;
+          alter table public.doh_event_segments owner to fixture_deployer;
+          alter function public.doh_detour_has_active_event_link(text,boolean) security definer;
+          alter function public.doh_detour_has_active_event_link(text,boolean) owner to fixture_deployer;
+          set role fixture_deployer;
+          MANAGED_OWNER
+            cat tools/focus-commissioning/private-invite-pilot.candidate.sql
+            printf '%s\n' 'reset role;'
+            cat tools/focus-commissioning/private-invite-pilot-fixture.sql
           } | docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1
           readiness="$(docker exec -i "$db" psql -XqAt -U postgres -v ON_ERROR_STOP=1 \
             < tools/focus-commissioning/private-invite-preflight.sql)"
