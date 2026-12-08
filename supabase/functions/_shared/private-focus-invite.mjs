@@ -35,7 +35,7 @@ export function createPrivateFocusInviteHandler({ enabled, origin, store }) {
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
       const inviteHash = Array.from(digest, n => n.toString(16).padStart(2, "0")).join("");
       const result = await privateFocusCheckpoint({ owner: { inviteHash }, scope, change: save ? change : undefined, store });
-      return reply(result, ({ ready: 200, saved: 200, conflict: 409, denied: 403, invalid: 422 })[result.status] ?? 503);
+      return reply(result.status === "ready" ? { ...result, scope } : result, ({ ready: 200, saved: 200, conflict: 409, denied: 403, invalid: 422 })[result.status] ?? 503);
     } catch { return reply({ status: "unavailable" }, 503); }
   };
 }
