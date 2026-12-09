@@ -1,8 +1,16 @@
 # HDMS-PN: staged single-owner write guard
 
-This change adds and tests the guard only. It is not imported by a request handler.
+This draft adds a server-only default-off guard to the existing route write handler.
 It does not alter production, accounts, roles, RLS, the current `/admin` startup, or
-public read paths. It neither enables any writer nor sends a login link.
+public reads. It neither activates a policy nor sends a sign-in link.
+
+In an isolated HDMS project only, `HDMS_SITE_OWNER_ROUTE_STAGE=1` gates the
+existing route upsert/delete/restore, incident or detour status, and timeline
+actions using the existing browser session and `HDMS_SITE_OWNER_USER_ID`.
+Missing/invalid config fails closed for these actions when the flag is set.
+Do not set this flag in production until the existing admin sign-in surface and
+same-site smoke are ready. This is not whole-site protection: other writers and
+private reads still need separate scope mapping and rehearsal.
 
 ## Activation contract for the next slice
 
@@ -26,4 +34,4 @@ public read paths. It neither enables any writer nor sends a login link.
   account setup, and writer cutover are separate steps; don't turn off a guard
   by silently routing protected writes to an unguarded handler.
 
-Run the isolated test with `node --test tests/hdms-site-owner-guard.test.mjs`.
+Run the isolated tests with `node --test tests/hdms-site-owner-*.test.mjs`.
