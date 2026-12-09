@@ -21,6 +21,7 @@ import {
 import { DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { INITIAL_SYSTEM_DATA, SystemDataPayload } from "@/db/default-data";
 import { AdminConsole } from "@/components/admin/AdminConsole";
+import { HdmsSiteOwnerPanel } from "@/components/admin/HdmsSiteOwnerPanel";
 import workspace from "@/components/admin/AdminWorkspace.module.css";
 import { useAdminMotionPresence } from "@/components/admin/useAdminMotionPresence";
 
@@ -561,6 +562,8 @@ function AdminWorkspace() {
           </button>
         </div>
       )}
+
+      {process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE === "1" && <HdmsSiteOwnerPanel />}
 
       {/* Main Content Area: Executive Dashboard (ภาพที่ 2) vs Admin Console + Map */}
       {adminViewMode === "executive" ? (
