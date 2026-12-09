@@ -36,7 +36,7 @@ import {
   isDetourDirectionAllowed,
 } from "@/lib/detour-presentation";
 import { getHighwayIdsForDetour, getLinkedEventsForDetour } from "@/lib/event-detour-links";
-import { parseFloodDirectionMeta } from "@/lib/flood-event-schema";
+import { isCurrentFloodReport, parseFloodDirectionMeta } from "@/lib/flood-event-schema";
 import { type StatusColor } from "@/lib/traffic-presentation";
 
 import { SituationSummary } from "@/components/public/SituationSummary";
@@ -128,7 +128,7 @@ export default function HomePage() {
     setMapPassability("ALL");
   };
   const matchFloodPassability = useMemo(() => mapPassability === "ALL"
-    ? undefined : (route: FloodRoute) => recordedPassability(route) === mapPassability, [mapPassability]);
+    ? undefined : (route: FloodRoute) => isCurrentFloodReport(route) && recordedPassability(route) === mapPassability, [mapPassability]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<"FLOOD" | "DETOUR">("FLOOD");
   const [detourModal, setDetourModal] = useState<{ id: string; endpointDirection?: GisFocusDirection } | null>(null);
