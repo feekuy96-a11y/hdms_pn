@@ -18,14 +18,17 @@ export function RouteVertexButton({ tool, ...props }: Omit<ComponentProps<typeof
     {tool === "midpoint" && <Plus className="h-3.5 w-3.5" aria-hidden="true" />}{labels[tool]}</ActionButton>;
 }
 
-export function RouteCalculateControl({ id, help, disabled, onClick }: {
-  id: string; help: string; disabled: boolean; onClick: () => void;
+export function RouteCalculateControl({ id, help, disabled, onClick, adjacentAction }: {
+  id: string; help: string; disabled: boolean; onClick: () => void; adjacentAction?: ReactNode;
 }) {
   return <>
     <p id={id} role="status" className="text-xs text-slate-300">{help}</p>
-    <ActionButton variant="primary" className="min-h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-70 sm:w-auto"
-      aria-disabled={disabled} aria-describedby={id} onClick={() => { if (!disabled) onClick(); }}>
-      <Wand2 className="h-4 w-4" aria-hidden="true" /> คำนวณตามถนน
-    </ActionButton>
+    <div className="flex flex-wrap items-start gap-2">
+      <ActionButton variant="primary" className="min-h-11 w-full aria-disabled:cursor-not-allowed aria-disabled:opacity-70 sm:w-auto"
+        aria-disabled={disabled} aria-describedby={id} onClick={() => { if (!disabled) onClick(); }}>
+        <Wand2 className="h-4 w-4" aria-hidden="true" /> คำนวณตามถนน
+      </ActionButton>
+      {adjacentAction}
+    </div>
   </>;
 }
