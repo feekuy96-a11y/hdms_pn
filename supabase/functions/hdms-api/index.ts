@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
+import { createHdmsSiteOwnerGuard, requiresHdmsStagedRouteOwner } from "../_shared/hdms-site-owner-guard.mjs";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -754,6 +755,17 @@ Deno.serve(async (req) => {
     const key = Deno.env.get("SUPABASE_ANON_KEY")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const authorization = req.headers.get("Authorization");
+    // Server-only and default-off. In a qualified staging deployment, verify
+    // native Auth before constructing a service-role client for route writes.
+    if (requiresHdmsStagedRouteOwner(Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE"), action)) {
+      const auth = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).auth;
+      const verifyOwner = createHdmsSiteOwnerGuard({
+        enabled: true, ownerUserId: Deno.env.get("HDMS_SITE_OWNER_USER_ID"), auth,
+      });
+      if (!(await verifyOwner(authorization))) {
+        return reply({ error: "ยืนยันบัญชีเจ้าของก่อนบันทึกเส้นทาง" }, 403);
+      }
+    }
     // Public reads use the anon/publishable key. Mutations intentionally use the
     // server-only service role because this deployment is configured to allow
     // direct /admin access without a login session. Never expose serviceKey to
