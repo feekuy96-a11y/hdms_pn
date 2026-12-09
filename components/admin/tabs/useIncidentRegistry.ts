@@ -492,12 +492,23 @@ export function useIncidentRegistry({
   };
 
   const handleDeleteRoute = (id: string) => {
-    showConfirmModal("ยืนยันการลบจุดน้ำท่วม?", `ซ่อนจุดน้ำท่วม [${id}] โดยสามารถกู้คืนภายหลังได้`, async () => {
+    const flood = systemData.floodRoutes.find((route) => route.id === id);
+    if (!flood) {
+      onToast("ไม่พบช่วงน้ำท่วมที่เลือก กรุณาเปิดรายการใหม่");
+      return;
+    }
+    const { directionCode } = parseFloodDirectionMeta(flood.direction_meta, flood);
+    const direction = directionCode === "A_TO_B" ? "ขาไป (A → B)"
+      : directionCode === "B_TO_A" ? "ขากลับ (B → A)"
+      : directionCode === "BOTH" ? "ทั้งสองทิศทาง (A ↔ B)"
+      : "ยังไม่ระบุทิศทาง";
+    const target = `ทล.${flood.route_no} ${flood.section_name} · กม. ${flood.km_start}–${flood.km_end} · ${direction}`;
+    showConfirmModal("ยืนยันการลบจุดน้ำท่วม?", `ซ่อนช่วง ${target} โดยสามารถกู้คืนภายหลังได้`, async () => {
       try {
         const res = await deleteRouteAction("FLOOD", id);
         if (res.success) {
           onDataRefresh(res.systemData);
-          showSuccessModal("ลบข้อมูลสำเร็จ", `ลบข้อมูลจุดน้ำท่วม [${id}] เรียบร้อยแล้ว`);
+          showSuccessModal("ลบข้อมูลสำเร็จ", `ซ่อนช่วง ${target} เรียบร้อยแล้ว`);
         }
       } catch (e: any) {
         onToast("เกิดข้อผิดพลาด: " + e.message);
