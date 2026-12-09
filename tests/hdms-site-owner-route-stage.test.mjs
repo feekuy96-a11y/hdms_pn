@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {requiresHdmsStagedRouteOwner} from '../supabase/functions/_shared/hdms-site-owner-guard.mjs';
+
+const writes=['upsertRouteAction','deleteRouteAction','restoreRouteAction','setIncidentStatusAction','toggleDetourStatusAction','saveTimelineUpdateAction'];
+test('route staging is inert unless opted in and never gates public reads or other scoped modules',()=>{
+ for(const action of writes) {
+  for(const flag of [undefined,'','0','true',true]) assert.equal(requiresHdmsStagedRouteOwner(flag,action),false);
+  assert.equal(requiresHdmsStagedRouteOwner('1',action),true);
+ }
+ for(const action of ['getPublicSystemDataAction','getSystemDataAction','snapRouteAction','saveOfficeAction','uploadExternalMediaAction','unknown']) {
+  assert.equal(requiresHdmsStagedRouteOwner('1',action),false);
+ }
+});
+test('existing Edge handler checks authority before using the service-role client',()=>{
+ const fn=readFileSync(new URL('../supabase/functions/hdms-api/index.ts',import.meta.url),'utf8');
+ const start=fn.indexOf('if (requiresHdmsStagedRouteOwner(');
+ const db=fn.indexOf('const db = createClient(url, mutation && serviceKey');
+ assert.ok(start>0&&db>start);
+ assert.match(fn.slice(start,db),/await verifyOwner\(authorization\)[\s\S]*?, 403\)/);
+});
