@@ -95,7 +95,11 @@ function testEdge({ race = false, archived = false, linkErrors = false, ownerSta
     method: "POST", headers: bearer ? { Authorization: `Bearer ${bearer}` } : undefined,
     body: JSON.stringify({ action: "upsertRouteAction", args: [body], light: true }),
   }));
-  return { submit, rows, links, writes, authChecks, clientKeys };
+  const status = (bearer?: string) => handler(new Request("https://example.invalid/hdms-api", {
+    method: "POST", headers: bearer ? { Authorization: `Bearer ${bearer}` } : undefined,
+    body: JSON.stringify({ action: "getSiteOwnerRouteStatusAction", args: [] }),
+  }));
+  return { submit, status, rows, links, writes, authChecks, clientKeys };
 }
 
 for (const linkErrors of [false, true]) {
@@ -140,4 +144,16 @@ test("staged route write uses the existing handler only after verifying the exac
   expect(stage.authChecks.at(-1)).toBe("fixture.confirmed.owner");
   expect(stage.clientKeys.at(-1)).toBe("synthetic-service-key");
   expect(stage.writes).toEqual([payload.id]);
+});
+
+test("owner status is off on normal deployments and never uses a privileged client", async () => {
+  const normal = testEdge();
+  expect((await normal.status()).status).toBe(404);
+  expect(normal.clientKeys).toEqual([]);
+  const staged = testEdge({ ownerStage: true });
+  expect(await (await staged.status()).json()).toEqual({ owner: false });
+  expect(await (await staged.status("fixture.wrong.owner")).json()).toEqual({ owner: false });
+  expect(await (await staged.status("fixture.confirmed.owner")).json()).toEqual({ owner: true });
+  expect(staged.writes).toEqual([]);
+  expect(staged.clientKeys).not.toContain("synthetic-service-key");
 });
