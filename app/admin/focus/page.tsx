@@ -3,8 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PrivateFocusCheckpointForm } from "@/components/admin/tabs/PrivateFocusCheckpoint";
 
-type Invite = { routeId: string; direction: "FORWARD" | "REVERSE"; token: string };
-const enabled = process.env.NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED === "1";
+type Profile = "pilot" | "operator";
+type Invite = { routeId: string; direction: "FORWARD" | "REVERSE"; token: string; profile: Profile };
+const pilotEnabled = process.env.NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED === "1";
+const operatorEnabled = process.env.NEXT_PUBLIC_HDMS_FOCUS_OPERATOR_INVITE_ENABLED === "1";
+const pathByProfile = {
+  pilot: "/functions/v1/hdms-private-focus-invite",
+  operator: "/functions/v1/hdms-operator-focus-invite",
+} as const;
 
 export default function FocusInvitePage() {
   const consumed = useRef(false);
@@ -18,9 +24,12 @@ export default function FocusInvitePage() {
     const routeId = fragment.get("rid") ?? "";
     const direction = fragment.get("d");
     const token = fragment.get("invite") ?? "";
-    if (enabled && fragment.size === 3 && /^[\w-]{1,64}$/.test(routeId) &&
-      (direction === "FORWARD" || direction === "REVERSE") && /^hfi1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(token)) {
-      setInvite({ routeId, direction, token });
+    const profile: Profile | null =
+      pilotEnabled && /^hfi1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(token) ? "pilot" :
+      operatorEnabled && /^hfo1_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(token) ? "operator" : null;
+    if (profile && fragment.size === 3 && /^[\w-]{1,64}$/.test(routeId) &&
+      (direction === "FORWARD" || direction === "REVERSE")) {
+      setInvite({ routeId, direction, token, profile });
     } else setStatus("ลิงก์นี้ใช้ไม่ได้ กรุณาเปิดจากข้อความที่ได้รับ");
   }, []);
 
@@ -30,7 +39,7 @@ export default function FocusInvitePage() {
       const target = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
       const origin = new URL(target ?? "");
       if (origin.protocol !== "https:" || origin.origin !== target) throw Error("focus_invite_origin");
-      const response = await fetch(new URL("/functions/v1/hdms-private-focus-invite", origin), {
+      const response = await fetch(new URL(pathByProfile[invite.profile], origin), {
         method:"POST",credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",cache:"no-store",signal,
         headers:{"Content-Type":"application/json",Authorization:"Bearer "+invite.token},body:JSON.stringify(body),
       });

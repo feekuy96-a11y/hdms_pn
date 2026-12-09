@@ -1,0 +1,41 @@
+name: Isolated operator Focus invitation browser
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/qa-operator-focus-invite-browser.yml'
+      - 'app/admin/focus/**'
+      - 'tools/focus-commissioning/operator-*'
+permissions:
+  contents: read
+jobs:
+  isolated-browser:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'review/focus-operator-invite-draft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install disposable browser fixture dependencies
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm install --prefix "$RUNNER_TEMP/operator-focus-pg" --no-save --ignore-scripts --no-audit @electric-sql/pglite@0.3.15
+      - name: Render the actual invite page and verify its private SQL write
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName = IP:127.0.0.1' \
+            -out "$tmp/cert.pem" -keyout "$tmp/key.pem" >/dev/null 2>&1
+          npx --yes esbuild@0.25.12 tools/focus-commissioning/operator-invite-browser.tsx \
+            --bundle --jsx=automatic --platform=browser "--outfile=$tmp/fixture.js" \
+            '--define:process.env.NEXT_PUBLIC_SUPABASE_URL="https://127.0.0.1:41959"' \
+            '--define:process.env.NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED="1"' \
+            '--define:process.env.NEXT_PUBLIC_HDMS_FOCUS_OPERATOR_INVITE_ENABLED="1"'
+          HDMS_FOCUS_LOCAL_PGLITE="file://$RUNNER_TEMP/operator-focus-pg/node_modules/@electric-sql/pglite/dist/index.js" \
+            node tools/focus-commissioning/operator-invite-browser-check.mjs "$tmp/cert.pem" "$tmp/key.pem" "$tmp/fixture.js"
