@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminDetourEditLongdoComparison } from "./AdminPublishedDetourComparison";
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
 import { RouteCalculateControl, RouteToolGroup, RouteVertexButton } from "./RouteVertexTools";
@@ -29,6 +30,7 @@ import {
 interface RouteGeometryEditorSectionProps {
   onToast: (msg: string) => void;
   routeMode: "FLOOD" | "DETOUR";
+  publishedLongdoRouteId?: string;
   adminPickMode: string | null;
   setAdminPickMode: (mode: string | null) => void;
   startLat: number | string;
@@ -349,6 +351,7 @@ function DetourPhotoLocationFields({
 export function RouteGeometryEditorSection({
   onToast,
   routeMode,
+  publishedLongdoRouteId,
   adminPickMode,
   setAdminPickMode,
   startLat,
@@ -765,6 +768,10 @@ export function RouteGeometryEditorSection({
         <RouteToolGroup title="หาแนวเส้นทางอัตโนมัติ">
           {routeMode === "DETOUR" ? <>
           <RouteCalculateControl id="detour-calculate-help" help={detourCalculationHelp} disabled={!canCalculateDetour}
+            adjacentAction={publishedLongdoRouteId ? (
+              <AdminDetourEditLongdoComparison key={`${publishedLongdoRouteId}:${activeEditTarget}`}
+                routeId={publishedLongdoRouteId} initialDirection={activeEditTarget} />
+            ) : undefined}
             onClick={() => triggerDualRoadSnapping(startLat, startLon, endLat, endLon, draftWaypoints, draftReverseWaypoints)} />
           </> : <>
             <div>
