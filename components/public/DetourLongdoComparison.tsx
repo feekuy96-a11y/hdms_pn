@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { DetourRoute } from "@/db/default-data";
 import type { DetourDirection } from "@/lib/detour-presentation";
+import { createClient } from "@/lib/supabase/client";
 import {
+  compareDetourLongdoGeometry,
   createDetourComparisonLimiter,
   isConfiguredDetourComparisonKey,
   readSavedDetourReviewLine,
@@ -15,7 +17,8 @@ const browserKey = process.env.NEXT_PUBLIC_HDMS_LONGDO_DETOUR_COMPARE_KEY;
 const requestBudget = createDetourComparisonLimiter();
 const SLOW_RESPONSE_MS = 12_000;
 const ROUTE_TIMEOUT_MS = 22_000;
-type Result = Awaited<ReturnType<typeof requestDetourLongdoReview>>;
+type LiveTotals = { distanceMeters?: number; timeSeconds?: number; checkedAt?: string };
+type Result = Awaited<ReturnType<typeof requestDetourLongdoReview>> & { freshLongdo?: LiveTotals };
 
 export function DetourLongdoComparison({ detour, direction }: { detour: DetourRoute; direction: DetourDirection }) {
   if (!isConfiguredDetourComparisonKey(browserKey)) return null;
@@ -24,13 +27,58 @@ export function DetourLongdoComparison({ detour, direction }: { detour: DetourRo
   return <Comparison line={line} direction={direction} apiKey={browserKey} />;
 }
 
-function Comparison({ line, direction, apiKey }: {
-  line: [number, number][]; direction: DetourDirection; apiKey: string;
+// Only mount from the approved owner-only panel. No fallback to browser Routing.
+export function Pn2065OwnerLiveComparison({ detour }: { detour: DetourRoute }) {
+  const candidate = process.env.NEXT_PUBLIC_HDMS_PN2065_OWNER_SESSION_TRIAL === "1" &&
+    detour.id === "D-aa337c1d-536d-47ba-867a-292151263d2e";
+  const [hasSession, setHasSession] = useState(false);
+  useEffect(() => {
+    if (!candidate) return;
+    let cancelled = false;
+    void createClient().auth.getSession().then(({ data, error }) => {
+      if (!cancelled) setHasSession(!error && !!data.session && data.session.user.is_anonymous === false);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [candidate]);
+  if (!candidate || !hasSession || !isConfiguredDetourComparisonKey(browserKey)) return null;
+  const line = readSavedDetourReviewLine(detour, "FORWARD");
+  return line ? <Comparison line={line} direction="FORWARD" apiKey={browserKey} ownerSessionTrial /> : null;
+}
+
+async function requestOwnerSessionTrial(line: [number, number][], signal: AbortSignal): Promise<Result> {
+  const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "");
+  if (host.origin !== "https://ebyobrtvisylwawxiurx.supabase.co") throw new Error("preview not configured");
+  const { data, error } = await createClient().auth.getSession();
+  if (error || !data.session?.access_token) throw new Error("owner session required");
+  const res = await fetch(new URL("/functions/v1/pn2065-longdo-session-preview", host), {
+    method: "POST", headers: { Authorization: "Bearer " + data.session.access_token },
+    credentials: "omit", cache: "no-store", redirect: "error", signal,
+  });
+  if (!res.ok) throw new Error("preview not available");
+  const payload = await res.json();
+  const trial = Array.isArray(payload?.alternatives) && payload.alternatives.length === 1
+    ? payload.alternatives[0] : null;
+  if (payload?.source !== "Longdo" || payload.direction !== "FORWARD" || !Array.isArray(trial?.steps))
+    throw new Error("invalid provider result");
+  const provider = { type: "FeatureCollection", features: trial.steps.map((coordinates: unknown, i: number) => ({
+    type: "Feature", geometry: { type: "LineString", coordinates }, properties: trial.stepMetadata?.[i] ?? {},
+  })) };
+  const metric = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+  const checkedAt = typeof payload.checkedAt === "string" && !Number.isNaN(Date.parse(payload.checkedAt))
+    ? payload.checkedAt : undefined;
+  return { ...compareDetourLongdoGeometry(line, provider), freshLongdo: {
+    distanceMeters: metric(trial.distanceMeters), timeSeconds: metric(trial.timeSeconds), checkedAt,
+  } };
+}
+
+function Comparison({ line, direction, apiKey, ownerSessionTrial = false }: {
+  line: [number, number][]; direction: DetourDirection; apiKey: string; ownerSessionTrial?: boolean;
 }) {
   const [state, setState] = useState<"idle" | "loading" | "slow" | "timeout" | "error" | "offline" | "cooldown" | "limit" | Result>("idle");
   const [mapReady, setMapReady] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const active = useRef<AbortController | null>(null);
+  const ownerAlreadyAttempted = useRef(false);
   useEffect(() => () => {
     const controller = active.current;
     active.current = null;
@@ -38,16 +86,17 @@ function Comparison({ line, direction, apiKey }: {
   }, []);
 
   async function run() {
-    if (active.current) return;
+    if (active.current || (ownerSessionTrial && ownerAlreadyAttempted.current)) return;
     if (!navigator.onLine) {
       setState("offline");
       return;
     }
-    const denied = requestBudget();
+    const denied = ownerSessionTrial ? null : requestBudget();
     if (denied) {
       setState(denied);
       return;
     }
+    if (ownerSessionTrial) ownerAlreadyAttempted.current = true;
     const controller = new AbortController();
     active.current = controller;
     const slow = window.setTimeout(() => {
@@ -58,7 +107,8 @@ function Comparison({ line, direction, apiKey }: {
     setMapReady(false);
     setState("loading");
     try {
-      const comparison = await requestDetourLongdoReview(line, apiKey, controller.signal);
+      const comparison = ownerSessionTrial ? await requestOwnerSessionTrial(line, controller.signal)
+        : await requestDetourLongdoReview(line, apiKey, controller.signal);
       if (active.current === controller) setState(comparison);
     } catch {
       if (active.current === controller) setState(controller.signal.aborted ? "timeout" : "error");
@@ -71,7 +121,8 @@ function Comparison({ line, direction, apiKey }: {
 
   const result = typeof state === "object" ? state : null;
   const pending = state === "loading" || state === "slow";
-  const canRetry = state === "timeout" || state === "error";
+  const canRetry = !ownerSessionTrial && (state === "timeout" || state === "error");
+  const spent = ownerSessionTrial && ownerAlreadyAttempted.current;
   return (
     <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-300"
       aria-label="เปรียบเทียบแนวเส้นจาก Longdo">
@@ -80,9 +131,9 @@ function Comparison({ line, direction, apiKey }: {
         เพื่อเปรียบเทียบเท่านั้น ไม่ใช่เส้นทางแนะนำหรือข้อมูลยืนยันว่าผ่านได้ ให้ยึดประกาศและคำแนะนำของแขวงทางหลวง
       </p>
       <p>เมื่อกดเปรียบเทียบ ระบบจะส่งเฉพาะพิกัดต้นทางและปลายทางที่เผยแพร่แล้วให้ Longdo ไม่แก้แนวเส้นหรือคำแนะนำเดิม</p>
-      <button type="button" onClick={run} disabled={pending || state === "limit" || Boolean(result)}
+      <button type="button" onClick={run} disabled={pending || state === "limit" || Boolean(result) || spent}
         className="min-h-10 rounded-lg border border-sky-700 px-3 py-2 font-bold text-sky-200 disabled:opacity-60">
-        {pending ? "กำลังเปรียบเทียบ…" : result ? "เปรียบเทียบแล้ว" : canRetry ? "ลองเปรียบเทียบอีกครั้ง" : "เปรียบเทียบแนวเส้น"}
+        {pending ? "กำลังเปรียบเทียบ…" : result ? "เปรียบเทียบแล้ว" : spent ? "ทดสอบแล้ว ไม่เรียกซ้ำ" : canRetry ? "ลองเปรียบเทียบอีกครั้ง" : ownerSessionTrial ? "เรียก Longdo ครั้งเดียว" : "เปรียบเทียบแนวเส้น"}
       </button>
       <div role="status">
         {state === "slow" && <p>ระบบยังรอผลจาก Longdo คำแนะนำทางเลี่ยงเดิมยังเปิดดูได้ตามปกติ</p>}
@@ -93,6 +144,9 @@ function Comparison({ line, direction, apiKey }: {
         {state === "limit" && <p>ถึงจำนวนครั้งที่เปรียบเทียบได้ในหน้านี้แล้ว</p>}
         {result && mapReady && <p>แสดงผลเปรียบเทียบแล้ว</p>}
       </div>
+      {result?.freshLongdo && <p>จาก Longdo · ระยะทาง {result.freshLongdo.distanceMeters === undefined ? "ไม่ระบุ" : (result.freshLongdo.distanceMeters / 1000).toLocaleString("th-TH") + " กม."}
+        {" · "}เวลาเดินทาง {result.freshLongdo.timeSeconds === undefined ? "ไม่ระบุ" : (result.freshLongdo.timeSeconds / 60).toLocaleString("th-TH", { maximumFractionDigits: 1 }) + " นาที"}
+        {result.freshLongdo.checkedAt && " · คำนวณ " + new Date(result.freshLongdo.checkedAt).toLocaleString("th-TH")}</p>}
       {result && <>
         <DetourLongdoComparisonMap key={direction} line={line} provider={result.provider} apiKey={apiKey}
           onReady={setMapReady} candidate={result.candidates.find(({ segment }) => segment === selected)?.point} />

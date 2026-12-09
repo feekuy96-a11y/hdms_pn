@@ -1,5 +1,6 @@
 "use client";
 
+import { Pn2065OwnerLiveComparison } from "@/components/public/DetourLongdoComparison";
 import React from "react";
 import { Clock, Navigation, Route, Signpost, X } from "lucide-react";
 import { DetourRouteMiniMap } from "@/components/map/DetourRouteMiniMap";
@@ -223,6 +224,8 @@ export function DetourViewModal({
             {adviceText ? <AdviceText text={adviceText} /> : "ไม่มีคำแนะนำการเดินทางเฉพาะทิศทาง"}
           </div>
         </div>
+
+        {viewingDetourDir === "FORWARD" && <Pn2065OwnerLiveComparison key={viewingDetour.id} detour={viewingDetour} />}
 
         {/* Google Maps Test Navigation */}
         <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">

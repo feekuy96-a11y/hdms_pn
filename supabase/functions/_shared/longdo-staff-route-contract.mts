@@ -10,7 +10,7 @@ const requestLimitBytes = 512;
 type Point = readonly [number, number];
 type VerifiedOwner = (headers: Headers) => Promise<{ ok: true; ownerUid: string } | { ok: false }>;
 type StepMetadata = { turn?: number; name?: string };
-type Candidate = { id: number; steps: Point[][]; stepMetadata?: StepMetadata[] };
+type Candidate = { id: number; steps: Point[][]; stepMetadata?: StepMetadata[]; distanceMeters?: number; timeSeconds?: number };
 const knownTurnCodes = new Set([0, 1, 2, 3, 4, 5, 6, 9, 11]);
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -51,7 +51,7 @@ async function boundedJson(response: Request | Response, max: number) {
   } finally { reader.releaseLock(); }
 }
 
-function candidates(data: unknown, from: Point, to: Point, includeStepMetadata?: boolean): Candidate[] {
+function candidates(data: unknown, from: Point, to: Point, includeStepMetadata?: boolean, showProviderTotals?: boolean): Candidate[] {
   const source = Array.isArray(data) ? data.slice(0, maxAlternatives) : [data];
   const accepted: Candidate[] = [];
   const seen = new Set<string>();
@@ -88,7 +88,17 @@ function candidates(data: unknown, from: Point, to: Point, includeStepMetadata?:
     if (startError > 35 || endError > 35 ||
         startError + endError >= distance(from, end) + distance(to, start)) return;
     const signature = JSON.stringify(steps);
-    if (!seen.has(signature)) { seen.add(signature); accepted.push({ id: i + 1, steps, ...(stepMetadata ? { stepMetadata } : {}) }); }
+    const asMetric = (value: unknown) =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+    const summary = showProviderTotals ? (record(option?.properties) ?? record(option?.meta) ?? option) : null;
+    const distanceMeters = asMetric(summary?.distance);
+    const timeSeconds = asMetric(summary?.interval);
+    if (!seen.has(signature)) {
+      seen.add(signature);
+      accepted.push({ id: i + 1, steps, ...(stepMetadata ? { stepMetadata } : {}),
+        ...(distanceMeters !== undefined ? { distanceMeters } : {}),
+        ...(timeSeconds !== undefined ? { timeSeconds } : {}) });
+    }
   });
   return accepted;
 }
@@ -110,6 +120,7 @@ export function createLongdoStaffRouteContract(options: {
   fetchProvider?: typeof fetch;
   timeoutMs?: number;
   includeStepMetadata?: boolean;
+  forwardShortestTrial?: boolean;
 }) {
   return async (request: Request) => {
     if (options.enabled !== "1" || options.entitlementConfirmed !== true || options.display !== "authorized-longdo")
@@ -126,6 +137,7 @@ export function createLongdoStaffRouteContract(options: {
         (input.direction !== "ab" && input.direction !== "ba") || distance(input.a, input.b) < 1)
       return reply(400, { error: "invalid" });
 
+    if (options.forwardShortestTrial && input.direction !== "ab") return reply(403, { error: "direction" });
     const [from, to] = input.direction === "ab" ? [input.a, input.b] : [input.b, input.a];
     const controller = new AbortController();
     const timeout = Math.min(devDefaultMs, Math.max(10, options.timeoutMs || devDefaultMs));
@@ -136,7 +148,8 @@ export function createLongdoStaffRouteContract(options: {
       const url = new URL(endpoint);
       url.search = new URLSearchParams({
         flon: String(from[0]), flat: String(from[1]), tlon: String(to[0]), tlat: String(to[1]),
-        mode: "t", type: "1", locale: "th", maxresult: String(maxAlternatives), key,
+        mode: options.forwardShortestTrial ? "d" : "t", type: "1", locale: "th",
+        maxresult: options.forwardShortestTrial ? "1" : String(maxAlternatives), key,
       }).toString();
       const work = async () => {
         const response = await (options.fetchProvider ?? fetch)(url, {
@@ -144,7 +157,9 @@ export function createLongdoStaffRouteContract(options: {
           headers: { Accept: "application/geo+json, application/json" },
         });
         if (!response.ok) throw Error("upstream");
-        return candidates(await boundedJson(response, maxBytes), from, to, options.includeStepMetadata);
+        const payload = await boundedJson(response, maxBytes);
+        if (options.forwardShortestTrial && Array.isArray(payload) && payload.length !== 1) throw Error("route-count");
+        return candidates(payload, from, to, options.includeStepMetadata, options.forwardShortestTrial);
       };
       const guard = new Promise<never>((_, reject) => {
         timer = setTimeout(() => { controller.abort(); reject(Error("timeout")); }, timeout);

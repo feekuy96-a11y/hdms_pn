@@ -14,7 +14,7 @@ const b64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").re
 const bytes = value => Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0));
 const header = b64(enc.encode(JSON.stringify({ alg: "EdDSA", typ: "HDMS-PN2065-OWNER-PROOF", v: 1 })));
 const fields = ["iss","aud","origin","path","action","actor","operationId","bodyHash","iat","exp"];
-const pilot = { routeId: "D-aa337c1d-536d-47ba-867a-292151263d2e", geometryRevision: 3,
+export const pilot = { routeId: "D-aa337c1d-536d-47ba-867a-292151263d2e", geometryRevision: 3,
   directionMode: "TWO_WAY", layout: "SHARED", forwardPins: [[101.489036,6.852032],[101.451627,6.781709]] };
 const reply = (status, body = { error: "preview_unavailable" }) =>
   Response.json(body, { status, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });

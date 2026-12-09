@@ -1,0 +1,21 @@
+name: PN2065 existing owner-session preview QA
+on:
+  push:
+    branches: ['dot/pn2065-owner-session-preview']
+  pull_request:
+    branches: ['dot/longdo-pn2065-one-use']
+permissions:
+  contents: read
+jobs:
+  node-fixtures:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && (github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/pn2065-owner-session-preview'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/backend/pn2065-session-preview.test.mjs tests/backend/pn2065-longdo-approval-consumer.test.mjs tests/backend/approved-detour-longdo-caller.test.mjs tests/backend/longdo-detour-preview-plan.test.mjs
