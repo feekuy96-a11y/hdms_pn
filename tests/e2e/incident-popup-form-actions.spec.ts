@@ -27,18 +27,22 @@ test("flood detail actions close, edit, and confirm only the chosen segment", as
     systemSettings: { name: "ระบบทดสอบ", org: "ชุดข้อมูลทดสอบ", phone: "1586" },
   };
   const deleteCalls: unknown[][] = [];
+  const archivedIds = new Set<string>();
+  const currentSnapshot = () => ({ ...systemData, floodRoutes: floods.filter(({ id }) => !archivedIds.has(id)) });
   await page.route("**/functions/v1/hdms-api*", async (route) => {
     const payload = route.request().postDataJSON() as { action?: string; args?: unknown[] } | null;
     switch (payload?.action) {
       case "getSystemDataAction":
-        return route.fulfill({ json: systemData });
+      case "getAdminOperationalDataAction":
+        return route.fulfill({ json: currentSnapshot() });
       case "deleteRouteAction": {
         const args = payload.args ?? [];
         deleteCalls.push(args);
         const selected = floods.find((row) => row.id === args[1]);
         if (args[0] !== "FLOOD" || !selected) return route.fulfill({ status: 400, json: { error: "Unexpected test record" } });
-        selected.is_active = false;
-        return route.fulfill({ json: { success: true, systemData } });
+        // Match the existing Edge: soft-delete the ID, then exclude it from active snapshots.
+        archivedIds.add(selected.id);
+        return route.fulfill({ json: { success: true, systemData: currentSnapshot() } });
       }
       default:
         return route.fulfill({ status: 400, json: { error: "Unexpected test action" } });
