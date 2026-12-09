@@ -1,0 +1,30 @@
+name: Isolated owner-session browser rehearsal
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/hdms-owner-session-qa.yml"
+      - "app/admin/page.tsx"
+      - "components/admin/HdmsSiteOwnerPanel.tsx"
+      - "supabase/functions/hdms-api/index.ts"
+      - "tests/e2e/hdms-site-owner-session.spec.ts"
+permissions:
+  contents: read
+jobs:
+  mocked-browser-session:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      HDMS_OWNER_SESSION_BROWSER_QA: "1"
+      NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE: "1"
+      PLAYWRIGHT_STATIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e -- tests/e2e/hdms-site-owner-session.spec.ts
