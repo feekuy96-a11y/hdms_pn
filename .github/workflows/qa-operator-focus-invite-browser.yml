@@ -25,6 +25,14 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm install --prefix "$RUNNER_TEMP/operator-focus-pg" --no-save --ignore-scripts --no-audit @electric-sql/pglite@0.3.15
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Verify unmounted Edge candidate and managed admin permissions
+        run: |
+          deno check --node-modules-dir=none tools/focus-commissioning/operator-invite-edge.candidate.ts
+          HDMS_FOCUS_LOCAL_PGLITE="file://$RUNNER_TEMP/operator-focus-pg/node_modules/@electric-sql/pglite/dist/index.js" \
+            node --test tools/focus-commissioning/operator-invite-connection.test.mjs tools/focus-commissioning/operator-invite-managed.test.mjs
       - name: Render the actual invite page and verify its private SQL write
         run: |
           set -euo pipefail

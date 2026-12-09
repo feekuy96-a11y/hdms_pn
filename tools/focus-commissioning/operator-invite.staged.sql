@@ -156,6 +156,28 @@ create policy operator_invite_slot on hdms_focus_operator.slot for all to hdms_f
    g.route_id=slot.route_id and g.direction=slot.direction and g.revoked_at is null and g.expires_at>clock_timestamp()))
  with check (exists (select 1 from hdms_focus_operator_invite.grant_entry g where
    g.route_id=slot.route_id and g.direction=slot.direction and g.revoked_at is null and g.expires_at>clock_timestamp()));
+-- A managed project admin has CREATEROLE but is not SUPERUSER. Preserve
+-- automatic ADMIN membership and use only a transaction-local SET grant for
+-- this new function's ownership transfer. Never use it as a runtime identity.
+do $managed_transfer$
+begin
+  if not (select rolsuper from pg_roles where rolname=current_user) then
+    execute format(
+      'grant hdms_focus_operator_invite_definer to %I with admin false, inherit false, set true granted by %I',
+      current_user,current_user);
+  end if;
+end
+$managed_transfer$;
 alter function hdms_focus_operator_invite.checkpoint(text,text,text,text,bigint,jsonb) owner to hdms_focus_operator_invite_definer;
 revoke create on schema hdms_focus_operator_invite from hdms_focus_operator_invite_definer;
+do $managed_restore$
+begin
+  if not (select rolsuper from pg_roles where rolname=current_user) then
+    execute format('revoke hdms_focus_operator_invite_definer from %I granted by %I',current_user,current_user);
+    if pg_has_role(current_user,'hdms_focus_operator_invite_definer','SET') then
+      raise exception 'operator invite definer SET membership was not removed';
+    end if;
+  end if;
+end
+$managed_restore$;
 commit;
