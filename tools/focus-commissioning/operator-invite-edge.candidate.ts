@@ -4,7 +4,7 @@ import { createOperatorInviteConnection } from "./operator-invite-connection.can
 import { createOperatorFocusInviteHandler } from "./operator-focus-invite.mjs";
 import { createOperatorFocusInvitePostgres } from "./operator-focus-invite-postgres.mjs";
 
-export function buildOperatorInviteEdge(env = Deno.env) {
+export function buildOperatorInviteEdge(env: { get(name: string): string | undefined }) {
   const enabled = env.get("HDMS_FOCUS_OPERATOR_INVITE_ENABLED") === "1";
   const db = enabled ? createOperatorInviteConnection({
     projectUrl: env.get("SUPABASE_URL"),
@@ -16,4 +16,4 @@ export function buildOperatorInviteEdge(env = Deno.env) {
     store: createOperatorFocusInvitePostgres({ db }),
   });
 }
-// A later, separately reviewed deployment entry may call Deno.serve on this handler.
+// A later, separately reviewed deployment entry may call Deno.serve(buildOperatorInviteEdge(Deno.env)).
