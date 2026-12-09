@@ -33,7 +33,7 @@ export interface UseHighwayGeometryEditorParams {
   onDataRefresh: (data?: any) => Promise<any> | void;
   onToast: (msg: string) => void;
   showSuccessModal: (title: string, message: string) => void;
-  setIncomingGisLines?: (lines: [number, number][][]) => void;
+  setIncomingGisLines?: (lines: [number, number][][], referenceOnly?: boolean) => void;
   setAdminPickMode: (mode: string | null) => void;
   pickedCoordinate?: { lat: number; lon: number; mode: string; ts?: number } | null;
   draftCoordinates: [number, number][];
@@ -273,7 +273,7 @@ export function useHighwayGeometryEditor({
       const lines: [number, number][][] = [draftCoordinates];
       if (splitRemainder && splitRemainder.length >= 2) lines.push(splitRemainder);
       if (carriagewayStructure === "DUAL_CARRIAGEWAY" && dualReverseCoords.length >= 2) lines.push(dualReverseCoords);
-      setIncomingGisLines?.(activeReference ? [activeReference] : lines);
+      setIncomingGisLines?.(activeReference ? [activeReference] : lines, Boolean(activeReference));
       setDraftReverseCoordinates?.(carriagewayStructure === "DUAL_CARRIAGEWAY" ? dualReverseCoords : []);
     } else {
       setIncomingGisLines?.([]);
@@ -288,6 +288,10 @@ export function useHighwayGeometryEditor({
     setIncomingGisLines,
     setDraftReverseCoordinates,
   ]);
+
+  useEffect(() => () => {
+    if (activeReference) setIncomingGisLines?.([]);
+  }, [activeReference, setIncomingGisLines]);
 
   // Nearest other routes of the same layer (by distance between line ends) that can be joined.
   const firstCoordLon = draftCoordinates[0]?.[0];
