@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { extractDirectionalAdvice } from "@/lib/gis-utils";
 import { getLinkedDetoursForFlood, getLinkedEventsForDetour } from "@/lib/event-detour-links";
 import { computeGisFilterHighlights } from "@/lib/gis-filter-rules";
-import { normalizeMediaUrl, parseFloodDirectionMeta } from "@/lib/flood-event-schema";
+import { isCurrentFloodReport, normalizeMediaUrl, parseFloodDirectionMeta } from "@/lib/flood-event-schema";
 import {
   getTrafficPresentation,
   type StatusColor,
@@ -150,19 +150,24 @@ export function usePublicDashboardData({
     );
   }, [selectedFlood, selectedFloodMeta?.eventId, systemData.floodRoutes]);
 
+  // Keep the unfiltered snapshot available for dossier history and detour links.
+  const currentFloodReports = useMemo(
+    () => (systemData.floodRoutes || []).filter(isCurrentFloodReport),
+    [systemData.floodRoutes]
+  );
   const floodRouteChips = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const flood of systemData.floodRoutes || []) {
-      if (!flood.is_active || !flood.route_no || /^(?:ปน)\.?/i.test(flood.route_no)) continue;
+    for (const flood of currentFloodReports) {
+      if (!flood.route_no || /^(?:ปน)\.?/i.test(flood.route_no)) continue;
       const number = flood.route_no.replace(/^ทล\.?\s*/i, "").trim();
       if (number) counts.set(number, (counts.get(number) || 0) + 1);
     }
     const sorted = [...counts.keys()].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
     return [
-      { id: "ALL", label: "ทุกสายทาง", count: (systemData.floodRoutes || []).filter((route) => route.is_active).length },
+      { id: "ALL", label: "ทุกสายทาง", count: currentFloodReports.length },
       ...sorted.map((id) => ({ id, label: `ทล.${id}`, count: counts.get(id) || 0 })),
     ];
-  }, [systemData.floodRoutes]);
+  }, [currentFloodReports]);
 
   // Build detour chips only when requested, once per data snapshot.
   const getDetourRouteChips = useMemo(() => {
@@ -212,7 +217,7 @@ export function usePublicDashboardData({
         searchQuery,
         routeFilter: selectedRouteFilter,
         statusFilter: selectedStatusFilter,
-        matchFloodPassability,
+        matchFloodPassability: (route) => isCurrentFloodReport(route) && (matchFloodPassability?.(route) ?? true),
         includeInactive: false,
         matchFloodKilometers: true,
       }),
@@ -330,6 +335,7 @@ export function usePublicDashboardData({
     selectedFloodRecentUpdates,
     siblingSegments,
     routeChips,
+    currentFloodReportCount: currentFloodReports.length,
     filteredFloods,
     filteredDetours,
     situationCounts,

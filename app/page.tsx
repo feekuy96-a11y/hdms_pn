@@ -244,6 +244,7 @@ export default function HomePage() {
     selectedFloodRecentUpdates,
     siblingSegments,
     routeChips,
+    currentFloodReportCount,
     filteredFloods,
     filteredDetours,
     situationCounts,
@@ -761,7 +762,7 @@ export default function HomePage() {
               </>
             )}
             {readState === "ready" && (sidebarTab === "FLOOD" ? filteredFloods.length === 0 : filteredDetours.length === 0) && (
-              <PublicListEmptyState tab={sidebarTab} hasFloodReports={systemData.floodRoutes.length > 0}
+              <PublicListEmptyState tab={sidebarTab} hasFloodReports={currentFloodReportCount > 0}
                 hasDetours={systemData.detourRoutes.length > 0} hasSearch={Boolean(searchQuery.trim())}
                 onClearSearch={() => { setSearchQuery(""); desktopSearchRef.current?.focus(); }} />
             )}
@@ -927,7 +928,7 @@ export default function HomePage() {
             setSidebarTab={setSidebarTab}
             filteredFloods={filteredFloods}
             filteredDetours={filteredDetours}
-            totalFloodCount={systemData.floodRoutes.length}
+            totalFloodCount={currentFloodReportCount}
             totalDetourCount={systemData.detourRoutes.length}
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
