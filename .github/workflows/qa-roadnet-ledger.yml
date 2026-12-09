@@ -1,0 +1,24 @@
+name: HDMS Roadnet private ledger rehearsal
+on:
+  pull_request:
+    paths:
+      - 'app/admin/roadnet/import/**'
+      - 'tools/roadnet-registry/**'
+      - '.github/workflows/qa-roadnet-ledger.yml'
+permissions:
+  contents: read
+jobs:
+  private-ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Verify private Roadnet HTTP with disposable PostgreSQL
+        run: |
+          npm install --prefix "$RUNNER_TEMP/roadnet-ledger" --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.3.15
+          export HDMS_ROADNET_PGLITE_MODULE="$RUNNER_TEMP/roadnet-ledger/node_modules/@electric-sql/pglite/dist/index.js"
+          test -r "$HDMS_ROADNET_PGLITE_MODULE"
+          node --test tools/roadnet-registry/roadnet-csv.test.mjs tools/roadnet-registry/persistence/roadnet-ledger.integration.test.mjs
