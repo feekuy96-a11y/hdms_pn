@@ -57,7 +57,7 @@ test("signed owner proof reaches only the exact directional gate and a replay sp
       ] }]);
     },
   });
-  const body=JSON.stringify({action,operationId:input.operationId});
+  const body=JSON.stringify({action,operationId:input.operationId,direction:"FORWARD"});
   async function signed(overrides={},raw=body) {
     const digest=b64(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(body))));
     const h=wrap({alg:"EdDSA",typ:"HDMS-PN2065-OWNER-PROOF",v:1});
@@ -69,6 +69,7 @@ test("signed owner proof reaches only the exact directional gate and a replay sp
   assert.equal((await handler(await signed({actor:"b".repeat(43)}))).status,403);
   assert.equal((await handler(await signed({iat:epoch-5,exp:epoch}))).status,403);
   assert.equal((await handler(await signed({},JSON.stringify({action,operationId:crypto.randomUUID()})))).status,403);
+  assert.equal((await handler(await signed({},JSON.stringify({action,operationId:input.operationId,direction:"REVERSE"})))).status,403);
   assert.equal(gateCalls,0);
   const relay=createPn2065OwnerRelay({siteOrigin:origin,edgeOrigin:"https://edge.invalid",now:()=>epoch,
     verifyNativeOwner:async req=>req.headers.get("x-fixture-owner")==="yes"?{nativeId}:null,
@@ -78,21 +79,26 @@ test("signed owner proof reaches only the exact directional gate and a replay sp
     HDMS_PN2065_OWNER_SIGNER_PKCS8:Buffer.from(await crypto.subtle.exportKey("pkcs8",pair.privateKey)).toString("base64"),
     HDMS_PN2065_EDGE_INGRESS_JWT:wrap({typ:"JWT"})+"."+wrap({role:"anon"})+".fixture",
     HDMS_PN2065_OPERATION_ID:input.operationId};
-  const ownerClick=(owner="yes")=>new Request(origin+pn2065OwnerPath,{method:"POST",headers:{
+  const ownerClick=(direction, owner="yes")=>new Request(origin+pn2065OwnerPath,{method:"POST",headers:{
     Origin:origin,"Sec-Fetch-Site":"same-origin","X-Fixture-Owner":owner,
+    ...(direction ? {"X-HDMS-Preview-Direction":direction} : {}),
   }});
-  assert.equal((await relay(ownerClick("no"),relayEnv)).status,403);
+  assert.equal((await relay(ownerClick("FORWARD","no"),relayEnv)).status,403);
+  assert.equal((await relay(ownerClick(),relayEnv)).status,403);
+  assert.equal((await relay(ownerClick("BOTH"),relayEnv)).status,403);
   assert.equal(gateCalls,0);
-  const res=await relay(ownerClick(),relayEnv);
-  assert.equal(res.status,200);
-  const { alternatives } = await res.json();
-  assert.deepEqual(alternatives.map(x=>x.direction),["FORWARD","REVERSE"]);
-  for (const [index, result] of alternatives.entries()) {
-    assert.equal(result.alternatives[0].steps.length, 2);
-    assert.deepEqual(result.alternatives[0].stepMetadata, [
+  for (const [index, direction] of ["FORWARD","REVERSE"].entries()) {
+    const res=await relay(ownerClick(direction),relayEnv);
+    assert.equal(res.status,200);
+    assert.equal(gateCalls,index+1);
+    assert.equal(providerCalls,index+1);
+    const { alternatives } = await res.json();
+    assert.deepEqual(alternatives.map(x=>x.direction),[direction]);
+    assert.equal(alternatives[0].alternatives[0].steps.length, 2);
+    assert.deepEqual(alternatives[0].alternatives[0].stepMetadata, [
       { turn: index === 0 ? 1 : 0, name:"ถนนหลัก" }, {},
     ]);
   }
-  assert.equal((await relay(ownerClick(),relayEnv)).status,503);
+  assert.equal((await relay(ownerClick("FORWARD"),relayEnv)).status,503);
   assert.equal(providerCalls,2);
 });

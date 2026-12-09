@@ -5,14 +5,14 @@ import { collectLongdoDetourPreviews } from "../../../lib/longdo-detour-preview-
 import { createLongdoStaffRouteContract, isLongdoStaffCredential } from "./longdo-staff-route-contract.mts";
 
 export function createApprovedDetourLongdoCaller(options) {
-  return async function preview({ request, operationId }) {
+  return async function preview({ request, operationId, direction: selectedDirection }) {
     if (options.enabled !== "1" || options.entitlementConfirmed !== true ||
-        options.display !== "authorized-longdo" ||
+        options.display !== "authorized-longdo" || (selectedDirection !== "FORWARD" && selectedDirection !== "REVERSE") ||
         typeof operationId !== "string" || !/^[a-f0-9-]{36}$/i.test(operationId)) return [];
     try {
       const actor = await options.verifyOwner(request);
       if (typeof actor?.ownerUid !== "string" || !actor.ownerUid) return [];
-      // No route ID, revision, direction, coordinate, mode, or provider URL comes from the browser.
+      // The signed selection cannot set route ID, revision, pins, mode, or provider URL.
       const input = await options.loadApprovedRoute({ ownerUid: actor.ownerUid, operationId });
       if (!input) return [];
       const key = options.getServerCredential();
@@ -23,6 +23,7 @@ export function createApprovedDetourLongdoCaller(options) {
         getServerCredential: () => key, fetchProvider: options.fetchProvider, includeStepMetadata: true,
       });
       return collectLongdoDetourPreviews(input, async (job) => {
+        if (job.direction !== selectedDirection) return null;
         // This must atomically consume a matching, non-expired, unused server approval.
         // A boolean supplied by a client is never sufficient.
         const consumed = await options.consumeApproval({ ownerUid: actor.ownerUid, operationId, ...job });

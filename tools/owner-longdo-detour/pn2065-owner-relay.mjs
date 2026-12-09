@@ -26,6 +26,8 @@ export function createPn2065OwnerRelay({ siteOrigin, edgeOrigin, verifyNativeOwn
           request.body || request.headers.get("Origin")!==siteOrigin ||
           request.headers.get("Sec-Fetch-Site")!=="same-origin" || request.headers.has("OAI-Sites-Authorization"))
         return reply(403);
+      const direction = request.headers.get("X-HDMS-Preview-Direction");
+      if (direction !== "FORWARD" && direction !== "REVERSE") return reply(403);
       const owner = await verifyNativeOwner(request,env,siteOrigin);
       if (typeof owner?.nativeId!=="string" || !owner.nativeId || owner.nativeId.length>256) return reply(403);
       const { HDMS_PN2065_OWNER_ISSUER:iss, HDMS_PN2065_OWNER_SIGNER_PKCS8:signer,
@@ -36,7 +38,7 @@ export function createPn2065OwnerRelay({ siteOrigin, edgeOrigin, verifyNativeOwn
       if (role!=="anon") return reply(503);
       const actor = await digest(JSON.stringify(["HDMS-PN2065-OWNER-V1",iss,siteOrigin,owner.nativeId]));
       const key = await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(signer),c=>c.charCodeAt(0)),{name:"Ed25519"},false,["sign"]);
-      const body = JSON.stringify({action,operationId}), iat = now();
+      const body = JSON.stringify({action,operationId,direction}), iat = now();
       const payload = b64(enc.encode(JSON.stringify({iss,aud:audience,origin:siteOrigin,path:edgePath,action,actor,operationId,
         bodyHash:await digest(body),iat,exp:iat+15})));
       const message = header+"."+payload;

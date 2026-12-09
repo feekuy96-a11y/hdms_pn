@@ -67,14 +67,15 @@ export function createPn2065SignedPreview(options) {
       if (!body || b64(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(body)))) !== proof.bodyHash ||
           proof.exp <= now()) return reply(403);
       const input = JSON.parse(body);
-      if (!input || Object.keys(input).length !== 2 || input.action !== action ||
-          input.operationId !== proof.operationId) return reply(403);
+      if (!input || Object.keys(input).length !== 3 || input.action !== action ||
+          input.operationId !== proof.operationId ||
+          (input.direction !== "FORWARD" && input.direction !== "REVERSE")) return reply(403);
       const preview = createApprovedDetourLongdoCaller({
         enabled: "1", entitlementConfirmed: true, display: "authorized-longdo", getServerCredential, fetchProvider,
         verifyOwner: async () => ({ ownerUid: proof.actor }), loadApprovedRoute: async () => pilot,
         consumeApproval: createPn2065ApprovalConsumer(rpc),
       });
-      const alternatives = await preview({ request, operationId: input.operationId });
+      const alternatives = await preview({ request, operationId: input.operationId, direction: input.direction });
       return alternatives.length ? reply(200,{alternatives}) : reply(503);
     } catch { return reply(403); }
   };

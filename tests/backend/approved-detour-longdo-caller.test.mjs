@@ -28,18 +28,22 @@ function scenario(override = {}) {
       }] }]);
     }, ...override,
   });
-  return { invoke: () => caller({ request, operationId }), calls, consumed };
+  return { invoke: (direction) => caller({ request, operationId, direction }), calls, consumed };
 }
 
-test("actual server transport produces separate provider requests in each approved direction", async () => {
+test("each explicit selection consumes only its own approval and makes one provider request", async () => {
   const s = scenario();
-  const result = await s.invoke();
+  const forward = await s.invoke("FORWARD");
+  assert.deepEqual(s.calls, [[...a,...b]]);
+  assert.deepEqual(s.consumed.map(x => x.direction), ["FORWARD"]);
+  const result = forward.concat(await s.invoke("REVERSE"));
   assert.deepEqual(s.calls, [[...a,...b],[...b,...a]]);
   assert.deepEqual(result.map(x => [x.source,x.routeId,x.geometryRevision,x.direction]), [
     ["LONGDO","test-record",3,"FORWARD"], ["LONGDO","test-record",3,"REVERSE"],
   ]);
   assert.deepEqual(s.consumed.map(x => [x.operationId,x.ownerUid]), [[operationId,"synthetic-owner"],[operationId,"synthetic-owner"]]);
-  assert.deepEqual(await s.invoke(), []);
+  assert.deepEqual(await s.invoke("FORWARD"), []);
+  assert.deepEqual(await s.invoke("REVERSE"), []);
   assert.equal(s.calls.length, 2);
 });
 
@@ -47,7 +51,7 @@ test("disabled, unverified, missing key and invalid approved input do not spend 
   for (const opts of [{enabled:"0"},{entitlementConfirmed:false},{verifyOwner:async()=>null},
     {getServerCredential:()=>undefined},{loadApprovedRoute:async()=>null}]) {
     const s = scenario(opts);
-    assert.deepEqual(await s.invoke(), []);
+    assert.deepEqual(await s.invoke("FORWARD"), []);
     assert.deepEqual(s.consumed, []);
     assert.deepEqual(s.calls, []);
   }
@@ -55,6 +59,15 @@ test("disabled, unverified, missing key and invalid approved input do not spend 
 
 test("an unapproved reverse direction cannot call or borrow from the provider", async () => {
   const s = scenario({consumeApproval:async ({direction})=>direction==="FORWARD"});
-  assert.deepEqual((await s.invoke()).map(x=>x.direction),["FORWARD"]);
+  assert.deepEqual(await s.invoke("REVERSE"), []);
+  assert.deepEqual(s.calls, []);
+  assert.deepEqual((await s.invoke("FORWARD")).map(x=>x.direction),["FORWARD"]);
   assert.deepEqual(s.calls,[[...a,...b]]);
+});
+
+test("missing, invalid, and unavailable directions spend nothing", async () => {
+  const s = scenario({loadApprovedRoute: async () => ({...route, layout:"DIVIDED"})});
+  for (const direction of [undefined, "BOTH", "REVERSE"]) assert.deepEqual(await s.invoke(direction), []);
+  assert.deepEqual(s.calls, []);
+  assert.deepEqual(s.consumed, []);
 });
