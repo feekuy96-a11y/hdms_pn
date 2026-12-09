@@ -21,6 +21,7 @@ import { useGisDataImport } from "@/components/admin/tabs/useGisDataImport";
 import { useHighwayGeometryEditor } from "@/components/admin/tabs/useHighwayGeometryEditor";
 import {
   kilometerPostMeters,
+  highwayRegistryDisplay,
   formatKilometerPost,
   normalizeSurface,
   normalizeLanes,
@@ -36,7 +37,7 @@ interface GisDataImportTabProps {
   showConfirmModal: (title: string, message: string, onConfirm: () => void) => void;
   showSuccessModal: (title: string, message: string) => void;
   showErrorModal?: (title: string, message: string) => void;
-  setIncomingGisLines?: (lines: [number, number][][]) => void;
+  setIncomingGisLines?: (lines: [number, number][][], referenceOnly?: boolean) => void;
   adminPickMode: string | null;
   setAdminPickMode: (mode: string | null) => void;
   pickedCoordinate?: { lat: number; lon: number; mode: string; ts?: number } | null;
@@ -148,6 +149,8 @@ export function GisDataImportTab({
     closeGeometryEditor,
     switchEditorMode,
     snapEditedGeometry,
+    showingReferencePreview,
+    toggleReferencePreview,
     removeGeometryWaypoint,
     exportEditedGeometry,
     restoreOriginalGeometry,
@@ -287,6 +290,7 @@ export function GisDataImportTab({
         layer.geojson_data.features.forEach((feature: any, idx: number) => {
           const props = feature.properties || {};
           list.push({
+            registry: highwayRegistryDisplay(props, layer.metadata),
             layerId: layer.layer_id,
             layerName: layer.layer_name,
             featureIdx: idx,
@@ -439,6 +443,8 @@ export function GisDataImportTab({
         onToast={onToast}
         isSnappingGeometry={isSnappingGeometry}
         snapEditedGeometry={snapEditedGeometry}
+        showingReferencePreview={showingReferencePreview}
+        toggleReferencePreview={toggleReferencePreview}
         removeGeometryWaypoint={removeGeometryWaypoint}
         exportEditedGeometry={exportEditedGeometry}
         restoreOriginalGeometry={restoreOriginalGeometry}

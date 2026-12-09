@@ -178,9 +178,11 @@ function AdminWorkspace() {
   const [draftConflictPoints, setDraftConflictPoints] = useState<Array<{ coord: [number, number]; label: string }>>([]);
   const [draftMode, setDraftMode] = useState<"FLOOD" | "DETOUR">("FLOOD");
   const [incomingGisLines, setIncomingGisLinesState] = useState<[number, number][][]>([]);
+  const [showHighwayReferenceOnly, setShowHighwayReferenceOnly] = useState(false);
   // Stable setter that ignores "clear" requests when the preview is already empty, so child tabs
   // that call setIncomingGisLines([]) from effects no longer trigger a re-render + map redraw.
-  const setIncomingGisLines = useCallback((lines: [number, number][][]) => {
+  const setIncomingGisLines = useCallback((lines: [number, number][][], referenceOnly = false) => {
+    setShowHighwayReferenceOnly(referenceOnly);
     setIncomingGisLinesState((previous) => (previous.length === 0 && lines.length === 0 ? previous : lines));
   }, []);
   const waypointRequestRef = useRef(0);
@@ -742,9 +744,9 @@ function AdminWorkspace() {
                   setAdminPickMode(null);
                 }
               }}
-              draftCoordinates={localDetourOverlay?.channel === "primary" ? localDetourOverlay.line : draftCoordinates}
+              draftCoordinates={showHighwayReferenceOnly ? [] : localDetourOverlay?.channel === "primary" ? localDetourOverlay.line : draftCoordinates}
               draftWaypoints={localDetourOverlay ? [] : draftWaypoints}
-              draftReverseCoordinates={localDetourOverlay?.channel === "reverse" ? localDetourOverlay.line : draftReverseCoordinates}
+              draftReverseCoordinates={showHighwayReferenceOnly ? [] : localDetourOverlay?.channel === "reverse" ? localDetourOverlay.line : draftReverseCoordinates}
               draftReverseWaypoints={localDetourOverlay ? [] : draftReverseWaypoints}
               draftDirectionMeta={
                 draftDirectionMeta?.showArrows === false

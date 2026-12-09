@@ -128,7 +128,9 @@ jobs:
             docker exec -i "$db" psql -Xq -U postgres -v ON_ERROR_STOP=1 <<'BROWSER_DB_CHECK'
           do $focus$
           begin
-            if (select count(*) from hdms_focus_private.slot where route_id='fixture-browser' and slot_version=1) <> 2
+            if (select count(*) from hdms_focus_operator.slot where route_id='fixture-browser' and slot_version=1) <> 2
+              or not exists (select 1 from hdms_focus_private.slot where direction='FORWARD'
+                and slot_version=1 and saved='{"fixture":"invite-pilot-unchanged"}'::jsonb)
               or to_regnamespace('hdms_focus_direct') is not null
               or exists(select 1 from pg_trigger where tgname in ('hdms_focus_graph_row','hdms_focus_graph_truncate'))
             then raise exception 'browser save violated private CAS or publication isolation'; end if;

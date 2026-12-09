@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+
 import { createClient } from "@/lib/supabase/client";
 
 type Scope = { routeId: string; direction: "FORWARD" | "REVERSE" };

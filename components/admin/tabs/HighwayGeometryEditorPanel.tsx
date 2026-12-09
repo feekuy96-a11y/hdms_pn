@@ -39,6 +39,8 @@ export interface HighwayGeometryEditorPanelProps {
   onToast: (msg: string) => void;
   isSnappingGeometry: boolean;
   snapEditedGeometry: () => void;
+  showingReferencePreview: boolean;
+  toggleReferencePreview: () => void;
   removeGeometryWaypoint: (index: number) => Promise<void>;
   exportEditedGeometry: (format: "geojson" | "kml") => void;
   restoreOriginalGeometry: () => void;
@@ -78,6 +80,8 @@ export function HighwayGeometryEditorPanel({
   onToast,
   isSnappingGeometry,
   snapEditedGeometry,
+  showingReferencePreview,
+  toggleReferencePreview,
   removeGeometryWaypoint,
   exportEditedGeometry,
   restoreOriginalGeometry,
@@ -368,6 +372,7 @@ export function HighwayGeometryEditorPanel({
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3">
               <button
                 type="button"
+                disabled={showingReferencePreview}
                 onClick={() => setAdminPickMode("ADD_HIGHWAY_BEND")}
                 className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-amber-300 hover:border-amber-400"
               >
@@ -375,12 +380,26 @@ export function HighwayGeometryEditorPanel({
               </button>
               <button
                 type="button"
-                disabled={isSnappingGeometry}
+                disabled={isSnappingGeometry || showingReferencePreview}
                 onClick={snapEditedGeometry}
                 className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-50"
               >
                 {isSnappingGeometry ? "กำลังหาแนวถนน" : "เกาะแนวถนน"}
               </button>
+              <button
+                type="button"
+                disabled={isSnappingGeometry || draftWaypoints.length > 0}
+                aria-pressed={showingReferencePreview}
+                onClick={toggleReferencePreview}
+                className="rounded-lg border border-sky-500 px-3 py-2 text-xs font-bold text-sky-100 disabled:opacity-50"
+              >
+                {showingReferencePreview ? "ปิดแนวอ้างอิง" : "ดูแนวอ้างอิง A/B"}
+              </button>
+              {showingReferencePreview && (
+                <p role="status" className="w-full text-xs text-sky-100">
+                  แสดงช่วงระหว่างหมุดบนเส้นที่เลือก ไม่ยืนยันหลัก กม. หรือฝั่ง และไม่บันทึก
+                </p>
+              )}
               <span className="text-[11px] text-slate-400">
                 เส้นปัจจุบัน {draftCoordinates.length} จุด · จุดดัด {draftWaypoints.length} จุด
               </span>
@@ -416,6 +435,7 @@ export function HighwayGeometryEditorPanel({
           <div className="flex gap-2">
             <button
               type="button"
+              disabled={showingReferencePreview}
               onClick={() => exportEditedGeometry("geojson")}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
             >
@@ -423,6 +443,7 @@ export function HighwayGeometryEditorPanel({
             </button>
             <button
               type="button"
+              disabled={showingReferencePreview}
               onClick={() => exportEditedGeometry("kml")}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
             >
@@ -430,6 +451,7 @@ export function HighwayGeometryEditorPanel({
             </button>
             <button
               type="button"
+              disabled={showingReferencePreview}
               onClick={restoreOriginalGeometry}
               className="rounded-lg border border-sky-700 bg-sky-950/40 px-3 py-2 text-xs text-sky-200"
             >
@@ -443,7 +465,7 @@ export function HighwayGeometryEditorPanel({
             <button
               type="button"
               onClick={saveEditedGeometry}
-              disabled={draftCoordinates.length < 2}
+              disabled={showingReferencePreview || draftCoordinates.length < 2}
               className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:opacity-50"
             >
               บันทึกแนวถนน

@@ -61,12 +61,12 @@ export function createDirectFocusPostgres({db,readEligibilityWitness}) {
   };
 }
 
-const privateGranted = `select 1 where hdms_focus_private.has_scope($1::uuid,$2,$3)`;
-const privateRoute = `select * from hdms_focus_private.read_eligible_route($1::uuid,$2,$3)`;
-const readPrivateSlot = `select slot_version, saved from hdms_focus_private.slot where route_id=$1 and direction=$2`;
-const createPrivateSlot = `insert into hdms_focus_private.slot(route_id,direction,slot_version,saved) values($1,$2,1,$3::text::jsonb)
+const privateGranted = `select 1 where hdms_focus_operator.has_scope($1::uuid,$2,$3)`;
+const privateRoute = `select * from hdms_focus_operator.read_eligible_route($1::uuid,$2,$3)`;
+const readPrivateSlot = `select slot_version, saved from hdms_focus_operator.slot where route_id=$1 and direction=$2`;
+const createPrivateSlot = `insert into hdms_focus_operator.slot(route_id,direction,slot_version,saved) values($1,$2,1,$3::text::jsonb)
  on conflict(route_id,direction) do nothing returning slot_version`;
-const updatePrivateSlot = `update hdms_focus_private.slot set slot_version=slot_version+1,saved=$3::text::jsonb
+const updatePrivateSlot = `update hdms_focus_operator.slot set slot_version=slot_version+1,saved=$3::text::jsonb
  where route_id=$1 and direction=$2 and slot_version=$4 returning slot_version`;
 
 export function createPrivateFocusPostgres({db}) {
