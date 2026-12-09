@@ -14,7 +14,7 @@ import {
 } from "chart.js";
 import { Line } from "react-chartjs-2";
 import { TimelineUpdate } from "@/db/default-data";
-import { formatThaiBuddhistDate } from "@/lib/gis-utils";
+import { formatPublicFloodHistoryTime } from "@/components/public/public-flood-time";
 
 ChartJS.register(
   CategoryScale,
@@ -53,10 +53,7 @@ export function WaterTimelineChart({ timelineUpdates, floodId }: WaterTimelineCh
 
   const data = React.useMemo(
     () => ({
-      labels: filtered.map((t) => {
-        const d = new Date(t.reported_at);
-        return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")} น.`;
-      }),
+      labels: filtered.map((t) => formatPublicFloodHistoryTime(t.reported_at, true)),
       datasets: [
         {
           label: "ระดับน้ำ (ซม.)",
@@ -100,7 +97,7 @@ export function WaterTimelineChart({ timelineUpdates, floodId }: WaterTimelineCh
           callbacks: {
             title: (items: any[]) => {
               const index = items[0]?.dataIndex;
-              return filtered[index] ? formatThaiBuddhistDate(filtered[index].reported_at) : "";
+              return filtered[index] ? formatPublicFloodHistoryTime(filtered[index].reported_at) : "";
             },
             label: (context: any) => `ระดับน้ำ: ${context.parsed.y} ซม.`,
           },

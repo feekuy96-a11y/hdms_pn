@@ -26,6 +26,7 @@ import {
 } from "@/lib/flood-event-schema";
 import { publicFloodAffectedDistance } from "@/lib/public-route-distance";
 import { getTrafficPresentation, resolveReportFreshness, type TrafficPresentation } from "@/lib/traffic-presentation";
+import { formatPublicFloodDetailTime, resolvePublicFloodTimestamp } from "./public-flood-time";
 import {
   formatFloodAreaLine,
   formatKmText,
@@ -119,9 +120,8 @@ export function FloodDossierModal({
   const dossierArea = formatFloodAreaLine(selectedFlood);
   const affectedDistance = publicFloodAffectedDistance(selectedFlood);
   const shareRef = getFloodShareRef(selectedFlood, systemData);
-  const recordedUpdate = selectedFlood.updated_at ? new Date(selectedFlood.updated_at) : null;
-  const updateTime = recordedUpdate && Number.isFinite(recordedUpdate.getTime()) ? recordedUpdate : null;
-  const displayUpdate = updateTime?.toLocaleString("th-TH", { timeZone: "Asia/Bangkok" }) ?? "ไม่ระบุ";
+  const updateTime = resolvePublicFloodTimestamp(selectedFlood.updated_at, selectedFlood.direction_meta);
+  const displayUpdate = formatPublicFloodDetailTime(updateTime);
   const [reportClock, setReportClock] = React.useState(() => Date.now());
   React.useEffect(() => {
     const timer = window.setInterval(() => setReportClock(Date.now()), 60_000);
