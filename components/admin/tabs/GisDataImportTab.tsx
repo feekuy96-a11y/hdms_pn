@@ -37,7 +37,7 @@ interface GisDataImportTabProps {
   showConfirmModal: (title: string, message: string, onConfirm: () => void) => void;
   showSuccessModal: (title: string, message: string) => void;
   showErrorModal?: (title: string, message: string) => void;
-  setIncomingGisLines?: (lines: [number, number][][]) => void;
+  setIncomingGisLines?: (lines: [number, number][][], referenceOnly?: boolean) => void;
   adminPickMode: string | null;
   setAdminPickMode: (mode: string | null) => void;
   pickedCoordinate?: { lat: number; lon: number; mode: string; ts?: number } | null;
@@ -149,6 +149,8 @@ export function GisDataImportTab({
     closeGeometryEditor,
     switchEditorMode,
     snapEditedGeometry,
+    showingReferencePreview,
+    toggleReferencePreview,
     removeGeometryWaypoint,
     exportEditedGeometry,
     restoreOriginalGeometry,
@@ -441,6 +443,8 @@ export function GisDataImportTab({
         onToast={onToast}
         isSnappingGeometry={isSnappingGeometry}
         snapEditedGeometry={snapEditedGeometry}
+        showingReferencePreview={showingReferencePreview}
+        toggleReferencePreview={toggleReferencePreview}
         removeGeometryWaypoint={removeGeometryWaypoint}
         exportEditedGeometry={exportEditedGeometry}
         restoreOriginalGeometry={restoreOriginalGeometry}
