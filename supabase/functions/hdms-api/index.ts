@@ -757,12 +757,17 @@ Deno.serve(async (req) => {
     const authorization = req.headers.get("Authorization");
     // Server-only and default-off. In a qualified staging deployment, verify
     // native Auth before constructing a service-role client for route writes.
-    if (requiresHdmsStagedRouteOwner(Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE"), action)) {
+    const ownerStage = Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE");
+    const ownerStatus = action === "getSiteOwnerRouteStatusAction";
+    if (ownerStatus && ownerStage !== "1") return reply({ error: "Not found" }, 404);
+    if (ownerStatus || requiresHdmsStagedRouteOwner(ownerStage, action)) {
       const auth = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).auth;
       const verifyOwner = createHdmsSiteOwnerGuard({
         enabled: true, ownerUserId: Deno.env.get("HDMS_SITE_OWNER_USER_ID"), auth,
       });
-      if (!(await verifyOwner(authorization))) {
+      const verified = await verifyOwner(authorization);
+      if (ownerStatus) return reply({ owner: verified });
+      if (!verified) {
         return reply({ error: "ยืนยันบัญชีเจ้าของก่อนบันทึกเส้นทาง" }, 403);
       }
     }
