@@ -14,8 +14,8 @@ export function selectPublishedComparisonRoute(
   return published && readSavedDetourReviewLine(published, direction) ? published : null;
 }
 
-export function AdminPublishedDetourComparison({ routeId, direction, launcherLabel }: {
-  routeId: string; direction: DetourDirection; launcherLabel?: string;
+export function AdminPublishedDetourComparison({ routeId, direction, launcherLabel, guide }: {
+  routeId: string; direction: DetourDirection; launcherLabel?: string; guide?: boolean;
 }) {
   const busy = useRef(false);
   const [state, setState] = useState<DetourRoute | "idle" | "loading" | "missing" | "error">("idle");
@@ -36,11 +36,13 @@ export function AdminPublishedDetourComparison({ routeId, direction, launcherLab
     }
   }
 
-  if (typeof state === "object") return <DetourLongdoComparison detour={state} direction={direction} />;
+  if (typeof state === "object") return <DetourLongdoComparison detour={state} direction={direction} guide={guide} />;
   return (
     <section className="space-y-2 rounded-xl border border-slate-700 p-3 text-xs" aria-label="ตรวจแนวทางเลี่ยง Longdo">
       <button type="button" onClick={() => void load()} disabled={state === "loading"}
-        className="min-h-11 rounded-lg border border-sky-700 px-3 font-bold text-sky-200 disabled:opacity-60">
+        className={guide
+          ? "min-h-11 rounded-lg bg-amber-500 px-3 font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+          : "min-h-11 rounded-lg border border-sky-700 px-3 font-bold text-sky-200 disabled:opacity-60"}>
         {state === "loading" ? "กำลังโหลดแนวที่เผยแพร่…" : (launcherLabel ?? "เปิดตัวเทียบแนวที่เผยแพร่ด้วย Longdo")}
       </button>
       {state === "missing" && <p role="status">ไม่พบแนวที่เผยแพร่สำหรับทิศนี้ จึงไม่ส่งพิกัดให้ Longdo</p>}

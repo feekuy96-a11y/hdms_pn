@@ -175,9 +175,25 @@ test("editing a saved detour uses each stored pin, not route-wide area or a gues
     end_point_photo: { lat: b[1], lon: b[0], caption: "ภาพปลายทาง" } },
   }], timelineUpdates: [], mitigationProjects: [], offices: [], highwayLayers: [], mapStyles: null,
   systemSettings: { name: "ทดสอบ", org: "ทดสอบ", phone: "1586" } };
+  let longdoCalls = 0;
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin === origin) return route.continue();
+    if (url.hostname === "api.longdo.com" && url.pathname === "/RouteService/geojson/route") {
+      longdoCalls++;
+      expect(url.searchParams.get("flon")).toBe(String(a[0]));
+      expect(url.searchParams.get("tlon")).toBe(String(b[0]));
+      return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: [{
+        type: "FeatureCollection", features: [{
+          type: "Feature", properties: { turn: 5, name: "ถนนทดสอบ Longdo" },
+          geometry: { type: "LineString", coordinates: [a, b] },
+        }],
+      }] });
+    }
+    if (url.hostname === "ms.longdo.com") return route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="white"/></svg>',
+    });
     if (url.pathname.endsWith("/functions/v1/hdms-api")) {
       const { action } = route.request().postDataJSON() || {};
       if (String(action).includes("Geocode")) return route.fulfill({ json: {
@@ -192,6 +208,17 @@ test("editing a saved detour uses each stored pin, not route-wide area or a gues
   if (isMobile && !await list.isVisible()) await page.getByRole("button", { name: "เมนู", exact: true }).click();
   await list.click();
   await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();
+  if (process.env.NEXT_PUBLIC_HDMS_LONGDO_DETOUR_COMPARE_KEY === "mock-public-longdo") {
+    const original = await page.locator("#edit-detour-advice-textarea").inputValue();
+    await page.getByRole("button", { name: "ดูคำแนะนำจาก Longdo (A → B)", exact: true }).click();
+    const guide = page.getByRole("region", { name: "คำแนะนำจาก Longdo บนแผนที่" });
+    await expect(guide).toBeVisible();
+    expect(longdoCalls).toBe(0);
+    await guide.getByRole("button", { name: "เรียกคำแนะนำจาก Longdo", exact: true }).click();
+    await expect(guide.getByRole("button", { name: /ตรงไป.*ถนนทดสอบ Longdo/ })).toBeVisible();
+    expect(longdoCalls).toBe(1);
+    await expect(page.locator("#edit-detour-advice-textarea")).toHaveValue(original);
+  }
   await expect(page.getByLabel("ตำบลภาพจุดเริ่มต้น A")).toHaveValue("ปะนาเระ");
   await page.getByRole("tab", { name: /จุด B/ }).click();
   await expect(page.getByText(/ยังไม่พบข้อมูลพื้นที่/)).toBeVisible();
@@ -204,7 +231,7 @@ test("editing a saved detour uses each stored pin, not route-wide area or a gues
   await lat.fill("6.718100");
   await lat.blur();
   await expect(page.getByLabel("ตำบลภาพจุดเริ่มต้น A")).toHaveValue("มายอ");
-  await page.getByRole("button", { name: "วิเคราะห์คำแนะนำอัตโนมัติ", exact: true }).click();
+  await page.getByRole("button", { name: "วิเคราะห์คำแนะนำด้วยระบบเดิม", exact: true }).click();
   await expect(page.locator("#edit-detour-advice-textarea")).toHaveValue(/A → จุด B \(ต\.มายอ อ\.มายอ → ยังไม่ยืนยันพื้นที่\)/);
   await page.getByRole("button", { name: "เปิดเครื่องมือวาดแผนที่", exact: true }).click();
   const mapEditTabs = page.getByRole("tablist", { name: "เลือกจุดต้นทางหรือปลายทางของทางเลี่ยง" });

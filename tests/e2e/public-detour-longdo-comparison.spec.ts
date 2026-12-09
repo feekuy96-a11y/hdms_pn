@@ -45,6 +45,9 @@ test("preserve candidate positions and raw codes without treating names as maneu
   const review = compareDetourLongdoGeometry([a, b], result);
   expect(review.providerOffsetMeters).toBeGreaterThan(2000);
   expect(review.savedOffsetMeters).toBe(0);
+  expect(review.steps.map(({ segment, turn, point }) => [segment, turn, point])).toEqual([
+    [1, 5, a], [2, 4, inside], [3, 0, off],
+  ]);
   expect(review.candidates.map(({ segment, turn, point }) => [segment, turn, point])).toEqual([
     [2, 4, inside], [3, 0, off],
   ]);
