@@ -1,58 +1,22 @@
 import { createClient } from "@/lib/supabase/client";
+import { hdmsDeviceToken } from "@/lib/hdms-device";
 
-async function executeDirectAction<T = any>(client: any, action: string, args: unknown[]): Promise<T> {
-  const now = new Date().toISOString();
-  const [p, second] = args as [any, any];
-
-  const refreshSystemData = async () => {
-    const { data, error } = await client.rpc("doh_get_system_data_rpc");
-    if (error) throw error;
-    if (data) {
-      data.systemSettings = data.systemSettings?.main || data.systemSettings;
-      return data;
-    }
-    throw new Error("ไม่สามารถโหลดข้อมูลระบบได้");
-  };
-
-  switch (action) {
-    case "getSystemDataAction":
-      return (await refreshSystemData()) as T;
-
-    case "getPublicSystemDataAction": {
-      // A direct fallback must retain the same public-only contract as the Edge
-      // endpoint. Never fall through to an Admin RPC here: an Edge outage must
-      // show a recoverable error, not expose Draft/inactive records.
-      const { data, error } = await client.rpc("doh_get_public_system_data_display_rpc")
-        .abortSignal(AbortSignal.timeout(DEFAULT_ACTION_TIMEOUT_MS));
-      if (!error && data && Array.isArray(data.floodRoutes)) {
-        data.systemSettings = data.systemSettings?.main || data.systemSettings;
-        return data as T;
-      }
-      throw new Error("ไม่สามารถโหลดข้อมูลสาธารณะได้ในขณะนี้");
-    }
-
-
-
-    case "getDeletedRoutesAction": {
-      const { data } = await client.from("doh_flood_routes").select("id,route_no,section_name,deleted_at").not("deleted_at", "is", null).order("deleted_at", { ascending: false });
-      return (data || []) as T;
-    }
-
-    case "snapRouteAction": {
-      const { data } = await client.rpc("doh_snap_line_rpc", {
-        p_a_lng: p[0], p_a_lat: p[1], p_b_lng: second[0], p_b_lat: second[1], p_max_m: 250,
-      });
-      return (data?.found && data.geojson?.type === "LineString" ? data.geojson.coordinates : null) as T;
-    }
-
-    default:
-      throw new Error(`คำสั่ง ${action} ไม่รองรับ`);
+async function readPublicFallback(client: ReturnType<typeof createClient>) {
+  const { data, error } = await client.rpc("doh_get_public_system_data_display_rpc")
+    .abortSignal(AbortSignal.timeout(DEFAULT_ACTION_TIMEOUT_MS));
+  if (!error && data && Array.isArray(data.floodRoutes)) {
+    data.systemSettings = data.systemSettings?.main || data.systemSettings;
+    return data;
   }
+  throw new Error("ไม่สามารถโหลดข้อมูลสาธารณะได้ในขณะนี้");
 }
 
-// Use the same read-only fallback for isolated editor previews without the admin Edge writer.
-export function readStoredRoad(start: [number, number], end: [number, number]) {
-  return executeDirectAction<[number, number][] | null>(createClient(), "snapRouteAction", [start, end]);
+// Existing read-only helper for isolated previews, not a fallback for the admin Edge dispatcher.
+export async function readStoredRoad(start: [number, number], end: [number, number]) {
+  const { data } = await createClient().rpc("doh_snap_line_rpc", {
+    p_a_lng: start[0], p_a_lat: start[1], p_b_lng: end[0], p_b_lat: end[1], p_max_m: 250,
+  });
+  return (data?.found && data.geojson?.type === "LineString" ? data.geojson.coordinates : null) as [number, number][] | null;
 }
 
 // Saving or re-importing a highway layer sends a whole GeoJSON FeatureCollection and the server then
@@ -92,6 +56,7 @@ export async function invokeHdms<T = any>(action: string, args: unknown[]): Prom
   const client = createClient();
   const { data: { session } } = await client.auth.getSession();
 
+  const deviceToken = action !== "getPublicSystemDataAction" ? await hdmsDeviceToken() : undefined;
   const deadline = AbortSignal.timeout(
     action === "updateHighwayLayerAction"
       ? HEAVY_ACTION_TIMEOUT_MS
@@ -106,6 +71,7 @@ export async function invokeHdms<T = any>(action: string, args: unknown[]): Prom
       headers: {
         "Content-Type": "application/json",
         apikey: key,
+        ...(deviceToken ? { "x-hdms-device-token": deviceToken } : {}),
         ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
       },
       body: JSON.stringify(READ_ONLY_ACTIONS.has(action) ? { action, args } : { action, args, light: true }),
@@ -121,8 +87,8 @@ export async function invokeHdms<T = any>(action: string, args: unknown[]): Prom
     // unavailable. Mutations must not be retried through a second transport:
     // a timeout can otherwise create a duplicate route while reporting an
     // ambiguous result to the administrator.
-    if (action === "getSystemDataAction" || action === "getPublicSystemDataAction" || action === "snapRouteAction" || action === "getDeletedRoutesAction") {
-      return executeDirectAction<T>(client, action, args);
+    if (action === "getPublicSystemDataAction") {
+      return (await readPublicFallback(client)) as T;
     }
     throw new Error("ไม่สามารถเชื่อมต่อบริการบันทึกข้อมูลได้ โปรดลองอีกครั้ง");
   }

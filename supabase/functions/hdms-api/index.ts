@@ -1,8 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
+import { createDeviceAuth, PUBLIC_HDMS_ACTIONS } from "./device-auth.mjs";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-hdms-device-token",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Content-Type": "application/json",
   "Cache-Control": "no-store",
@@ -754,12 +755,30 @@ Deno.serve(async (req) => {
     const key = Deno.env.get("SUPABASE_ANON_KEY")!;
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const authorization = req.headers.get("Authorization");
-    // Public reads use the anon/publishable key. Mutations intentionally use the
-    // server-only service role because this deployment is configured to allow
-    // direct /admin access without a login session. Never expose serviceKey to
-    // the browser or include it in a response.
+    // Device authorization is independent of whether an action only reads:
+    // private reads can expose drafts or wake the external jobs queue.
+    if (!PUBLIC_HDMS_ACTIONS.has(action)) {
+      const origin = Deno.env.get("HDMS_DEVICE_ORIGIN");
+      if (!origin || !serviceKey) return reply({ error: "Device authorization unavailable" }, 503);
+      if (req.headers.get("Origin") !== origin) return reply({ error: "Device not authorized" }, 403);
+      const authDb = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      try {
+        const auth = createDeviceAuth({origin, rpc: async (name: string, params: Record<string, string>) => {
+          const {data, error} = await authDb.rpc(name, params);
+          if (error) throw new Error("Device ledger unavailable");
+          return data;
+        }});
+        if (action === "deviceChallengeAction" || action === "deviceSessionAction") {
+          const result = await auth.exchange(req, action, args);
+          return result ? reply(result) : reply({ error:"Device not authorized" }, 403);
+        }
+        if (!await auth.authorize(req)) return reply({ error:"Device not authorized" }, 403);
+      } catch {
+        return reply({ error: "Device authorization unavailable" }, 503);
+      }
+    }
     const mutation = !READ_ONLY_EDGE_ACTIONS.has(action);
-    const db = createClient(url, mutation && serviceKey ? serviceKey : key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: !mutation && authorization ? { Authorization: authorization } : {} } });
+    const db = createClient(url, mutation && serviceKey ? serviceKey : key, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: !PUBLIC_HDMS_ACTIONS.has(action) && !mutation && authorization ? { Authorization: authorization } : {} } });
     const check = async (query: PromiseLike<{ data: any; error: any }>) => {
       const { data, error } = await query;
       if (error) {

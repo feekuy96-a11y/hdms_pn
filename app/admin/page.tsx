@@ -20,6 +20,7 @@ import {
 } from "@/app/actions/doh-actions";
 import { DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { INITIAL_SYSTEM_DATA, SystemDataPayload } from "@/db/default-data";
+import { createHdmsDeviceCode, hdmsDeviceToken } from "@/lib/hdms-device";
 import { AdminConsole } from "@/components/admin/AdminConsole";
 import workspace from "@/components/admin/AdminWorkspace.module.css";
 import { useAdminMotionPresence } from "@/components/admin/useAdminMotionPresence";
@@ -79,7 +80,49 @@ function HostedTestEntry() {
 
 export default function AdminPage() {
   return process.env.NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED === "1" || process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED === "1"
-    ? <HostedTestEntry /> : <AdminWorkspace />;
+    ? <HostedTestEntry /> : <PairedAdmin />;
+}
+
+function PairedAdmin() {
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+
+  const check = useCallback(async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await hdmsDeviceToken();
+      setReady(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "ยืนยันเบราว์เซอร์ไม่สำเร็จ");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => { void check(); }, [check]);
+
+  if (ready) return <AdminWorkspace />;
+  return (
+    <main className="mx-auto max-w-xl space-y-4 p-6">
+      <h1 className="text-xl font-bold">ผูกเบราว์เซอร์กับ HDMS-PN ครั้งเดียว</h1>
+      <p>สร้างรหัสสาธารณะสำหรับอนุมัติเบราว์เซอร์นี้ แล้วกลับมากดตรวจสอบที่หน้าเดิม</p>
+      {error && <p role="status">{error}</p>}
+      {code && <textarea aria-label="รหัสสาธารณะ" readOnly value={code} className="w-full break-all rounded border p-2" />}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" className="rounded border px-3 py-2" disabled={busy || !!code} onClick={async () => {
+          setBusy(true);
+          setError("");
+          try { setCode(await createHdmsDeviceCode()); }
+          catch { setError("ไม่สามารถเก็บรหัสในเบราว์เซอร์นี้ได้"); }
+          finally { setBusy(false); }
+        }}>แสดงรหัสผูกเบราว์เซอร์</button>
+        <button type="button" className="rounded border px-3 py-2" disabled={busy} onClick={() => void check()}>ตรวจสอบการอนุมัติ</button>
+      </div>
+    </main>
+  );
 }
 
 function AdminWorkspace() {
