@@ -42,7 +42,10 @@ try{
       has_function_privilege('anon','hdms_focus_operator.read_eligible_route(uuid,text,text)','EXECUTE') as anon_exec,
       has_function_privilege('service_role','hdms_focus_operator.read_eligible_route(uuid,text,text)','EXECUTE') as service_exec,
       has_schema_privilege(current_user,'hdms_focus_private','USAGE') as pilot_schema_usage,
-      has_table_privilege(current_user,'hdms_focus_private.slot','SELECT,INSERT,UPDATE,DELETE,TRUNCATE') as pilot_slot_access,
+      has_table_privilege(current_user, (select c.oid from pg_catalog.pg_class c
+        join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='hdms_focus_private' and c.relname='slot'),
+        'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') as pilot_slot_access,
       to_regnamespace('hdms_focus_direct') is not null as legacy_focus_schema
     from pg_catalog.pg_stat_ssl where pid=pg_backend_pid()`,[]))).rows);
   assert.deepEqual(access,{role:"hdms_focus_private_runtime",ssl:true,lookup:true,change_scope:false,save_private:true,
