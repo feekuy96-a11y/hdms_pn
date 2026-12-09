@@ -31,6 +31,13 @@ jobs:
       - name: Verify unmounted Edge candidate and managed admin permissions
         run: |
           deno check --node-modules-dir=none tools/focus-commissioning/operator-invite-edge.candidate.ts
+          deno eval --node-modules-dir=none '
+            import postgres from "npm:postgres@3.4.7";
+            import { buildOperatorInviteEdge } from "./tools/focus-commissioning/operator-invite-edge.candidate.ts";
+            const handler = buildOperatorInviteEdge({ get: () => undefined }, postgres);
+            const response = await handler(new Request("https://fixture.invalid"));
+            if (response.status !== 503) throw new Error("Disabled operator Edge must fail closed");
+          '
           HDMS_FOCUS_LOCAL_PGLITE="file://$RUNNER_TEMP/operator-focus-pg/node_modules/@electric-sql/pglite/dist/index.js" \
             node --test tools/focus-commissioning/operator-invite-connection.test.mjs tools/focus-commissioning/operator-invite-managed.test.mjs
       - name: Render the actual invite page and verify its private SQL write
