@@ -115,16 +115,16 @@ export function compareDetourLongdoGeometry(saved: Point[], response: unknown) {
   if (!readLine(saved)) throw new Error("invalid saved line");
   const segments = parseSegments(response);
   const provider = segments.map(({ points }) => points);
-  const candidates = segments.flatMap(({ points, turn, name }, index) =>
-    turn === null || turn === 5
-      ? []
-      : [{ segment: index + 1, point: points[0], turn, name, offsetMeters: distanceToLines(points[0], [saved]) }],
+  const steps = segments.map(({ points, turn, name }, index) => ({ segment: index + 1, point: points[0], turn, name }));
+  const candidates = steps.flatMap(({ turn, ...step }) =>
+    turn === null || turn === 5 ? [] : [{ ...step, turn, offsetMeters: distanceToLines(step.point, [saved]) }],
   );
   return {
     providerOffsetMeters: maxSampledOffset(provider, [saved]),
     savedOffsetMeters: maxSampledOffset([saved], provider),
     provider,
     candidates,
+    steps,
   };
 }
 
