@@ -81,6 +81,7 @@ Report changed paths, validation actually run, remaining risks, and rollback (no
 ## UI/UX: current contract
 
 Before designing or changing an interface, read [the UI/UX contract](docs/UI_CONTRACT.md). It is the single source for current UI rules, including the color and Field GIS rules previously duplicated here.
+Before adding or changing Edit/Delete buttons in a form, read [the form action rules](docs/UI_CONTRACT.md#31-ปุ่มแก้ไขและลบในฟอร์ม).
 Use [Playbooks P2](docs/PLAYBOOKS.md) for the process and [Codebase Map](docs/CODEBASE_MAP.md) to find the implementation and focused tests. Archived text and `DESIGN.md` are historical context, not current UI requirements.
 
 ## กฎบังคับท้ายคำตอบ: เสนอ Next Steps แบบ Master Prompt + แนะนำ Skill ที่เกี่ยวข้อง (ภาษาไทย)
