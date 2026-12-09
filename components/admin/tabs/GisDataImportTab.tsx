@@ -149,6 +149,8 @@ export function GisDataImportTab({
     closeGeometryEditor,
     switchEditorMode,
     snapEditedGeometry,
+    showingReferencePreview,
+    toggleReferencePreview,
     removeGeometryWaypoint,
     exportEditedGeometry,
     restoreOriginalGeometry,
@@ -441,6 +443,8 @@ export function GisDataImportTab({
         onToast={onToast}
         isSnappingGeometry={isSnappingGeometry}
         snapEditedGeometry={snapEditedGeometry}
+        showingReferencePreview={showingReferencePreview}
+        toggleReferencePreview={toggleReferencePreview}
         removeGeometryWaypoint={removeGeometryWaypoint}
         exportEditedGeometry={exportEditedGeometry}
         restoreOriginalGeometry={restoreOriginalGeometry}
