@@ -8,8 +8,11 @@ In an isolated HDMS project only, `HDMS_SITE_OWNER_ROUTE_STAGE=1` gates the
 existing route upsert/delete/restore, incident or detour status, and timeline
 actions using the existing browser session and `HDMS_SITE_OWNER_USER_ID`.
 Missing/invalid config fails closed for these actions when the flag is set.
-Do not set this flag in production until the existing admin sign-in surface and
-same-site smoke are ready. This is not whole-site protection: other writers and
+Do not set this flag in production until the same-site smoke is ready. A separate
+opt-in build flag, `NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE=1`, mounts an account panel on
+the existing `/admin/` URL, asks for an email link without creating an account,
+and checks verified status using the read-only action. Ordinary builds do not
+mount it, and the server status action returns 404 with its staging flag off. This is not whole-site protection: other writers and
 private reads still need separate scope mapping and rehearsal.
 
 ## Activation contract for the next slice
