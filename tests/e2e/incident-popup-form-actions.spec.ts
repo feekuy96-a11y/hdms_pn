@@ -62,7 +62,13 @@ test("flood detail actions close, edit, and confirm only the chosen segment", as
   await openRegistry();
   await openDetail(reverseCard);
   const actions = details.getByRole("group", { name: "คำสั่งรายละเอียดเหตุการณ์" });
-  await expect(actions).toHaveCSS("justify-content", "flex-end");
+  // A browser can serialize end alignment differently; verify the physical position.
+  const groupBox = await actions.boundingBox();
+  const lastButtonBox = await actions.getByRole("button", { name: "ลบ", exact: true }).boundingBox();
+  expect(groupBox).not.toBeNull();
+  expect(lastButtonBox).not.toBeNull();
+  const rightGap = groupBox!.x + groupBox!.width - (lastButtonBox!.x + lastButtonBox!.width);
+  expect(Math.abs(rightGap)).toBeLessThanOrEqual(2);
   await actions.getByRole("button", { name: "ปิด", exact: true }).click();
   await expect(details).toBeHidden();
 
