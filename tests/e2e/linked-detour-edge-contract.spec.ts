@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { expect, test } from "@playwright/test";
+import * as siteOwnerGuard from "../../supabase/functions/_shared/hdms-site-owner-guard.mjs";
 
 const edgeSource = readFileSync("supabase/functions/hdms-api/index.ts", "utf8");
 const edgeCode = ts.transpileModule(edgeSource, {
@@ -14,7 +15,17 @@ const payload = {
   detourMeta: { start_point_photo: { url: "https://example.invalid/a" }, end_point_photo: { url: "https://example.invalid/b" } },
 };
 
-function testEdge({ race = false, archived = false, linkErrors = false } = {}) {
+const ownerId = "1b00692d-f724-4269-a36f-33ad3148f3e5";
+function testEdge({ race = false, archived = false, linkErrors = false, ownerStage = false } = {}) {
+  const authChecks: string[] = [];
+  const clientKeys: string[] = [];
+  const env: Record<string, string | undefined> = {
+    SUPABASE_URL: "https://synthetic.invalid",
+    SUPABASE_ANON_KEY: "synthetic-public-key",
+    SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-key",
+    HDMS_SITE_OWNER_ROUTE_STAGE: ownerStage ? "1" : undefined,
+    HDMS_SITE_OWNER_USER_ID: ownerId,
+  };
   const rows = new Map<string, Record<string, unknown>>();
   const links = new Set(["D-before"]);
   const writes: string[] = [];
@@ -59,19 +70,32 @@ function testEdge({ race = false, archived = false, linkErrors = false } = {}) {
   runInNewContext(edgeCode, {
     exports: {},
     require: (name: string) => {
+      if (name === "../_shared/hdms-site-owner-guard.mjs") return siteOwnerGuard;
       expect(name).toContain("@supabase/supabase-js");
-      return { createClient: () => client };
+      return { createClient: (_url: string, key: string) => {
+        clientKeys.push(key);
+        if (key === "synthetic-public-key") {
+          return { auth: { getUser: async (token: string) => {
+            authChecks.push(token);
+            return { data: { user: { id: token === "fixture.confirmed.owner" ? ownerId : "other-account",
+              email_confirmed_at: "2026-12-01T00:00:00Z", is_anonymous: false } }, error: null };
+          } } };
+        }
+        expect(key).toBe("synthetic-service-key");
+        return client;
+      } };
     },
     Deno: {
-      env: { get: () => "test-value" },
+      env: { get: (key: string) => env[key] },
       serve: (callback: typeof handler) => { handler = callback; },
     },
     Response, URL, console, crypto,
   });
-  const submit = (body = payload) => handler(new Request("https://example.invalid/hdms-api", {
-    method: "POST", body: JSON.stringify({ action: "upsertRouteAction", args: [body], light: true }),
+  const submit = (body = payload, bearer?: string) => handler(new Request("https://example.invalid/hdms-api", {
+    method: "POST", headers: bearer ? { Authorization: `Bearer ${bearer}` } : undefined,
+    body: JSON.stringify({ action: "upsertRouteAction", args: [body], light: true }),
   }));
-  return { submit, rows, links, writes };
+  return { submit, rows, links, writes, authChecks, clientKeys };
 }
 
 for (const linkErrors of [false, true]) {
@@ -103,4 +127,17 @@ test("Edge recovers a concurrent same-ID insert, but does not relink an archived
   expect((await archived.submit()).status).toBe(409);
   expect([...archived.links]).toEqual(["D-before"]);
   expect(archived.rows.get(payload.id)?.deleted_at).toBeTruthy();
+});
+
+test("staged route write uses the existing handler only after verifying the exact native owner", async () => {
+  const stage = testEdge({ ownerStage: true });
+  expect((await stage.submit()).status).toBe(403);
+  expect((await stage.submit(payload, "fixture.wrong.owner")).status).toBe(403);
+  expect(stage.writes).toEqual([]);
+  expect(stage.authChecks).toEqual(["fixture.wrong.owner"]);
+  expect(stage.clientKeys).not.toContain("synthetic-service-key");
+  expect((await stage.submit(payload, "fixture.confirmed.owner")).status).toBe(200);
+  expect(stage.authChecks.at(-1)).toBe("fixture.confirmed.owner");
+  expect(stage.clientKeys.at(-1)).toBe("synthetic-service-key");
+  expect(stage.writes).toEqual([payload.id]);
 });
