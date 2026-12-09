@@ -35,3 +35,14 @@ export function createHdmsSiteOwnerGuard({ enabled = false, ownerUserId, auth } 
     }
   };
 }
+
+// First staged slice: route editors only. Other modules keep their existing
+// entry points until each mutation and private read has been inventoried.
+const STAGED_ROUTE_WRITES = new Set([
+  'upsertRouteAction', 'deleteRouteAction', 'restoreRouteAction',
+  'setIncidentStatusAction', 'toggleDetourStatusAction', 'saveTimelineUpdateAction',
+]);
+
+export function requiresHdmsStagedRouteOwner(flag, action) {
+  return flag === '1' && STAGED_ROUTE_WRITES.has(action);
+}
