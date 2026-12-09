@@ -8,6 +8,7 @@ import { HighwayIdentificationSection } from "@/components/admin/tabs/HighwayIde
 import { RouteGeometryEditorSection } from "@/components/admin/tabs/RouteGeometryEditorSection";
 import { DividedDetourLocalEditor, previewEnabled } from "./DividedDetourLocalEditor";
 import { DetourAdviceSection } from "@/components/admin/tabs/DetourAdviceSection";
+import { AdminDetourEditLongdoComparison } from "@/components/admin/tabs/AdminPublishedDetourComparison";
 import { AdminOfflineFormNotice } from "./AdminOfflineFormNotice";
 import { FloodSaveError, type FloodSaveValidation } from "./flood-save-validation";
 import { FloodSituationSection } from "@/components/admin/tabs/FloodSituationSection";
@@ -376,6 +377,9 @@ export function MapFormSections({
               <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps} />
               <RouteImportControl onImportFile={onImportFile} />
             </>}
+          {routeMode === "DETOUR" && submitBarProps.routeEditId && (
+            <AdminDetourEditLongdoComparison key={submitBarProps.routeEditId} routeId={submitBarProps.routeEditId} />
+          )}
         </div>
       </section>
 
