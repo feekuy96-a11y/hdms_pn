@@ -95,7 +95,7 @@ test("citizen map totals and sidebar report summaries follow query, status and r
   await expect(bar.getByRole("button", { name: "ทางเลี่ยง 2 เส้นทาง", exact: true })).toBeVisible();
 });
 
-test("the current flood list and map exclude confirmed zero and inactive reports", async ({ page, baseURL, isMobile }) => {
+test("the map status filter excludes confirmed zero without hiding it from road reports", async ({ page, baseURL, isMobile }) => {
   await open(page, baseURL!, isMobile ? 390 : 1440, {
     ...data,
     detourRoutes: [],
@@ -109,14 +109,26 @@ test("the current flood list and map exclude confirmed zero and inactive reports
   const map = page.locator("[data-hdms-map]");
   const actions = map.locator("[data-citizen-status-actions]");
   await expect(actions.getByRole("button", { name: "น้ำท่วม 2 จุด", exact: true })).toBeVisible();
-  await actions.getByRole("button", { name: "ค้นหาถนน", exact: true }).click();
+  const openReports = () => actions.getByRole("button", { name: "ค้นหาถนน", exact: true }).click();
   const list = isMobile ? page.getByRole("dialog", { name: "รายการสายทางและจุดเฝ้าระวัง" }) : page.locator(".citizen-sidebar");
+  const closeReports = async () => { if (isMobile) await list.getByRole("button", { name: "ปิดรายการสายทาง" }).click(); };
+
+  await openReports();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ confirmed-zero$/)).toBeVisible();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ inactive$/)).toHaveCount(0);
+  await closeReports();
+
+  await actions.getByRole("button", { name: "น้ำท่วม 2 จุด", exact: true }).click();
+  await map.locator('[data-map-flood-status="PASSABLE"]').click();
+  if (isMobile) await openReports();
   await expect(list.getByText(/ตอน ช่วงทดสอบ positive$/)).toBeVisible();
   await expect(list.getByText(/ตอน ช่วงทดสอบ unknown$/)).toBeVisible();
   await expect(list.getByText(/ช่วงทดสอบ (?:confirmed-zero|inactive)/)).toHaveCount(0);
-  const input = list.getByRole(isMobile ? "searchbox" : "textbox", { name: /ค้นหาหมายเลขทางหลวงหรือพื้นที่/ });
-  await input.fill("43");
-  await expect(list.getByText("ไม่พบรายงานที่ตรงกับตัวกรอง")).toBeVisible();
+  await closeReports();
+
+  await map.getByRole("button", { name: "ล้างตัวกรองสถานะ", exact: true }).click();
+  if (isMobile) await openReports();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ confirmed-zero$/)).toBeVisible();
 });
 
 test("three map shortcuts remain in one reachable row with three-digit counts", async ({ page, baseURL, isMobile }) => {
