@@ -4,12 +4,8 @@ import React from "react";
 import { ChevronRight, Clock, Waves, MapPin, Info } from "lucide-react";
 import type { FloodRoute } from "@/db/default-data";
 import { parseFloodDirectionMeta, resolveEffectiveRoadSide } from "@/lib/flood-event-schema";
-import {
-  formatRelativeUpdateTime,
-  getTrafficPresentation,
-  resolveReportFreshness,
-  type TrafficStatus,
-} from "@/lib/traffic-presentation";
+import { getTrafficPresentation, type TrafficStatus } from "@/lib/traffic-presentation";
+import { formatPublicFloodCardTime, resolvePublicFloodTimestamp } from "./public-flood-time";
 import {
   formatFloodAreaLine,
   formatFloodSideShortLabel,
@@ -44,10 +40,7 @@ export function FloodCard({
   const trimmedSection = flood.section_name.trim();
   const sectionLabel = trimmedSection.startsWith("ตอน") ? trimmedSection : `ตอน ${trimmedSection}`;
   const waterDisplay = !meta.waterLevelKnown ? "รอตรวจสอบ" : `${flood.water_level_cm} ซม.`;
-  const reportTimestamp = flood.updated_at || meta.updatedAt;
-  const freshness = resolveReportFreshness(reportTimestamp);
-  const relativeUpdated = formatRelativeUpdateTime(reportTimestamp).replace(/^อัปเดต/u, "รายงานอัปเดต");
-  const reportTimeLabel = freshness === "unknown" ? "ยังไม่ทราบเวลารายงาน" : relativeUpdated;
+  const reportTimeLabel = formatPublicFloodCardTime(resolvePublicFloodTimestamp(flood.updated_at, flood.direction_meta));
 
   const detailActionButton = (
     <button
