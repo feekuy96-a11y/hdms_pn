@@ -15,7 +15,7 @@ test('route staging is inert unless opted in and never gates public reads or oth
 });
 test('existing Edge handler checks authority before using the service-role client',()=>{
  const fn=readFileSync(new URL('../supabase/functions/hdms-api/index.ts',import.meta.url),'utf8');
- const start=fn.indexOf('if (requiresHdmsStagedRouteOwner(');
+ const start=fn.indexOf('if (ownerStatus || requiresHdmsStagedRouteOwner(');
  const db=fn.indexOf('const db = createClient(url, mutation && serviceKey');
  assert.ok(start>0&&db>start);
  assert.match(fn.slice(start,db),/await verifyOwner\(authorization\)[\s\S]*?, 403\)/);
