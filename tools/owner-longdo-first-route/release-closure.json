@@ -1,0 +1,18 @@
+{
+  "exactSourceSha": "072bdd0b7ac9bbd6ae5bbd648b672a5c002782fb",
+  "functionSlug": "hdms-owner-longdo-first-route",
+  "defaultMode": "off",
+  "expectedOffHandlerStatus": 503,
+  "entry": "supabase/functions/hdms-owner-longdo-first-route/index.ts",
+  "imports": [
+    "supabase/functions/hdms-owner-longdo-first-route/handler.mjs",
+    "supabase/functions/hdms-owner-longdo-first-route/approval-consumer.mjs",
+    "supabase/functions/_shared/longdo-staff-route-contract.mts"
+  ],
+  "sqlReferencesNotPackaged": [
+    "tools/owner-longdo-first-route/approval-state.reference.sql",
+    "tools/owner-longdo-first-route/service-rpc.reference.sql"
+  ],
+  "changesGatewayVerification": false,
+  "credentialsOrRuntimeBindingsProvisioned": false
+}
