@@ -6,11 +6,14 @@ on:
       - '.github/workflows/qa-operator-focus-invite-browser.yml'
       - 'app/admin/focus/**'
       - 'tools/focus-commissioning/operator-*'
+      - 'supabase/functions/hdms-operator-focus-invite/**'
+      - 'supabase/config.toml'
+      - '.github/workflows/deploy.yml'
 permissions:
   contents: read
 jobs:
   isolated-browser:
-    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'review/focus-operator-invite-draft'
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'review/focus-operator-invite-draft' || github.event.pull_request.head.ref == 'review/focus-operator-dark-wiring')
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -40,6 +43,28 @@ jobs:
           '
           HDMS_FOCUS_LOCAL_PGLITE="file://$RUNNER_TEMP/operator-focus-pg/node_modules/@electric-sql/pglite/dist/index.js" \
             node --test tools/focus-commissioning/operator-invite-connection.test.mjs tools/focus-commissioning/operator-invite-managed.test.mjs
+      - name: Smoke test the default-off operator Edge entry
+        if: github.event.pull_request.head.ref == 'review/focus-operator-dark-wiring'
+        run: |
+          set -euo pipefail
+          entry=supabase/functions/hdms-operator-focus-invite/index.ts
+          deno check --node-modules-dir=none "$entry"
+          node --test tools/focus-commissioning/operator-invite-entry.test.mjs
+          env -u HDMS_FOCUS_OPERATOR_INVITE_ENABLED -u HDMS_FOCUS_OPERATOR_INVITE_DATABASE_URL \
+            deno run --node-modules-dir=none --allow-env --allow-net=0.0.0.0:8000 "$entry" >"$RUNNER_TEMP/focus-entry.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..40}; do
+            kill -0 "$pid" || { cat "$RUNNER_TEMP/focus-entry.log"; exit 1; }
+            if status="$(curl -sS --connect-timeout 1 --max-time 1 -o "$RUNNER_TEMP/focus-entry.json" -w '%{http_code}' http://127.0.0.1:8000 2>/dev/null)"; then
+              [[ "$status" == 503 ]]
+              node -e 'const assert = require("node:assert/strict"); assert.deepEqual(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")), {status:"unavailable"});' "$RUNNER_TEMP/focus-entry.json"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/focus-entry.log"
+          exit 1
       - name: Render the actual invite page and verify its private SQL write
         run: |
           set -euo pipefail
