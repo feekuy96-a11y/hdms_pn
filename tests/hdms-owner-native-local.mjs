@@ -181,7 +181,19 @@ sql(`CREATE TABLE public.owner_read_fixture(id text PRIMARY KEY, is_active boole
  GRANT EXECUTE ON FUNCTION public.doh_get_system_data_rpc() TO authenticated;
  GRANT EXECUTE ON FUNCTION public.doh_get_public_system_data_display_rpc() TO anon,authenticated;
  NOTIFY pgrst,'reload schema';`);
-const adminReadIds=r=>r.json.floodRoutes.map(row=>row.id);
+// PostgREST receives NOTIFY asynchronously. Wait on the harmless fixture
+// public projection, rather than testing the owner request against a stale catalog.
+let readyProjection;
+for(let attempt=0;attempt<25;attempt++){
+ readyProjection=await send('getPublicSystemDataAction',[]);
+ if(readyProjection.status===200)break;
+ await new Promise(resolve=>setTimeout(resolve,200));
+}
+assert.equal(readyProjection.status,200,'fixture RPC schema did not reload');
+const adminReadIds=r=>{
+ assert.equal(r.status,200,JSON.stringify(r.json));
+ return r.json.floodRoutes.map(row=>row.id);
+};
 assert.deepEqual(adminReadIds(await send('getSystemDataAction',[],other.jwt)),['fixture-private','fixture-public']);
 env.HDMS_SITE_OWNER_READ_STAGE='1';
 for(const name of ['getSystemDataAction','getAdminOperationalDataAction','getAdminStaticGisDataAction']){

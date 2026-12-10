@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
-import { createHdmsSiteOwnerGuard, requiresHdmsStagedRouteOwner, requiresHdmsStagedAdminRead } from "../_shared/hdms-site-owner-guard.mjs";
+import { createHdmsSiteOwnerGuard, resolveHdmsOwnerAccess } from "../_shared/hdms-site-owner-guard.mjs";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -757,17 +757,19 @@ Deno.serve(async (req) => {
     const authorization = req.headers.get("Authorization");
     // Server-only and default-off. In a qualified staging deployment, verify
     // native Auth before privileged work on selected admin actions.
-    const ownerStage = Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE");
-    const ownerStatus = action === "getSiteOwnerRouteStatusAction";
-    const adminReadStage = Deno.env.get("HDMS_SITE_OWNER_READ_STAGE");
-    if (ownerStatus && ownerStage !== "1" && adminReadStage !== "1") return reply({ error: "Not found" }, 404);
-    if (ownerStatus || requiresHdmsStagedRouteOwner(ownerStage, action) || requiresHdmsStagedAdminRead(adminReadStage, action)) {
+    const ownerAccess = resolveHdmsOwnerAccess(
+      Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE"),
+      Deno.env.get("HDMS_SITE_OWNER_READ_STAGE"),
+      action,
+    );
+    if (ownerAccess === "hidden") return reply({ error: "Not found" }, 404);
+    if (ownerAccess === "owner" || ownerAccess === "status") {
       const auth = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).auth;
       const verifyOwner = createHdmsSiteOwnerGuard({
         enabled: true, ownerUserId: Deno.env.get("HDMS_SITE_OWNER_USER_ID"), auth,
       });
       const verified = await verifyOwner(authorization);
-      if (ownerStatus) return reply({ owner: verified });
+      if (ownerAccess === "status") return reply({ owner: verified });
       if (!verified) {
         return reply({ error: "ยืนยันบัญชีเจ้าของก่อนใช้คำสั่งนี้" }, 403);
       }

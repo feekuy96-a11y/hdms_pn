@@ -58,3 +58,17 @@ const STAGED_OWNER_ADMIN_READS = new Set([
 export function requiresHdmsStagedAdminRead(flag, action) {
   return flag === '1' && STAGED_OWNER_ADMIN_READS.has(action);
 }
+
+/**
+ * One decision point for existing HDMS admin commands. The worker and public
+ * readers keep their own existing behavior, independent of browser sessions.
+ */
+export function resolveHdmsOwnerAccess(writeFlag, readFlag, action) {
+  if (action === 'getSiteOwnerRouteStatusAction') {
+    return writeFlag === '1' || readFlag === '1' ? 'status' : 'hidden';
+  }
+  if (requiresHdmsStagedRouteOwner(writeFlag, action) || requiresHdmsStagedAdminRead(readFlag, action)) {
+    return 'owner';
+  }
+  return 'existing';
+}

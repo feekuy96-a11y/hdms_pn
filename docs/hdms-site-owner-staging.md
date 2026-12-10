@@ -25,6 +25,19 @@ verify server authority, preserve queue/trigger semantics and prove an
 owner save still reaches the existing Drive/Sheets destinations. This stage
 does not touch those destinations or broaden access.
 
+## Central permission path for management buttons
+
+Use the existing controller in `app/actions/doh-actions.ts` and call
+`invokeHdms` in `lib/hdms-api.ts` for admin writes handled by the action API.
+Each existing action keeps its selected record, validation, storage target
+and confirmation behavior. The shared server module
+`supabase/functions/_shared/hdms-site-owner-guard.mjs` decides which fixed
+operations require an owner and verifies the live Auth session before any
+privileged read or write. Don't add button-local permissions, reuse this
+guard for public reads/worker identity, or add a direct write fallback.
+Register new admin commands explicitly and cover add/edit/read-back and
+cancel/confirm delete with synthetic data before release.
+
 ## Activation contract for the next slice
 
 - Bind the server-side guard to the **HDMS-PN project's** native Supabase Auth
