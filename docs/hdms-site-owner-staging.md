@@ -39,8 +39,10 @@ does not touch those destinations or broaden access.
   validation, payload, selected row, confirmation, and read-back. Before
   calling the rollout complete, audit other Edge functions, database RPCs,
   Storage operations, and direct-table paths that could bypass the guarded writer.
-- Keep `/admin` readable on the current URL. Integrate the native owner session
-  into the existing write path; don't gate page startup or public reads.
+- Keep the `/admin/` shell and sign-in panel usable on the current URL before
+  owner verification. Load the private workspace only after verification in
+  the eventual protected mode. Do not block public reads or the sign-in panel
+  behind a successful admin data query.
 - Verify staging on desktop/mobile with isolated sample data: unauthenticated
   and wrong-account writes denied; owner add → edit → save/read back →
   cancel delete → confirm delete removes only the sample. Production deployment,
@@ -48,3 +50,37 @@ does not touch those destinations or broaden access.
   by silently routing protected writes to an unguarded handler.
 
 Run the isolated tests with `node --test tests/hdms-site-owner-*.test.mjs`.
+
+## Admin startup and read cutover (not enabled)
+
+The admin page bootstraps with `getSystemDataAction`, then populates the
+operational and static GIS caches. In-session refreshes use the two split
+admin actions; `DetourPointPhotoPreview` also uses the operational read. The
+legacy browser transport can fall back to the full database RPC when the
+Edge network fails. The public read and its fallback deliberately use the
+separate public projection. A guard on the admin page or Edge alone does
+not change database permissions: read-only production catalog inspection
+confirmed the existing full RPC execute grants for `anon` and
+`authenticated`, and separate table SELECT policies. It did not request
+private records or establish which existing records are visible. This release
+must not claim that all private data is protected by the write stage.
+
+Before activation, rehearse the following in a disposable project:
+
+1. Verify the shell and current read/cache behavior with staging off. In the
+   protected mode, verify that the shell is usable before sign-in, but the
+   owner workspace (including caches and photo preview) loads only after
+   verified ownership; restore that behavior on sign-out/session expiry.
+2. Test only synthetic public and draft fixtures. Confirm the owner gets the
+   intended records and wrong-account/no-session requests do not get drafts.
+   Test the direct RPC/table grants as well as Edge and its outage behavior.
+   The protected browser path must not fall back to legacy private reads.
+3. Verify citizen reads both with Edge and with its ordinary public-only
+   fallback. They must still show the published fixture, never the private
+   draft. Keep the scheduled report nudge independent of browser sign-in.
+4. Compare the previous and staged web/Edge versions, database permissions,
+   and rollback order before changing any production setting. If the owner
+   cannot load the workspace, roll back the affected release only via an
+   already authorized protected route; do not restore by making private
+   records or writes public. Mark migration, CI, live deployment and live
+   verification separately.
