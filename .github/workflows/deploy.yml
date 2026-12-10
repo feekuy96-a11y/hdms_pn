@@ -51,6 +51,8 @@ jobs:
           NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED: "1"
           # Opt in only after the scoped RPC and Edge runtime are verified.
           NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED: ${{ vars.HDMS_FOCUS_INVITE_WEB_ROLLOUT == '1' && '1' || '0' }}
+          # Independent default-off operator profile; keep the fixed legacy pilot flag unchanged.
+          NEXT_PUBLIC_HDMS_FOCUS_OPERATOR_INVITE_ENABLED: ${{ vars.HDMS_FOCUS_OPERATOR_INVITE_WEB_ROLLOUT == '1' && '1' || '0' }}
           # The separate QA URL still requires one explicit ?preview=basemaps parameter.
           NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
           NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (vars.HDMS_LONGDO_RENDERER_STANDBY == '' || vars.HDMS_LONGDO_RENDERER_STANDBY == '1') && '1' || '0' }}
