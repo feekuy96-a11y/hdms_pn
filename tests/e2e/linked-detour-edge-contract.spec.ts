@@ -8,6 +8,17 @@ const edgeSource = readFileSync("supabase/functions/hdms-api/index.ts", "utf8");
 const edgeCode = ts.transpileModule(edgeSource, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
+function loadClosureHelper(name: string) {
+  const exports = {};
+  const code = ts.transpileModule(readFileSync("supabase/functions/hdms-api/" + name, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  runInNewContext(code, { exports, atob, btoa });
+  return exports;
+}
+const closureDraft = loadClosureHelper("closure-import-draft.ts");
+const closurePhoto = loadClosureHelper("closure-photo-jpeg.ts");
+
 const payload = {
   id: "D-808f2278-c99e-4269-af57-e5f33e0fa6bc", recordType: "DETOUR", linkedDetourCreate: true, detourRefId: "F-1",
   latStart: 6.82, lonStart: 101.21, latEnd: 6.83, lonEnd: 101.23,
@@ -78,6 +89,8 @@ function testEdge({ race = false, archived = false, linkErrors = false, ownerSta
     exports: {},
     require: (name: string) => {
       if (name === "../_shared/hdms-site-owner-guard.mjs") return siteOwnerGuard;
+      if (name === "./closure-import-draft.ts") return closureDraft;
+      if (name === "./closure-photo-jpeg.ts") return closurePhoto;
       expect(name).toContain("@supabase/supabase-js");
       return { createClient: (_url: string, key: string) => {
         clientKeys.push(key);
