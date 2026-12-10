@@ -12,3 +12,7 @@ verify_jwt = false
 
 [functions.hdms-owner-private-focus]
 verify_jwt = true
+
+# The separate opaque Focus invitation is validated inside the function.
+[functions.hdms-operator-focus-invite]
+verify_jwt = false
