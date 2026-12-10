@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.118.0";
-import { createHdmsSiteOwnerGuard, requiresHdmsStagedRouteOwner } from "../_shared/hdms-site-owner-guard.mjs";
+import { createHdmsSiteOwnerGuard, requiresHdmsStagedRouteOwner, requiresHdmsStagedAdminRead } from "../_shared/hdms-site-owner-guard.mjs";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -759,8 +759,9 @@ Deno.serve(async (req) => {
     // native Auth before privileged work on selected admin actions.
     const ownerStage = Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE");
     const ownerStatus = action === "getSiteOwnerRouteStatusAction";
-    if (ownerStatus && ownerStage !== "1") return reply({ error: "Not found" }, 404);
-    if (ownerStatus || requiresHdmsStagedRouteOwner(ownerStage, action)) {
+    const adminReadStage = Deno.env.get("HDMS_SITE_OWNER_READ_STAGE");
+    if (ownerStatus && ownerStage !== "1" && adminReadStage !== "1") return reply({ error: "Not found" }, 404);
+    if (ownerStatus || requiresHdmsStagedRouteOwner(ownerStage, action) || requiresHdmsStagedAdminRead(adminReadStage, action)) {
       const auth = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }).auth;
       const verifyOwner = createHdmsSiteOwnerGuard({
         enabled: true, ownerUserId: Deno.env.get("HDMS_SITE_OWNER_USER_ID"), auth,

@@ -167,3 +167,32 @@ await Promise.all(tasks);
 assert.equal(deliveries.length,5);
 assert.equal(sql("SELECT count(*) FROM public.doh_external_jobs WHERE kind='REPORT' AND status='done'"),'4');
 console.log('Native Auth + existing Edge + PostgreSQL: office and draft flood, temporary media cleanup, canonical report queue and retry with a synthetic provider.');
+
+/* Separate synthetic projection: this checks Edge and caller identity, not
+   equivalence to production RLS or permission to cut over the real database. */
+sql(`CREATE TABLE public.owner_read_fixture(id text PRIMARY KEY, is_active boolean NOT NULL);
+ INSERT INTO public.owner_read_fixture VALUES ('fixture-public',true),('fixture-private',false);
+ REVOKE ALL ON public.owner_read_fixture FROM public, anon, authenticated;
+ CREATE FUNCTION public.doh_get_system_data_rpc() RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO ''
+ AS $full$ SELECT pg_catalog.jsonb_build_object('floodRoutes',pg_catalog.jsonb_agg(pg_catalog.to_jsonb(f) ORDER BY f.id),'detourRoutes','[]'::jsonb,'highwayLayers','[]'::jsonb,'systemSettings','{}'::jsonb) FROM public.owner_read_fixture f $full$;
+ CREATE FUNCTION public.doh_get_public_system_data_display_rpc() RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path TO ''
+ AS $published$ SELECT pg_catalog.jsonb_build_object('floodRoutes',pg_catalog.jsonb_agg(pg_catalog.to_jsonb(f) ORDER BY f.id),'detourRoutes','[]'::jsonb) FROM public.owner_read_fixture f WHERE f.is_active $published$;
+ REVOKE ALL ON FUNCTION public.doh_get_system_data_rpc(),public.doh_get_public_system_data_display_rpc() FROM public, anon, authenticated;
+ GRANT EXECUTE ON FUNCTION public.doh_get_system_data_rpc() TO authenticated;
+ GRANT EXECUTE ON FUNCTION public.doh_get_public_system_data_display_rpc() TO anon,authenticated;
+ NOTIFY pgrst,'reload schema';`);
+const adminReadIds=r=>r.json.floodRoutes.map(row=>row.id);
+assert.deepEqual(adminReadIds(await send('getSystemDataAction',[],other.jwt)),['fixture-private','fixture-public']);
+env.HDMS_SITE_OWNER_READ_STAGE='1';
+for(const name of ['getSystemDataAction','getAdminOperationalDataAction','getAdminStaticGisDataAction']){
+ const before=serviceCalls;
+ assert.equal((await send(name,[],other.jwt)).status,403);
+ assert.equal((await send(name,[])).status,403);
+ assert.equal(serviceCalls,before);
+ assert.equal((await send(name,[],owner.jwt)).status,200);
+}
+assert.deepEqual(adminReadIds(await send('getAdminOperationalDataAction',[],owner.jwt)),['fixture-private','fixture-public']);
+assert.deepEqual(adminReadIds(await send('getPublicSystemDataAction',[])),['fixture-public']);
+assert.deepEqual(adminReadIds(await send('getPublicSystemDataAction',[],other.jwt)),['fixture-public']);
+await Promise.all(tasks);
+console.log('Native Auth + Edge: staged admin reads deny unsigned and wrong users; published read unchanged.');

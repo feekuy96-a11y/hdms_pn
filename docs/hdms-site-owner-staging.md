@@ -53,6 +53,13 @@ Run the isolated tests with `node --test tests/hdms-site-owner-*.test.mjs`.
 
 ## Admin startup and read cutover (not enabled)
 
+Separate opt-in flags `HDMS_SITE_OWNER_READ_STAGE=1` (Edge) and
+`NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE=1` (client) are rehearsal-only.
+The Edge flag verifies the three workspace reads using existing user
+credentials and RLS, not a service-role read. The client flag stops the
+full-data fallback; the public fallback is untouched. This does not
+modify any database access or connect the shell to verified state yet.
+
 The admin page bootstraps with `getSystemDataAction`, then populates the
 operational and static GIS caches. In-session refreshes use the two split
 admin actions; `DetourPointPhotoPreview` also uses the operational read. The

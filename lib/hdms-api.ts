@@ -121,6 +121,9 @@ export async function invokeHdms<T = any>(action: string, args: unknown[]): Prom
     // unavailable. Mutations must not be retried through a second transport:
     // a timeout can otherwise create a duplicate route while reporting an
     // ambiguous result to the administrator.
+    if (process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE === "1" && action === "getSystemDataAction") {
+      throw new Error("ยังโหลดข้อมูลแอดมินไม่ได้ กรุณาลองอีกครั้ง");
+    }
     if (action === "getSystemDataAction" || action === "getPublicSystemDataAction" || action === "snapRouteAction" || action === "getDeletedRoutesAction") {
       return executeDirectAction<T>(client, action, args);
     }

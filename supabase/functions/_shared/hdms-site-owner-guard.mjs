@@ -50,3 +50,11 @@ const STAGED_OWNER_ACTIONS = new Set([
 export function requiresHdmsStagedRouteOwner(flag, action) {
   return flag === '1' && STAGED_OWNER_ACTIONS.has(action);
 }
+
+const STAGED_OWNER_ADMIN_READS = new Set([
+  'getSystemDataAction', 'getAdminOperationalDataAction', 'getAdminStaticGisDataAction',
+]);
+
+export function requiresHdmsStagedAdminRead(flag, action) {
+  return flag === '1' && STAGED_OWNER_ADMIN_READS.has(action);
+}
