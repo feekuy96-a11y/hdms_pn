@@ -1,0 +1,24 @@
+name: Owner Sites boundary synthetic QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['tools/owner-sites-boundary/**', '.github/workflows/owner-sites-boundary-qa.yml']
+permissions:
+  contents: read
+jobs:
+  assertions:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/owner-sites-boundary-paused'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test tools/owner-sites-boundary/worker.test.mjs
