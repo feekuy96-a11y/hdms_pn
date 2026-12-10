@@ -208,7 +208,8 @@ export function IncidentDetailModal({
         </div>
 
         <AdminLocalClosureForm key={viewingEventId ?? viewingIncident.id}
-          eventId={viewingEventId ?? viewingIncident.id} incident={viewingIncident} data={systemData}/>
+          eventId={viewingEventId ?? viewingIncident.id} confirmedImportEventId={viewingEventId}
+          incident={viewingIncident} data={systemData}/>
 
         <div role="group" aria-label="คำสั่งรายละเอียดเหตุการณ์" className="mt-5 flex flex-wrap justify-end gap-2">
           <button

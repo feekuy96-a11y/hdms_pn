@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Construction, MapPin, Route, ImagePlus, Save } from "lucide-react";
 import type { FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { snapRouteAction } from "@/app/actions/doh-actions";
@@ -11,14 +11,16 @@ import { parseRouteCoordinates } from "@/components/public/public-route-helpers"
 import { readLocalClosure, safeLocalPhoto, saveLocalClosure, type ClosureCoordinate, type ClosureStop, type LocalClosureRecord } from "@/lib/closure-local-record";
 import { ClosureDetailsFields } from "./ClosureStopFields";
 import { LocalClosureMap } from "./LocalClosureMap";
+import { invokeHdms } from "@/lib/hdms-api";
+import { closureImportDraft } from "@/lib/closure-import-draft";
 
 const field="min-h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 text-sm text-[var(--text-primary)]";
 const button="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--border-subtle)] px-3 text-sm font-semibold focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:opacity-60";
 const newStop=(): ClosureStop=>({position:null,km:"",area:"",landmark:"",photo:""});
 const kmValue=(value:string)=>{const m=value.match(/^(\d{1,4})\+(\d{3})$/);return m ? +m[1]*1000 + +m[2] : -1;};
 
-export function AdminLocalClosureForm({ incident, data, eventId }: {
-  incident: FloodRoute; data: SystemDataPayload; eventId: string;
+export function AdminLocalClosureForm({ incident, data, eventId, confirmedImportEventId = null }: {
+  incident: FloodRoute; data: SystemDataPayload; eventId: string; confirmedImportEventId?: string | null;
 }) {
   const [open,setOpen]=useState(false);
   const [record,setRecord]=useState<LocalClosureRecord>(()=>readLocalClosure(eventId)??{
@@ -29,6 +31,10 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
   const [pick,setPick]=useState<"A"|"B"|null>(null);
   const [busy,setBusy]=useState(false);
   const [feedback,setFeedback]=useState("");
+  const [importFeedback,setImportFeedback]=useState("");
+  const [importBusy,setImportBusy]=useState(false);
+  const pendingRef=useRef(false);
+  const locked=busy||importBusy;
   const center=useMemo<ClosureCoordinate|null>(()=>
     Number.isFinite(incident.lon_start)&&Number.isFinite(incident.lat_start) ? [incident.lon_start,incident.lat_start] : null,
   [incident.lon_start,incident.lat_start]);
@@ -39,7 +45,7 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
   };
 
   function pickPoint(lat:number,lon:number,mode:string) {
-    if(busy||!pick||mode!==`CLOSURE-${pick}`)return;
+    if(locked||pendingRef.current||!pick||mode!==`CLOSURE-${pick}`)return;
     const side=pick==="A"?"a":"b";
     const point:ClosureCoordinate=[lon,lat];
     setRecord(r=>({...r,line:[],[side]:{...r[side],position:point,area:""}}));
@@ -53,9 +59,9 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
   }
 
   async function findLine() {
-    if(busy||!record.a.position||!record.b.position)return;
+    if(locked||pendingRef.current||!record.a.position||!record.b.position)return;
     const [a,b]=[record.a.position,record.b.position];
-    setBusy(true);setFeedback("");
+    pendingRef.current=true;setBusy(true);setFeedback("");
     try {
       const line=parseRouteCoordinates(await snapRouteAction(a,b));
       if(line.length<2||line.length>2000||
@@ -66,26 +72,26 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
       setFeedback("แสดงแนวจากระบบแล้ว กรุณาตรวจว่าตรงกับช่วงปิดจริง");
     } catch(e) {
       update({line:[]});setFeedback(e instanceof Error ? e.message : "หาแนวถนนไม่สำเร็จ");
-    } finally {setBusy(false);}
+    } finally {pendingRef.current=false;setBusy(false);}
   }
 
   async function pickPhoto(side:"a"|"b",file:File) {
-    if(busy)return;
+    if(locked||pendingRef.current)return;
     if(!/^(image\/(jpeg|png|webp))$/.test(file.type)||file.size>12*1024*1024){
       setFeedback("เลือกรูป JPG, PNG หรือ WebP ขนาดไม่เกิน 12 MB");return;
     }
-    setBusy(true);setFeedback("");
+    pendingRef.current=true;setBusy(true);setFeedback("");
     try {
       const {dataUrl}=await compressImageToAdaptiveBase64(file,210*1024);
       if(!safeLocalPhoto(dataUrl))throw new Error();
       pointFields(side,{photo:dataUrl});
     } catch {setFeedback("อ่านรูปนี้ไม่ได้ กรุณาลองไฟล์อื่น");}
-    finally {setBusy(false);}
+    finally {pendingRef.current=false;setBusy(false);}
   }
 
   function save(e:FormEvent) {
     e.preventDefault();
-    if(busy)return;
+    if(locked||pendingRef.current)return;
     if(!record.a.position||!record.b.position){setFeedback("ปักหมุด A และ B บนแผนที่ก่อนบันทึก");return;}
     if(record.a.position[0]===record.b.position[0]&&record.a.position[1]===record.b.position[1]){
       setFeedback("หมุด A และ B ต้องเป็นคนละจุด");return;
@@ -102,16 +108,43 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
     catch {setFeedback("บันทึกไม่ได้ พื้นที่จัดเก็บของเบราว์เซอร์อาจเต็มหรือถูกปิด");}
   }
 
+  async function importDraft() {
+    if (!confirmedImportEventId || locked || pendingRef.current || !saved) return;
+    const draft = closureImportDraft({...record, roadMode:"MAP_AB", direction:"BOTH"}, confirmedImportEventId);
+    if (!draft) {setImportFeedback("ตรวจหลัก กม. แนวถนน A–B และทิศทางก่อนนำเข้า");return;}
+    pendingRef.current=true;setImportBusy(true);setImportFeedback("กำลังบันทึกร่าง");
+    try {
+      const result = await invokeHdms<{status:string;payload?:LocalClosureRecord}>("saveClosureDraftAction",[{eventId:confirmedImportEventId,draft}]);
+      setImportFeedback(result.status === "draft" ? "บันทึกร่างแล้ว ข้อมูลนี้ยังไม่แสดงบนหน้าประชาชน" :
+        result.status === "exists" ? "มีข้อมูลปิดทางของเหตุการณ์นี้แล้ว ระบบไม่เขียนทับ" : "ยังยืนยันผลบันทึกไม่ได้");
+    } catch {setImportFeedback("บันทึกไม่สำเร็จ กรุณาตรวจข้อมูลล่าสุดก่อนลองใหม่");}
+    finally {pendingRef.current=false;setImportBusy(false);}
+  }
+
+  async function loadDraft() {
+    if (!confirmedImportEventId || locked || pendingRef.current) return;
+    pendingRef.current=true;setImportBusy(true);setImportFeedback("กำลังโหลดร่าง");
+    try {
+      const result = await invokeHdms<{status:string;payload?:LocalClosureRecord}>("getClosureDraftAction",[{eventId:confirmedImportEventId}]);
+      const loaded = result.payload && closureImportDraft(result.payload,confirmedImportEventId);
+      if (result.status === "draft" && loaded) {
+        setPick(null);setFeedback("");setRecord(loaded);setSaved(true);setOpen(true);setImportFeedback("โหลดร่างจาก Supabase แล้ว");
+      } else setImportFeedback("ยังไม่มีร่างที่โหลดได้");
+    } catch {setImportFeedback("โหลดร่างจาก Supabase ไม่สำเร็จ");}
+    finally {pendingRef.current=false;setImportBusy(false);}
+  }
+
   return <section aria-label="ข้อมูลปิดการจราจร" className="mt-4 grid gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-[var(--text-primary)]">
     <h4 className="flex items-center gap-2 text-sm font-bold"><Construction size={18} aria-hidden="true"/>ข้อมูลปิดการจราจร</h4>
     <p className="text-xs text-[var(--text-secondary)]">ปิดทั้งสองทิศทาง · ข้อมูลอยู่ในเบราว์เซอร์นี้ ไม่เปลี่ยนแผนที่ของผู้ใช้คนอื่น</p>
     {!open ? <div className="flex flex-wrap gap-2">
-      <button className={button} type="button" onClick={()=>setOpen(true)}>{saved?"แก้ไขข้อมูลปิดการจราจร":"กรอกข้อมูลปิดการจราจร"}</button>
+      <button className={button} type="button" disabled={locked} onClick={()=>setOpen(true)}>{saved?"แก้ไขข้อมูลปิดการจราจร":"กรอกข้อมูลปิดการจราจร"}</button>
+      {confirmedImportEventId&&<button className={button} type="button" disabled={locked} onClick={()=>void loadDraft()}>โหลดร่างจาก Supabase</button>}
     </div> : <form className="grid gap-4" onSubmit={save}>
       <div className="flex flex-wrap gap-2">
-        {(["A","B"] as const).map(side=><button type="button" key={side} className={button} aria-pressed={pick===side} disabled={busy}
+        {(["A","B"] as const).map(side=><button type="button" key={side} className={button} aria-pressed={pick===side} disabled={locked}
             onClick={()=>{setPick(pick===side?null:side);setFeedback("");}}><MapPin size={16} aria-hidden="true"/>ปักจุด {side}</button>)}
-        <button type="button" className={button} disabled={busy||Boolean(pick)||!record.a.position||!record.b.position} onClick={()=>void findLine()}>
+        <button type="button" className={button} disabled={locked||Boolean(pick)||!record.a.position||!record.b.position} onClick={()=>void findLine()}>
           <Route size={16} aria-hidden="true"/>หาแนวถนน A–B</button>
       </div>
       {pick&&<p role="status" className="text-xs">แตะแผนที่เพื่อปักจุด {pick}</p>}
@@ -126,10 +159,10 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
             <label className="text-sm">พื้นที่ {label}<input className={field} value={p.area} maxLength={180} onChange={e=>pointFields(side,{area:e.target.value})}/></label>
             <label className="text-sm">จุดสังเกต {label}<input className={field} value={p.landmark} maxLength={180} onChange={e=>pointFields(side,{landmark:e.target.value})}/></label>
             <label className="text-sm"><ImagePlus size={15} className="mr-1 inline" aria-hidden="true"/>แนบรูปจุด {label}
-              <input className={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
+              <input className={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={locked}
                 onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void pickPhoto(side,f);}}/></label>
             {p.photo&&<><img src={p.photo} alt={`รูปจุดปิด ${label}`} className="h-24 w-full rounded object-contain"/>
-              <button type="button" className={button} onClick={()=>pointFields(side,{photo:""})}>นำรูป {label} ออก</button></>}
+              <button type="button" className={button} disabled={locked} onClick={()=>pointFields(side,{photo:""})}>นำรูป {label} ออก</button></>}
           </fieldset>;
         })}
       </div>
@@ -143,10 +176,15 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
           {detour.route_name}</label>)}
       </fieldset>
       <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-3">
-        <button disabled={busy} className={button+" bg-[var(--bg-input)]"}><Save size={16} aria-hidden="true"/>บันทึกข้อมูลปิดการจราจร</button>
-        <button type="button" className={button} disabled={busy} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
+        <button disabled={locked} className={button+" bg-[var(--bg-input)]"}><Save size={16} aria-hidden="true"/>บันทึกข้อมูลปิดการจราจร</button>
+        <button type="button" className={button} disabled={locked} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
       </div>
       {feedback&&<p role="status" className="text-sm">{feedback}</p>}
+      {confirmedImportEventId&&<div className="grid gap-2">
+        <button type="button" className={button} disabled={!saved||locked||Boolean(pick)} onClick={()=>void importDraft()}>นำเข้าเป็น Draft ใหม่</button>
+        <button type="button" className={button} disabled={locked} onClick={()=>void loadDraft()}>โหลดร่างจาก Supabase</button>
+      </div>}
     </form>}
+    {confirmedImportEventId&&importFeedback&&<p role="status" className="text-sm">{importFeedback}</p>}
   </section>;
 }
