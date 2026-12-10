@@ -82,7 +82,7 @@ BEGIN
   INSERT INTO hdms_a2_private.closure_publications(event_id,notice_id) VALUES (p_event_id,v_notice.id);
   RETURN pg_catalog.jsonb_build_object('status','published','noticeId',v_notice.id,'replayed',false);
 END;
-$owner_closure_fixture$
+$owner_closure_fixture$;
 
 CREATE OR REPLACE FUNCTION public.doh_publish_closure_a2_without_selected_photos(p_event_id text, p_draft jsonb, p_public jsonb, p_expires_at timestamp with time zone)
  RETURNS jsonb
@@ -98,7 +98,7 @@ BEGIN
   END IF;
   RETURN public.doh_publish_closure_a2(p_event_id,p_draft,p_public,p_expires_at);
 END;
-$owner_closure_fixture$
+$owner_closure_fixture$;
 
 REVOKE ALL ON FUNCTION public.doh_publish_closure_a2(text,jsonb,jsonb,timestamptz),
  public.doh_publish_closure_a2_without_selected_photos(text,jsonb,jsonb,timestamptz) FROM PUBLIC,anon,authenticated;
