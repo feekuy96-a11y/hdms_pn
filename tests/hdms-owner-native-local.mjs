@@ -26,9 +26,9 @@ const localFetch=(input,init)=>{
 const options={auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},global:{fetch:localFetch}};
 const privileged=createClient(api.origin,service,options);
 const browser=createClient(api.origin,anon,options);
-async function account(email){
+async function account(email, app_metadata={}){
  const password=crypto.randomUUID()+crypto.randomUUID();
- const created=await privileged.auth.admin.createUser({email,password,email_confirm:true});
+ const created=await privileged.auth.admin.createUser({email,password,email_confirm:true,app_metadata});
  assert.equal(created.error,null);
  const signed=await browser.auth.signInWithPassword({email,password});
  assert.equal(signed.error,null);
@@ -51,6 +51,14 @@ sql(`CREATE TABLE public.doh_offices(
  REVOKE ALL ON TABLE public.doh_flood_routes FROM PUBLIC, anon, authenticated;
  GRANT SELECT, INSERT, UPDATE ON TABLE public.doh_flood_routes TO service_role;
  INSERT INTO public.doh_flood_routes(id,route_no,road_side,water_level_cm,is_active) VALUES('baseline-flood','FIXTURE','LEFT',6,false);
+ CREATE TABLE public.doh_flood_events(id text PRIMARY KEY);
+ CREATE TABLE public.doh_road_closure_records(event_id text PRIMARY KEY REFERENCES public.doh_flood_events(id),payload jsonb NOT NULL,revision bigint NOT NULL DEFAULT 1);
+ ALTER TABLE public.doh_road_closure_records ENABLE ROW LEVEL SECURITY;
+ REVOKE ALL ON public.doh_road_closure_records FROM PUBLIC,anon,authenticated;
+ GRANT SELECT, INSERT ON public.doh_road_closure_records TO service_role;
+ GRANT SELECT ON public.doh_flood_events TO service_role;
+ INSERT INTO public.doh_flood_events(id) VALUES ('fixture-private-closure'),('fixture-baseline-closure');
+ INSERT INTO public.doh_road_closure_records(event_id,payload) VALUES ('fixture-baseline-closure','{"marker":"Keep"}');
  CREATE TABLE public.doh_detour_routes(id text PRIMARY KEY);
  CREATE TABLE public.doh_mitigation_projects(project_id text PRIMARY KEY);
 `);
@@ -58,6 +66,7 @@ sql(readFileSync(new URL('../supabase/migrations/20261116090000_async_external_i
 sql("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.doh_external_jobs TO service_role; NOTIFY pgrst,'reload schema';");
 const owner=await account('synthetic-owner@example.invalid');
 const other=await account('synthetic-other@example.invalid');
+const closureEditor=await account('synthetic-closure-editor@example.invalid',{role:'road_closure_editor'});
 let handle; let serviceCalls=0;
 const tasks=[], deliveries=[];
 const receiving=api.origin+'/synthetic-apps-script';
@@ -130,6 +139,27 @@ for(const action of ['publishClosureNoticeAction','getClosurePublicationAction']
 }
 assert.equal(serviceCalls,0);
 assert.equal(read('sample-office'),'');
+const eventId='fixture-private-closure';
+const a=[101.25,6.87], b=[101.251,6.87];
+const stop=(position,km)=>({position,km,area:'Fixture area',landmark:'Fixture marker',photo:''});
+const draft={version:1,eventId,roadMode:'MAP_AB',direction:'BOTH',route:'0042',section:'Fixture section',
+ begins:'2026-12-01T08:00',reason:'Fixture draft',note:'First saved note',savedAt:'2026-12-01T01:00:00.000Z',
+ a:stop(a,'1+000'),b:stop(b,'1+100'),line:[a,b],detourIds:[]};
+const first=await send('saveClosureDraftAction',[{eventId,draft}],closureEditor.jwt);
+assert.equal(first.status,200,JSON.stringify(first.json));
+assert.equal(first.json.status,'draft');
+assert.deepEqual(first.json.payload,draft);
+const reopen=await send('getClosureDraftAction',[{eventId}],closureEditor.jwt);
+assert.deepEqual(reopen,first);
+const overwrite=await send('saveClosureDraftAction',[{eventId,draft:{...draft,note:'Replace existing'}}],closureEditor.jwt);
+assert.deepEqual(overwrite,{status:200,json:{status:'exists',eventId}});
+assert.equal(sql("SELECT payload->>'note' FROM public.doh_road_closure_records WHERE event_id='fixture-private-closure';"),'First saved note');
+assert.equal(sql("SELECT payload->>'marker' FROM public.doh_road_closure_records WHERE event_id='fixture-baseline-closure';"),'Keep');
+env.HDMS_CLOSURE_PUBLICATION_ENABLED='true';
+assert.equal((await send('publishClosureNoticeAction',[{eventId,draft}],closureEditor.jwt)).status,403);
+delete env.HDMS_CLOSURE_PUBLICATION_ENABLED;
+console.log('Existing authorized closure draft saved and reopened in disposable PostgreSQL; overwrite and unapproved publication refused.');
+
 assert.equal(read('baseline'),'Keep');
 assert.equal((await send('saveOfficeAction',[office],owner.jwt)).json.success,true);
 assert.equal(read('sample-office'),'Before');
