@@ -142,45 +142,6 @@ for(const action of ['publishClosureNoticeAction','getClosurePublicationAction']
 }
 assert.equal(serviceCalls,0);
 assert.equal(read('sample-office'),'');
-const eventId='fixture-private-closure';
-const a=[101.25,6.87], b=[101.251,6.87];
-const stop=(position,km)=>({position,km,area:'Fixture area',landmark:'Fixture marker',photo:''});
-const draft={version:1,eventId,roadMode:'MAP_AB',direction:'BOTH',route:'0042',section:'Fixture section',
- begins:'2026-12-01T08:00',reason:'Fixture draft',note:'First saved note',savedAt:'2026-12-01T01:00:00.000Z',
- a:stop(a,'1+000'),b:stop(b,'1+100'),line:[a,b],detourIds:[]};
-const first=await send('saveClosureDraftAction',[{eventId,draft}],closureEditor.jwt);
-assert.equal(first.status,200,JSON.stringify(first.json));
-assert.equal(first.json.status,'draft');
-assert.deepEqual(first.json.payload,draft);
-const reopen=await send('getClosureDraftAction',[{eventId}],closureEditor.jwt);
-assert.deepEqual(reopen,first);
-const overwrite=await send('saveClosureDraftAction',[{eventId,draft:{...draft,note:'Replace existing'}}],closureEditor.jwt);
-assert.deepEqual(overwrite,{status:200,json:{status:'exists',eventId}});
-assert.equal(sql("SELECT payload->>'note' FROM public.doh_road_closure_records WHERE event_id='fixture-private-closure';"),'First saved note');
-assert.equal(sql("SELECT payload->>'marker' FROM public.doh_road_closure_records WHERE event_id='fixture-baseline-closure';"),'Keep');
-env.HDMS_CLOSURE_PUBLICATION_ENABLED='true';
-assert.equal((await send('publishClosureNoticeAction',[{eventId,draft}],closureEditor.jwt)).status,403);
-const expiresAt=new Date(Date.now()+60*60*1000).toISOString();
-const publicationArgs=[{eventId,draft,expiresAt}];
-const publication=await send('publishClosureNoticeAction',publicationArgs,closurePublisher.jwt);
-assert.equal(publication.status,200,JSON.stringify(publication.json));
-assert.equal(publication.json.status,'published');
-assert.equal(publication.json.replayed,false);
-assert.match(publication.json.noticeId,/^[0-9a-f-]{36}$/);
-const repeat=await send('publishClosureNoticeAction',publicationArgs,closurePublisher.jwt);
-assert.deepEqual(repeat,{status:200,json:{...publication.json,replayed:true}});
-const published=await createClient(api.origin,anon,options).from('doh_public_road_closure_notices')
- .select('id,route_label,start_label,end_label,direction,notice,line,published_at,expires_at').eq('id',publication.json.noticeId).single();
-assert.equal(published.error,null);
-assert.equal(published.data.route_label,'ทล.0042');
-assert.equal(published.data.direction,'BOTH');
-assert.deepEqual(published.data.line,[a,b]);
-assert.equal(JSON.stringify(published.data).includes(draft.note),false);
-assert.equal(JSON.stringify(published.data).includes(eventId),false);
-assert.equal(sql("SELECT count(*) FROM public.doh_public_road_closure_notices;"),'1');
-delete env.HDMS_CLOSURE_PUBLICATION_ENABLED;
-console.log('Authorized closure draft, repeatable no-photo publication and redacted public read passed on disposable PostgreSQL.');
-
 assert.equal(read('baseline'),'Keep');
 assert.equal((await send('saveOfficeAction',[office],owner.jwt)).json.success,true);
 assert.equal(read('sample-office'),'Before');
@@ -238,6 +199,49 @@ await Promise.all(tasks);
 assert.equal(deliveries.length,5);
 assert.equal(sql("SELECT count(*) FROM public.doh_external_jobs WHERE kind='REPORT' AND status='done'"),'4');
 console.log('Native Auth + existing Edge + PostgreSQL: office and draft flood, temporary media cleanup, canonical report queue and retry with a synthetic provider.');
+
+// The closure's synthetic route fires the normal REPORT trigger on insert.
+// Seed it only after the independent report-queue scenario is complete.
+sql(`INSERT INTO public.doh_flood_routes(id,route_no,road_side,is_active) VALUES ('fixture-closure-link','0042','BOTH',false);
+INSERT INTO public.doh_event_segments(event_id,flood_id) VALUES ('fixture-private-closure','fixture-closure-link');`);
+const eventId='fixture-private-closure';
+const a=[101.25,6.87], b=[101.251,6.87];
+const stop=(position,km)=>({position,km,area:'Fixture area',landmark:'Fixture marker',photo:''});
+const draft={version:1,eventId,roadMode:'MAP_AB',direction:'BOTH',route:'0042',section:'Fixture section',
+ begins:'2026-12-01T08:00',reason:'Fixture draft',note:'First saved note',savedAt:'2026-12-01T01:00:00.000Z',
+ a:stop(a,'1+000'),b:stop(b,'1+100'),line:[a,b],detourIds:[]};
+const first=await send('saveClosureDraftAction',[{eventId,draft}],closureEditor.jwt);
+assert.equal(first.status,200,JSON.stringify(first.json));
+assert.equal(first.json.status,'draft');
+assert.deepEqual(first.json.payload,draft);
+const reopen=await send('getClosureDraftAction',[{eventId}],closureEditor.jwt);
+assert.deepEqual(reopen,first);
+const overwrite=await send('saveClosureDraftAction',[{eventId,draft:{...draft,note:'Replace existing'}}],closureEditor.jwt);
+assert.deepEqual(overwrite,{status:200,json:{status:'exists',eventId}});
+assert.equal(sql("SELECT payload->>'note' FROM public.doh_road_closure_records WHERE event_id='fixture-private-closure';"),'First saved note');
+assert.equal(sql("SELECT payload->>'marker' FROM public.doh_road_closure_records WHERE event_id='fixture-baseline-closure';"),'Keep');
+env.HDMS_CLOSURE_PUBLICATION_ENABLED='true';
+assert.equal((await send('publishClosureNoticeAction',[{eventId,draft}],closureEditor.jwt)).status,403);
+const expiresAt=new Date(Date.now()+60*60*1000).toISOString();
+const publicationArgs=[{eventId,draft,expiresAt}];
+const publication=await send('publishClosureNoticeAction',publicationArgs,closurePublisher.jwt);
+assert.equal(publication.status,200,JSON.stringify(publication.json));
+assert.equal(publication.json.status,'published');
+assert.equal(publication.json.replayed,false);
+assert.match(publication.json.noticeId,/^[0-9a-f-]{36}$/);
+const repeat=await send('publishClosureNoticeAction',publicationArgs,closurePublisher.jwt);
+assert.deepEqual(repeat,{status:200,json:{...publication.json,replayed:true}});
+const published=await createClient(api.origin,anon,options).from('doh_public_road_closure_notices')
+ .select('id,route_label,start_label,end_label,direction,notice,line,published_at,expires_at').eq('id',publication.json.noticeId).single();
+assert.equal(published.error,null);
+assert.equal(published.data.route_label,'ทล.0042');
+assert.equal(published.data.direction,'BOTH');
+assert.deepEqual(published.data.line,[a,b]);
+assert.equal(JSON.stringify(published.data).includes(draft.note),false);
+assert.equal(JSON.stringify(published.data).includes(eventId),false);
+assert.equal(sql("SELECT count(*) FROM public.doh_public_road_closure_notices;"),'1');
+delete env.HDMS_CLOSURE_PUBLICATION_ENABLED;
+console.log('Authorized closure draft, repeatable no-photo publication and redacted public read passed on disposable PostgreSQL.');
 
 /* Separate synthetic projection: this checks Edge and caller identity, not
    equivalence to production RLS or permission to cut over the real database. */

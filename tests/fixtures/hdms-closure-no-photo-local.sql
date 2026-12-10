@@ -5,8 +5,6 @@ REVOKE ALL ON SCHEMA hdms_a2_private FROM PUBLIC,anon,authenticated;
 CREATE TABLE hdms_a2_private.closure_media_pending(event_id text PRIMARY KEY);
 CREATE TABLE hdms_a2_private.closure_publications(event_id text PRIMARY KEY,notice_id uuid NOT NULL);
 CREATE TABLE public.doh_event_segments(event_id text NOT NULL, flood_id text NOT NULL);
-INSERT INTO public.doh_flood_routes(id,route_no,road_side,is_active) VALUES ('fixture-closure-link','0042','BOTH',false);
-INSERT INTO public.doh_event_segments(event_id,flood_id) VALUES ('fixture-private-closure','fixture-closure-link');
 CREATE OR REPLACE FUNCTION public.doh_publish_closure_a2(p_event_id text, p_draft jsonb, p_public jsonb, p_expires_at timestamp with time zone)
  RETURNS jsonb
  LANGUAGE plpgsql
