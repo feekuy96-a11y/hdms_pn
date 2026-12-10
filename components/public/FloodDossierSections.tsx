@@ -32,6 +32,7 @@ import {
 } from "@/lib/detour-presentation";
 import type { getLinkedDetoursForFlood } from "@/lib/event-detour-links";
 import { parseRouteCoordinates } from "@/components/public/public-route-helpers";
+import { formatPublicFloodHistoryTime } from "./public-flood-time";
 
 // Chart.js + react-chartjs-2 are only needed once a flood dossier is open, so keep them out of the
 // initial bundle that every visitor downloads.
@@ -418,10 +419,7 @@ export function FloodDossierHistorySection({
                   >
                     <span className="mr-2 truncate text-slate-300">
                       <strong className="font-mono text-amber-400">
-                        {new Date(item.reported_at).toLocaleString("th-TH", {
-                          dateStyle: "short",
-                          timeStyle: "short",
-                        })} น.
+                        {formatPublicFloodHistoryTime(item.reported_at)}
                       </strong>{" "}
                       {item.remark}
                     </span>
