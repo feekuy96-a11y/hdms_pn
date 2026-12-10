@@ -66,6 +66,13 @@ const env={HDMS_SITE_OWNER_ROUTE_STAGE:'1',HDMS_SITE_OWNER_USER_ID:owner.uid,
  APPS_SCRIPT_WEB_APP_URL:receiving,APPS_SCRIPT_API_SECRET:'test-only'};
 const {outputText}=ts.transpileModule(readFileSync(new URL('../supabase/functions/hdms-api/index.ts',import.meta.url),'utf8'),
  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+function loadClosureHelper(name){
+ const exports={};
+ const {outputText}=ts.transpileModule(readFileSync(new URL('../supabase/functions/hdms-api/'+name,import.meta.url),'utf8'),
+  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+ runInNewContext(outputText,{exports,atob,btoa,require(){throw Error('Unexpected fixture closure image dependency');}});
+ return exports;
+}
 runInNewContext(outputText,{exports:{},Response,URL,console,crypto,atob,AbortSignal,
  EdgeRuntime:{waitUntil(job){tasks.push(job);}},
  fetch(url,init){
@@ -79,6 +86,7 @@ runInNewContext(outputText,{exports:{},Response,URL,console,crypto,atob,AbortSig
  Deno:{env:{get:key=>env[key]},serve:fn=>{handle=fn;}},
  require(name){
   if(name==='../_shared/hdms-site-owner-guard.mjs')return stage;
+  if(name==='./closure-import-draft.ts'||name==='./closure-photo-jpeg.ts')return loadClosureHelper(name);
   assert.match(name,/@supabase\/supabase-js/);
   return {createClient(url,key,config){
    assert.equal(url,api.origin);
@@ -107,6 +115,18 @@ for(const jwt of [undefined,other.jwt]){
  assert.equal((await send('deleteOfficeAction',['baseline'],jwt)).status,403);
  assert.equal((await send('upsertRouteAction',[route],jwt)).status,403);
  assert.equal((await send('deleteRouteAction',['FLOOD','baseline-flood'],jwt)).status,403);
+}
+// Existing production closure policy is independent of the staged site owner.
+for(const action of ['getClosureDraftAction','saveClosureDraftAction']){
+ assert.equal((await send(action,[],undefined)).status,401);
+ assert.equal((await send(action,[],owner.jwt)).status,403);
+}
+for(const action of ['publishClosureNoticeAction','getClosurePublicationAction']){
+ assert.equal((await send(action,[],owner.jwt)).status,503);
+ env.HDMS_CLOSURE_PUBLICATION_ENABLED='true';
+ assert.equal((await send(action,[],undefined)).status,401);
+ assert.equal((await send(action,[],owner.jwt)).status,403);
+ delete env.HDMS_CLOSURE_PUBLICATION_ENABLED;
 }
 assert.equal(serviceCalls,0);
 assert.equal(read('sample-office'),'');
