@@ -7,6 +7,8 @@ on:
       - "components/admin/HdmsSiteOwnerPanel.tsx"
       - "supabase/functions/hdms-api/index.ts"
       - "tests/e2e/hdms-site-owner-session.spec.ts"
+      - "tests/hdms-owner-native-local.mjs"
+      - "supabase/functions/_shared/hdms-site-owner-guard.mjs"
 permissions:
   contents: read
 jobs:
@@ -28,3 +30,34 @@ jobs:
       - run: npm run build:pages
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- tests/e2e/hdms-site-owner-session.spec.ts
+  native-owner-writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.75.0'
+      - name: Exercise an existing writer with native isolated accounts
+        env:
+          HDMS_OWNER_LOCAL_STACK: '1'
+        run: |
+          set -eu
+          root="$PWD"
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          cd "$scratch"
+          supabase init
+          supabase start
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q postgresql-client
+          fi
+          umask 077
+          supabase status --output json > local-status.json
+          node "$root/tests/hdms-owner-native-local.mjs" local-status.json
