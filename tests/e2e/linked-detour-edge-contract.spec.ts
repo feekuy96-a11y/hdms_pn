@@ -29,10 +29,17 @@ function testEdge({ race = false, archived = false, linkErrors = false, ownerSta
   const rows = new Map<string, Record<string, unknown>>();
   const links = new Set(["D-before"]);
   const writes: string[] = [];
+  const offices = new Map<string, Record<string, unknown>>();
   let appendCount = 0;
   let handler!: (request: Request) => Promise<Response>;
   const client = {
     from(table: string) {
+      if (table === "doh_offices") {
+        return { upsert: async (row: Record<string, unknown>) => {
+          offices.set(String(row.id), row);
+          return { error: null };
+        } };
+      }
       expect(table).toBe("doh_detour_routes");
       return {
         select: () => ({ eq: (_column: string, id: string) => ({
@@ -91,15 +98,16 @@ function testEdge({ race = false, archived = false, linkErrors = false, ownerSta
     },
     Response, URL, console, crypto,
   });
-  const submit = (body = payload, bearer?: string) => handler(new Request("https://example.invalid/hdms-api", {
+  const invoke = (action: string, args: unknown[], bearer?: string) => handler(new Request("https://example.invalid/hdms-api", {
     method: "POST", headers: bearer ? { Authorization: `Bearer ${bearer}` } : undefined,
-    body: JSON.stringify({ action: "upsertRouteAction", args: [body], light: true }),
+    body: JSON.stringify({ action, args, light: true }),
   }));
+  const submit = (body = payload, bearer?: string) => invoke("upsertRouteAction", [body], bearer);
   const status = (bearer?: string) => handler(new Request("https://example.invalid/hdms-api", {
     method: "POST", headers: bearer ? { Authorization: `Bearer ${bearer}` } : undefined,
     body: JSON.stringify({ action: "getSiteOwnerRouteStatusAction", args: [] }),
   }));
-  return { submit, status, rows, links, writes, authChecks, clientKeys };
+  return { submit, invoke, status, rows, links, offices, writes, authChecks, clientKeys };
 }
 
 for (const linkErrors of [false, true]) {
@@ -156,4 +164,24 @@ test("owner status is off on normal deployments and never uses a privileged clie
   expect(await (await staged.status("fixture.confirmed.owner")).json()).toEqual({ owner: true });
   expect(staged.writes).toEqual([]);
   expect(staged.clientKeys).not.toContain("synthetic-service-key");
+});
+
+
+test("other interactive admin actions verify the exact owner before the existing writer", async () => {
+  const staged = testEdge({ ownerStage: true });
+  const actions = ['replaceEventDetourLinksAction', 'upsertMitigationProjectAction', 'deleteMitigationProjectAction', 'updateHighwayLayerAction', 'deleteHighwayLayerAction', 'updateMapStyleAction', 'saveOfficeAction', 'deleteOfficeAction', 'updateSystemSettingsAction'];
+  for (const action of actions) {
+    expect((await staged.invoke(action, [])).status).toBe(403);
+    expect((await staged.invoke(action, [], "fixture.wrong.owner")).status).toBe(403);
+  }
+  expect(staged.clientKeys).not.toContain("synthetic-service-key");
+  const sample = { id: "TEST-OFFICE", name: "Sample office", type: "DISTRICT", lat: 6.8, lon: 101.2 };
+  const valid = await staged.invoke("saveOfficeAction", [sample], "fixture.confirmed.owner");
+  expect(valid.status).toBe(200);
+  expect(await valid.json()).toMatchObject({ success: true });
+  expect(staged.offices.get(sample.id)).toMatchObject(sample);
+  const edited = { ...sample, name: "Edited sample office" };
+  expect((await staged.invoke("saveOfficeAction", [edited], "fixture.confirmed.owner")).status).toBe(200);
+  expect(staged.offices.size).toBe(1);
+  expect(staged.offices.get(sample.id)).toMatchObject(edited);
 });

@@ -36,13 +36,15 @@ export function createHdmsSiteOwnerGuard({ enabled = false, ownerUserId, auth } 
   };
 }
 
-// First staged slice: route editors only. Other modules keep their existing
-// entry points until each mutation and private read has been inventoried.
-const STAGED_ROUTE_WRITES = new Set([
+// Interactive admin writes only; media, reports and worker requests are a separate rollout.
+const STAGED_ADMIN_WRITES = new Set([
   'upsertRouteAction', 'deleteRouteAction', 'restoreRouteAction',
   'setIncidentStatusAction', 'toggleDetourStatusAction', 'saveTimelineUpdateAction',
+  'replaceEventDetourLinksAction', 'upsertMitigationProjectAction', 'deleteMitigationProjectAction',
+  'updateHighwayLayerAction', 'deleteHighwayLayerAction', 'updateMapStyleAction',
+  'saveOfficeAction', 'deleteOfficeAction', 'updateSystemSettingsAction',
 ]);
 
 export function requiresHdmsStagedRouteOwner(flag, action) {
-  return flag === '1' && STAGED_ROUTE_WRITES.has(action);
+  return flag === '1' && STAGED_ADMIN_WRITES.has(action);
 }
