@@ -41,6 +41,16 @@ sql(`CREATE TABLE public.doh_offices(
  REVOKE ALL ON TABLE public.doh_offices FROM PUBLIC, anon, authenticated;
  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.doh_offices TO service_role;
  INSERT INTO public.doh_offices(id,name,type) VALUES('baseline','Keep','district');
+ CREATE TABLE public.doh_flood_routes(
+  id text PRIMARY KEY, route_no text, section_name text, km_start text, km_end text,
+  water_level_cm numeric, traffic_status text, latest_photo_url text, district text, subdistrict text,
+  detour_advice text, road_side text, affected_lanes text, affected_shoulder text, reporter_name text,
+  direction_meta jsonb, lat_start numeric, lon_start numeric, lat_end numeric, lon_end numeric,
+  coordinates_json jsonb, is_active boolean, updated_at timestamptz, deleted_at timestamptz);
+ ALTER TABLE public.doh_flood_routes ENABLE ROW LEVEL SECURITY;
+ REVOKE ALL ON TABLE public.doh_flood_routes FROM PUBLIC, anon, authenticated;
+ GRANT SELECT, INSERT, UPDATE ON TABLE public.doh_flood_routes TO service_role;
+ INSERT INTO public.doh_flood_routes(id,route_no,road_side,water_level_cm,is_active) VALUES('baseline-flood','FIXTURE','LEFT',6,false);
  NOTIFY pgrst,'reload schema';`);
 const owner=await account('synthetic-owner@example.invalid');
 const other=await account('synthetic-other@example.invalid');
@@ -70,10 +80,18 @@ const send=async(action,args,token)=>{
  return {status:r.status,json:await r.json()};
 };
 const office={id:'sample-office',name:'Before',type:'district',lat:6.8,lon:101.2};
+const route={
+ recordType:'FLOOD',id:'sample-flood',routeNo:'FIXTURE',sectionName:'Synthetic route',kmStart:'1+000',kmEnd:'1+012',
+ latStart:6.8,lonStart:101.2,latEnd:6.8001,lonEnd:101.2001,
+ coordinates:[[101.2,6.8],[101.2001,6.8001]],waterLevelCm:18,trafficStatus:'WARNING',
+ roadSide:'RIGHT',affectedLanes:'R1',affectedShoulder:'NONE',isActive:false,
+};
 const read=(id)=>sql(`SELECT name FROM public.doh_offices WHERE id='${id}';`);
 for(const jwt of [undefined,other.jwt]){
  assert.equal((await send('saveOfficeAction',[office],jwt)).status,403);
  assert.equal((await send('deleteOfficeAction',['baseline'],jwt)).status,403);
+ assert.equal((await send('upsertRouteAction',[route],jwt)).status,403);
+ assert.equal((await send('deleteRouteAction',['FLOOD','baseline-flood'],jwt)).status,403);
 }
 assert.equal(serviceCalls,0);
 assert.equal(read('sample-office'),'');
@@ -85,4 +103,19 @@ assert.equal(read('sample-office'),'After');
 assert.equal((await send('deleteOfficeAction',[office.id],owner.jwt)).json.success,true);
 assert.equal(read('sample-office'),'');
 assert.equal(read('baseline'),'Keep');
-console.log('Local native Auth + existing Edge handler: owner add/edit/readback/remove, other and unsigned denied; baseline unchanged.');
+
+const routeState=id=>sql(`SELECT coalesce(road_side,'')||'|'||coalesce(affected_lanes,'')||'|'||water_level_cm||'|'||is_active||'|'||(deleted_at IS NOT NULL) FROM public.doh_flood_routes WHERE id='${id}';`);
+assert.equal(routeState('sample-flood'),'');
+assert.equal((await send('upsertRouteAction',[route],owner.jwt)).json.savedId,route.id);
+assert.equal(routeState('sample-flood'),'RIGHT|R1|18|false|false');
+const edit={recordType:'FLOOD',id:route.id,waterLevelCm:24};
+assert.equal((await send('upsertRouteAction',[{...edit,expectedUpdatedAt:'2000-01-01T00:00:00Z'}],owner.jwt)).status,409);
+assert.equal(routeState('sample-flood'),'RIGHT|R1|18|false|false');
+assert.equal((await send('upsertRouteAction',[edit],owner.jwt)).json.savedId,route.id);
+assert.equal(routeState('sample-flood'),'RIGHT|R1|24|false|false');
+assert.equal((await send('deleteRouteAction',['FLOOD',route.id],owner.jwt)).json.success,true);
+assert.equal(routeState('sample-flood'),'RIGHT|R1|24|false|true');
+assert.equal((await send('restoreRouteAction',['FLOOD',route.id],owner.jwt)).json.success,true);
+assert.equal(routeState('sample-flood'),'RIGHT|R1|24|false|false');
+assert.equal(routeState('baseline-flood'),'LEFT||6|false|false');
+console.log('Local native Auth + existing Edge: owner office CRUD and draft flood save/edit/archive/restore; old version, other and unsigned denied; baselines unchanged.');
