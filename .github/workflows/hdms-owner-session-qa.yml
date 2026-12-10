@@ -62,3 +62,37 @@ jobs:
           umask 077
           supabase status --output json > local-status.json
           node "$root/tests/hdms-owner-native-local.mjs" local-status.json
+
+  offline-main-baseline:
+    if: github.event.pull_request.number == 434
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      contents: read
+    env:
+      BASE_PATH: /hdms_pn
+      HDMS_E2E_ISOLATED_BUILD: "1"
+      HDMS_TEST_PUBLIC_OFFLINE: "1"
+      PLAYWRIGHT_STATIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build both isolated versions of main
+        run: |
+          echo "Main baseline $(git rev-parse HEAD)"
+          npm run build:pages
+          node scripts/assert-isolated-pages.mjs
+          mv out "$RUNNER_TEMP/hdms-baseline-flag-off"
+          NEXT_PUBLIC_HDMS_PUBLIC_OFFLINE=1 npm run build:pages
+          node scripts/assert-isolated-pages.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Reproduce unchanged public offline checks on main
+        run: |
+          HDMS_TEST_OFFLINE_DISABLED_OUTPUT="$RUNNER_TEMP/hdms-baseline-flag-off" npm run test:e2e -- tests/e2e/public-offline.spec.ts tests/e2e/public-offline-upgrade.spec.ts
