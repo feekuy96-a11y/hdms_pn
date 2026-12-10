@@ -50,3 +50,11 @@ test('one shared resolver authorizes button commands without changing public and
   }
  }
 });
+
+test('a status-only rehearsal does not cut over existing readers, writers or worker', () => {
+ assert.equal(resolveHdmsOwnerAccess(undefined,undefined,'getSiteOwnerRouteStatusAction','1'),'status');
+ for (const action of ['upsertRouteAction','deleteRouteAction','getSystemDataAction','getPublicSystemDataAction','syncReportingRowAction']) {
+  assert.equal(resolveHdmsOwnerAccess(undefined,undefined,action,'1'),'existing');
+ }
+ assert.equal(resolveHdmsOwnerAccess(undefined,undefined,'getSiteOwnerRouteStatusAction','true'),'hidden');
+});

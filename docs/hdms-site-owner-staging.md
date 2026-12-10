@@ -107,3 +107,30 @@ Before activation, rehearse the following in a disposable project:
    already authorized protected route; do not restore by making private
    records or writes public. Mark migration, CI, live deployment and live
    verification separately.
+
+## Production status check before any access cutover
+
+This change does not set any release variables. The main Pages workflow
+recognizes `HDMS_SITE_OWNER_WEB_ROLLOUT=panel` or `protected`; any other
+value leaves the existing site unchanged. Do not choose `protected` yet.
+
+1. Record the existing Pages SHA and the active `hdms-api` version before
+   deploying matching code with all flags off. Check the allowed exact
+   `/hdms_pn/admin/` Auth redirect and project-local, verified account first.
+2. When ready to verify the real callback, enable only server
+   `HDMS_SITE_OWNER_STATUS_STAGE=1` alongside the server-owned owner binding
+   and use Pages `panel`. This adds an owner-status result only: no private
+   rows, no new writes, no change to the report worker, and no forced lockout.
+   Verify account sign-in and sign-out from the actual admin URL without
+   editing records. If it fails, remove both opt-ins and restore the
+   preceding Pages/Edge configuration; leave all RLS and business data alone.
+3. Treat this check as an intermediate state, not activation. A production
+   catalog check found write grants but no permissive anonymous write policy
+   on the reviewed HDMS tables; ten of those tables also have a direct
+   anonymous SELECT grant with RLS. The full and display RPCs are
+   security-invoker and still executable by anonymous and authenticated roles.
+   Grants do not establish visible rows. Use synthetic fixtures to check the
+   public and private projections, alternative write paths and the report
+   scheduler before enabling the protected release. Do not probe private
+   production rows, remove an existing grant without identifying its caller,
+   or present the panel-only stage as a complete access cutover.

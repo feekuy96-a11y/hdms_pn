@@ -63,9 +63,9 @@ export function requiresHdmsStagedAdminRead(flag, action) {
  * One decision point for existing HDMS admin commands. The worker and public
  * readers keep their own existing behavior, independent of browser sessions.
  */
-export function resolveHdmsOwnerAccess(writeFlag, readFlag, action) {
+export function resolveHdmsOwnerAccess(writeFlag, readFlag, action, statusFlag) {
   if (action === 'getSiteOwnerRouteStatusAction') {
-    return writeFlag === '1' || readFlag === '1' ? 'status' : 'hidden';
+    return writeFlag === '1' || readFlag === '1' || statusFlag === '1' ? 'status' : 'hidden';
   }
   if (requiresHdmsStagedRouteOwner(writeFlag, action) || requiresHdmsStagedAdminRead(readFlag, action)) {
     return 'owner';

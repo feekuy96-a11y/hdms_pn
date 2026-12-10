@@ -761,6 +761,7 @@ Deno.serve(async (req) => {
       Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE"),
       Deno.env.get("HDMS_SITE_OWNER_READ_STAGE"),
       action,
+      Deno.env.get("HDMS_SITE_OWNER_STATUS_STAGE"),
     );
     if (ownerAccess === "hidden") return reply({ error: "Not found" }, 404);
     if (ownerAccess === "owner" || ownerAccess === "status") {
