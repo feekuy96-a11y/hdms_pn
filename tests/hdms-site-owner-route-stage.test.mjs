@@ -6,14 +6,15 @@ import {requiresHdmsStagedRouteOwner} from '../supabase/functions/_shared/hdms-s
 const writes=['upsertRouteAction','deleteRouteAction','restoreRouteAction','setIncidentStatusAction','toggleDetourStatusAction','saveTimelineUpdateAction',
  'replaceEventDetourLinksAction', 'upsertMitigationProjectAction', 'deleteMitigationProjectAction',
  'updateHighwayLayerAction', 'deleteHighwayLayerAction', 'updateMapStyleAction',
- 'saveOfficeAction', 'deleteOfficeAction', 'updateSystemSettingsAction'
+ 'saveOfficeAction', 'deleteOfficeAction', 'updateSystemSettingsAction',
+ 'uploadExternalMediaAction', 'deleteExternalMediaAction', 'getExternalJobsAction', 'retryExternalJobAction'
 ];
-test('admin write staging is inert unless opted in and never gates public reads or other scoped modules',()=>{
+test('owner action staging is inert unless opted in and never gates public reads or other scoped modules',()=>{
  for(const action of writes) {
   for(const flag of [undefined,'','0','true',true]) assert.equal(requiresHdmsStagedRouteOwner(flag,action),false);
   assert.equal(requiresHdmsStagedRouteOwner('1',action),true);
  }
- for(const action of ['getPublicSystemDataAction','getSystemDataAction','snapRouteAction','getEventDetourLinksAction','uploadExternalMediaAction','deleteExternalMediaAction','syncReportingRowAction','retryExternalJobAction','unknown']) {
+ for(const action of ['getPublicSystemDataAction','getSystemDataAction','snapRouteAction','getEventDetourLinksAction','syncReportingRowAction','unknown']) {
   assert.equal(requiresHdmsStagedRouteOwner('1',action),false);
  }
 });

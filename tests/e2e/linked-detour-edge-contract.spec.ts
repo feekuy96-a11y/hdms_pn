@@ -185,3 +185,21 @@ test("other interactive admin actions verify the exact owner before the existing
   expect(staged.offices.size).toBe(1);
   expect(staged.offices.get(sample.id)).toMatchObject(edited);
 });
+
+test("staged media and job controls do not expose receipts or run privileged operations to a non-owner", async () => {
+  const staged = testEdge({ ownerStage: true });
+  for (const action of ["uploadExternalMediaAction", "deleteExternalMediaAction", "getExternalJobsAction", "retryExternalJobAction"]) {
+    expect((await staged.invoke(action, [])).status).toBe(403);
+    expect((await staged.invoke(action, [], "fixture.wrong.owner")).status).toBe(403);
+  }
+  expect(staged.clientKeys).not.toContain("synthetic-service-key");
+  // An authorized caller reaches the existing retry validation, not the database.
+  const invalid = await staged.invoke("retryExternalJobAction", ["not-a-job-id"], "fixture.confirmed.owner");
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toEqual({ error: "Invalid job ID" });
+  // Existing scheduler and UI share this queue nudge; it is not routed through
+  // the browser account gate. The VM deliberately starts no background jobs.
+  const sync = await staged.invoke("syncReportingRowAction", [{ recordId: "system-worker-heartbeat" }]);
+  expect(sync.status).toBe(200);
+  expect(await sync.json()).toMatchObject({ success: true, queued: true });
+});

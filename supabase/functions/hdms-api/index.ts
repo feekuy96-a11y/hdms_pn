@@ -756,7 +756,7 @@ Deno.serve(async (req) => {
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const authorization = req.headers.get("Authorization");
     // Server-only and default-off. In a qualified staging deployment, verify
-    // native Auth before constructing a service-role client for selected admin writes.
+    // native Auth before privileged work on selected admin actions.
     const ownerStage = Deno.env.get("HDMS_SITE_OWNER_ROUTE_STAGE");
     const ownerStatus = action === "getSiteOwnerRouteStatusAction";
     if (ownerStatus && ownerStage !== "1") return reply({ error: "Not found" }, 404);
@@ -768,7 +768,7 @@ Deno.serve(async (req) => {
       const verified = await verifyOwner(authorization);
       if (ownerStatus) return reply({ owner: verified });
       if (!verified) {
-        return reply({ error: "ยืนยันบัญชีเจ้าของก่อนบันทึกข้อมูล" }, 403);
+        return reply({ error: "ยืนยันบัญชีเจ้าของก่อนใช้คำสั่งนี้" }, 403);
       }
     }
     // Public reads use the anon/publishable key. Mutations intentionally use the

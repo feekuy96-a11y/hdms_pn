@@ -7,14 +7,23 @@ public reads. It neither activates a policy nor sends a sign-in link.
 In an isolated HDMS project only, `HDMS_SITE_OWNER_ROUTE_STAGE=1` gates the
 existing route upsert/delete/restore, incident or detour status, timeline,
 event–detour link changes, mitigation projects, highway layers, map styles,
-offices, and system settings using the existing browser session and `HDMS_SITE_OWNER_USER_ID`.
+offices, system settings, media upload/cleanup and job list/retry using the existing browser session and `HDMS_SITE_OWNER_USER_ID`.
 Missing/invalid config fails closed for these actions when the flag is set.
 Do not set this flag in production until the same-site smoke is ready. A separate
 opt-in build flag, `NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE=1`, mounts an account panel on
 the existing `/admin/` URL, asks for an email link without creating an account,
 and checks verified status using the read-only action. Ordinary builds do not
-mount it, and the server status action returns 404 with its staging flag off. This is not whole-site protection: media, reporting/queue writers and private reads still need separate caller
+mount it, and the server status action returns 404 with its staging flag off. This is not whole-site protection: the report nudge and broad private data reads still need separate caller
 mapping and rehearsal. The usual public reads are not gated by this flag.
+
+The browser does not call the privileged queue worker directly. The admin
+forms and the two-minute database schedule both use
+`syncReportingRowAction`, and full admin reads also wake pending jobs.
+Do not put the shared nudge behind a browser-only owner check or distinguish
+the worker by the literal heartbeat body. A later separate worker change must
+verify server authority, preserve queue/trigger semantics and prove an
+owner save still reaches the existing Drive/Sheets destinations. This stage
+does not touch those destinations or broaden access.
 
 ## Activation contract for the next slice
 

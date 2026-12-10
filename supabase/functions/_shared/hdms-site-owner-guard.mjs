@@ -36,15 +36,17 @@ export function createHdmsSiteOwnerGuard({ enabled = false, ownerUserId, auth } 
   };
 }
 
-// Interactive admin writes only; media, reports and worker requests are a separate rollout.
-const STAGED_ADMIN_WRITES = new Set([
+// Existing browser actions only. The report nudge is shared with the worker.
+const STAGED_OWNER_ACTIONS = new Set([
   'upsertRouteAction', 'deleteRouteAction', 'restoreRouteAction',
   'setIncidentStatusAction', 'toggleDetourStatusAction', 'saveTimelineUpdateAction',
   'replaceEventDetourLinksAction', 'upsertMitigationProjectAction', 'deleteMitigationProjectAction',
   'updateHighwayLayerAction', 'deleteHighwayLayerAction', 'updateMapStyleAction',
   'saveOfficeAction', 'deleteOfficeAction', 'updateSystemSettingsAction',
+  'uploadExternalMediaAction', 'deleteExternalMediaAction',
+  'getExternalJobsAction', 'retryExternalJobAction',
 ]);
 
 export function requiresHdmsStagedRouteOwner(flag, action) {
-  return flag === '1' && STAGED_ADMIN_WRITES.has(action);
+  return flag === '1' && STAGED_OWNER_ACTIONS.has(action);
 }
