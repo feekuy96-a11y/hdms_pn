@@ -1,0 +1,56 @@
+name: Inert confirmed turn receipts SQL QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['supabase/migrations/20261203094500_inert_confirmed_turn_receipts.sql', '.github/workflows/inert-confirmed-turn-receipts-qa.yml']
+permissions:
+  contents: read
+jobs:
+  pg17:
+    if: >-
+      github.repository == 'feekuy96-a11y/hdms_pn' &&
+      github.event.repository.private == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'dot/inert-confirmed-turn-receipts-schema'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hdms_turn_qa
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd "pg_isready -U postgres -d hdms_turn_qa"
+          --health-interval 2s
+          --health-timeout 4s
+          --health-retries 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply exact inert migration and check isolation
+        env:
+          QA_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          [[ "$QA_PG_CONTAINER" =~ ^[0-9a-f]{64}$ ]]
+          psql_local() { docker exec -i "$QA_PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d hdms_turn_qa "$@"; }
+          psql_local -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;'
+          psql_local < supabase/migrations/20261203094500_inert_confirmed_turn_receipts.sql
+          psql_local <<'SQL'
+          DO $$
+          DECLARE role_name text;
+          BEGIN
+            IF (select count(*) from hdms_turn_publication.review_receipts) <> 0 THEN RAISE EXCEPTION 'not inert'; END IF;
+            IF NOT EXISTS (select 1 from pg_class where oid = 'hdms_turn_publication.review_receipts'::regclass and relrowsecurity and relforcerowsecurity)
+              OR EXISTS (select 1 from pg_policies where schemaname = 'hdms_turn_publication')
+              OR EXISTS (select 1 from pg_proc where pronamespace = 'hdms_turn_publication'::regnamespace)
+              THEN RAISE EXCEPTION 'unexpected policy, function, or RLS disabled'; END IF;
+            FOREACH role_name in array array['anon','authenticated','service_role'] LOOP
+              IF has_schema_privilege(role_name,'hdms_turn_publication','USAGE') OR
+                has_table_privilege(role_name,'hdms_turn_publication.review_receipts','SELECT,INSERT,UPDATE,DELETE')
+                THEN RAISE EXCEPTION 'unexpected effective grant'; END IF;
+            END LOOP;
+            RAISE NOTICE 'Exact receipt migration: empty, FORCE RLS, no policies, no functions, anon/authenticated/service_role denied.';
+          END $$;
+          SQL
