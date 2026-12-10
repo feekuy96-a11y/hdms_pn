@@ -22,6 +22,7 @@ import { DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { INITIAL_SYSTEM_DATA, SystemDataPayload } from "@/db/default-data";
 import { AdminConsole } from "@/components/admin/AdminConsole";
 import { HdmsSiteOwnerPanel } from "@/components/admin/HdmsSiteOwnerPanel";
+import { QueryProvider } from "@/components/providers/QueryProvider";
 import workspace from "@/components/admin/AdminWorkspace.module.css";
 import { useAdminMotionPresence } from "@/components/admin/useAdminMotionPresence";
 
@@ -80,7 +81,24 @@ function HostedTestEntry() {
 
 export default function AdminPage() {
   return process.env.NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED === "1" || process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED === "1"
-    ? <HostedTestEntry /> : <AdminWorkspace />;
+    ? <HostedTestEntry />
+    : process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE === "1" ? <OwnerAdminShell /> : <AdminWorkspace />;
+}
+
+function OwnerAdminShell() {
+  const [owner, setOwner] = useState(false);
+  return <>
+    <HdmsSiteOwnerPanel onOwnerChange={setOwner} />
+    {owner ? (
+      // A private cache belongs to this mounted session, not the site-wide public provider.
+      <QueryProvider><AdminWorkspace /></QueryProvider>
+    ) : (
+      <main className="mx-auto max-w-xl p-4 text-text-primary">
+        <h1 className="text-lg font-semibold">จัดการข้อมูล HDMS-PN</h1>
+        <p>ยืนยันบัญชีเจ้าของเพื่อเปิดพื้นที่จัดการข้อมูล</p>
+      </main>
+    )}
+  </>;
 }
 
 function AdminWorkspace() {
@@ -563,7 +581,7 @@ function AdminWorkspace() {
         </div>
       )}
 
-      {process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE === "1" && <HdmsSiteOwnerPanel />}
+      {process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE === "1" && process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE !== "1" && <HdmsSiteOwnerPanel />}
 
       {/* Main Content Area: Executive Dashboard (ภาพที่ 2) vs Admin Console + Map */}
       {adminViewMode === "executive" ? (

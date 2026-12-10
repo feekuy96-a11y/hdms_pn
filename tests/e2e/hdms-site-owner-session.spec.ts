@@ -24,7 +24,7 @@ test("same admin URL verifies an isolated native owner and clears the session on
     Buffer.from(JSON.stringify({ sub: user.id, role: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url"),
     "fixture-only",
   ].join(".");
-  const trace = { otp: 0, exchanges: 0, statuses: 0, mutations: 0 };
+  const trace = { otp: 0, exchanges: 0, statuses: 0, mutations: 0, adminReads: 0 };
   await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin === origin) return route.continue();
@@ -57,6 +57,11 @@ test("same admin URL verifies an isolated native owner and clears the session on
         trace.statuses++;
         return fulfill({ owner: request.headers().authorization === ("Bearer " + sessionToken) });
       }
+      if (["getSystemDataAction", "getAdminOperationalDataAction", "getAdminStaticGisDataAction"].includes(action)) {
+        trace.adminReads++;
+        expect(request.headers().authorization).toBe("Bearer " + sessionToken);
+        return fulfill(data);
+      }
       if (typeof action === "string" && action.startsWith("get")) return fulfill(data);
       trace.mutations++;
     }
@@ -65,6 +70,9 @@ test("same admin URL verifies an isolated native owner and clears the session on
   });
 
   await page.goto(base + "/admin/");
+  const locked = page.getByText("ยืนยันบัญชีเจ้าของเพื่อเปิดพื้นที่จัดการข้อมูล");
+  await expect(locked).toBeVisible();
+  expect(trace.adminReads).toBe(0);
   const panel = page.locator('details[aria-label="บัญชีเจ้าของ"]');
   await panel.locator("summary").click();
   await panel.getByLabel("อีเมลบัญชีเจ้าของ").fill(user.email);
@@ -77,7 +85,10 @@ test("same admin URL verifies an isolated native owner and clears the session on
   expect(new URL(page.url()).pathname).toBe(new URL(base + "/admin/").pathname);
   expect(trace.exchanges).toBe(1);
   expect(trace.statuses).toBeGreaterThan(0);
+  await expect(locked).toBeHidden();
+  await expect.poll(() => trace.adminReads).toBeGreaterThan(0);
   await panel.getByRole("button", { name: "ออกจากบัญชี" }).click();
   await expect(panel.getByLabel("อีเมลบัญชีเจ้าของ")).toBeVisible();
+  await expect(locked).toBeVisible();
   expect(trace.mutations).toBe(0);
 });

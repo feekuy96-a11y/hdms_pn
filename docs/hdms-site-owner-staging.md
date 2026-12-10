@@ -71,7 +71,10 @@ Separate opt-in flags `HDMS_SITE_OWNER_READ_STAGE=1` (Edge) and
 The Edge flag verifies the three workspace reads using existing user
 credentials and RLS, not a service-role read. The client flag stops the
 full-data fallback; the public fallback is untouched. This does not
-modify any database access or connect the shell to verified state yet.
+modify any database access. In the rehearsal build, the same `/admin/`
+URL keeps its account panel available before authentication, mounts the
+workspace only after verification, and discards that workspace's separate
+query cache when verification is lost.
 
 The admin page bootstraps with `getSystemDataAction`, then populates the
 operational and static GIS caches. In-session refreshes use the two split

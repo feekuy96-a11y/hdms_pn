@@ -19,6 +19,7 @@ jobs:
       HDMS_E2E_ISOLATED_BUILD: "1"
       HDMS_OWNER_SESSION_BROWSER_QA: "1"
       NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE: "1"
+      NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE: "1"
       PLAYWRIGHT_STATIC: "1"
     steps:
       - uses: actions/checkout@v4

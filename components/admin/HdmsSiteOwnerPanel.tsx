@@ -6,7 +6,7 @@ import { invokeHdms } from "@/lib/hdms-api";
 
 const ownerRedirect = "https://feekuy96-a11y.github.io/hdms_pn/admin/";
 
-export function HdmsSiteOwnerPanel() {
+export function HdmsSiteOwnerPanel({ onOwnerChange }: { onOwnerChange?: (owner: boolean) => void } = {}) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"loading" | "owner" | "signed-out" | "other">("loading");
   const [busy, setBusy] = useState(false);
@@ -15,6 +15,8 @@ export function HdmsSiteOwnerPanel() {
     const client = createClient();
     let current = 0;
     let disposed = false;
+    let verifiedUserId: string | undefined;
+    const clearOwner = () => { verifiedUserId = undefined; onOwnerChange?.(false); };
     async function refresh() {
       const id = ++current;
       const active = () => !disposed && id === current;
@@ -22,22 +24,28 @@ export function HdmsSiteOwnerPanel() {
         const { data, error } = await client.auth.getSession();
         if (!active()) return;
         if (error) throw error;
-        if (!data.session) return setStatus("signed-out");
+        if (!data.session) { clearOwner(); return setStatus("signed-out"); }
         const result = await invokeHdms<{ owner: boolean }>("getSiteOwnerRouteStatusAction", []);
-        if (active()) setStatus(result.owner === true ? "owner" : "other");
+        if (active()) {
+          if (result.owner === true) { verifiedUserId = data.session.user.id; onOwnerChange?.(true); }
+          else clearOwner();
+          setStatus(result.owner === true ? "owner" : "other");
+        }
       } catch {
-        if (active()) setStatus("other");
+        if (active()) { clearOwner(); setStatus("other"); }
       }
     }
     let scheduled: ReturnType<typeof setTimeout> | undefined;
-    const { data: { subscription } } = client.auth.onAuthStateChange(() => {
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      current++;
+      if (verifiedUserId && session?.user?.id !== verifiedUserId) clearOwner();
       // Keep calls requiring the SDK's session lock out of its auth callback.
       clearTimeout(scheduled);
       scheduled = setTimeout(() => { void refresh(); }, 0);
     });
     void refresh();
     return () => { disposed = true; clearTimeout(scheduled); subscription.unsubscribe(); };
-  }, []);
+  }, [onOwnerChange]);
 
   async function requestEmail() {
     setBusy(true);
@@ -60,6 +68,7 @@ export function HdmsSiteOwnerPanel() {
     try {
       const { error } = await createClient().auth.signOut();
       if (error) throw error;
+      onOwnerChange?.(false);
       setStatus("signed-out");
       setNotice("ออกจากบัญชีเจ้าของแล้ว");
     } catch {
