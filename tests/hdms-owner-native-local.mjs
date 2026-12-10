@@ -51,16 +51,31 @@ sql(`CREATE TABLE public.doh_offices(
  REVOKE ALL ON TABLE public.doh_flood_routes FROM PUBLIC, anon, authenticated;
  GRANT SELECT, INSERT, UPDATE ON TABLE public.doh_flood_routes TO service_role;
  INSERT INTO public.doh_flood_routes(id,route_no,road_side,water_level_cm,is_active) VALUES('baseline-flood','FIXTURE','LEFT',6,false);
- NOTIFY pgrst,'reload schema';`);
+ CREATE TABLE public.doh_detour_routes(id text PRIMARY KEY);
+ CREATE TABLE public.doh_mitigation_projects(project_id text PRIMARY KEY);
+`);
+sql(readFileSync(new URL('../supabase/migrations/20261116090000_async_external_integrations.sql',import.meta.url),'utf8'));
+sql("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.doh_external_jobs TO service_role; NOTIFY pgrst,'reload schema';");
 const owner=await account('synthetic-owner@example.invalid');
 const other=await account('synthetic-other@example.invalid');
 let handle; let serviceCalls=0;
+const tasks=[], deliveries=[];
+const receiving=api.origin+'/synthetic-apps-script';
 const env={HDMS_SITE_OWNER_ROUTE_STAGE:'1',HDMS_SITE_OWNER_USER_ID:owner.uid,
- SUPABASE_URL:api.origin,SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:service};
+ SUPABASE_URL:api.origin,SUPABASE_ANON_KEY:anon,SUPABASE_SERVICE_ROLE_KEY:service,
+ APPS_SCRIPT_WEB_APP_URL:receiving,APPS_SCRIPT_API_SECRET:'test-only'};
 const {outputText}=ts.transpileModule(readFileSync(new URL('../supabase/functions/hdms-api/index.ts',import.meta.url),'utf8'),
  {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
-runInNewContext(outputText,{exports:{},Response,URL,console,crypto,
- fetch:localFetch,
+runInNewContext(outputText,{exports:{},Response,URL,console,crypto,atob,AbortSignal,
+ EdgeRuntime:{waitUntil(job){tasks.push(job);}},
+ fetch(url,init){
+  if(url!==receiving)return localFetch(url,init);
+  const body=JSON.parse(init.body);
+  assert.equal(body.secret,'test-only');
+  assert.equal(body.action,'syncReportingRow');
+  deliveries.push(body.record);
+  return Response.json({ok:true});
+ },
  Deno:{env:{get:key=>env[key]},serve:fn=>{handle=fn;}},
  require(name){
   if(name==='../_shared/hdms-site-owner-guard.mjs')return stage;
@@ -118,4 +133,37 @@ assert.equal(routeState('sample-flood'),'RIGHT|R1|24|false|true');
 assert.equal((await send('restoreRouteAction',['FLOOD',route.id],owner.jwt)).json.success,true);
 assert.equal(routeState('sample-flood'),'RIGHT|R1|24|false|false');
 assert.equal(routeState('baseline-flood'),'LEFT||6|false|false');
-console.log('Local native Auth + existing Edge: owner office CRUD and draft flood save/edit/archive/restore; old version, other and unsigned denied; baselines unchanged.');
+
+const tinyPng='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jqioAAAAASUVORK5CYII=';
+const photo={dataUrl:tinyPng,fileName:'fixture.png',ownerType:'FLOOD',ownerId:route.id};
+assert.equal((await send('uploadExternalMediaAction',[photo],other.jwt)).status,403);
+assert.equal(sql("SELECT count(*) FROM storage.objects WHERE bucket_id='hdms-media-staging'"),'0');
+const uploaded=await send('uploadExternalMediaAction',[photo],owner.jwt);
+assert.equal(uploaded.status,200,JSON.stringify(uploaded.json));
+assert.match(uploaded.json.mediaId,/^[a-f0-9-]{36}\.png$/);
+assert.equal(uploaded.json.provider,'supabase-staging');
+assert.deepEqual(new URL(uploaded.json.url).origin,api.origin);
+assert.equal(sql("SELECT count(*) FROM storage.objects WHERE bucket_id='hdms-media-staging'"),'1');
+assert.equal(sql("SELECT payload->>'path' FROM public.doh_external_jobs WHERE kind='MEDIA'"),uploaded.json.mediaId);
+assert.equal((await send('deleteExternalMediaAction',[{mediaId:uploaded.json.mediaId}],other.jwt)).status,403);
+assert.equal((await send('deleteExternalMediaAction',[{mediaId:uploaded.json.mediaId}],owner.jwt)).json.success,true);
+assert.equal(sql("SELECT count(*) FROM storage.objects WHERE bucket_id='hdms-media-staging'"),'0');
+assert.equal(sql("SELECT count(*) FROM public.doh_external_jobs WHERE kind='MEDIA'"),'0');
+assert.equal(sql("SELECT count(*) FROM public.doh_external_jobs WHERE kind='REPORT' AND status='pending'"),'4');
+assert.equal((await send('getExternalJobsAction',[],other.jwt)).status,403);
+assert.equal((await send('getExternalJobsAction',[],owner.jwt)).json.counts.pending,4);
+// The existing scheduled nudge is not a browser command. Drive/Sheets are
+// replaced only in this VM by a loopback response; no provider keys or network.
+assert.equal((await send('syncReportingRowAction',[{recordId:'system-worker-heartbeat'}])).json.queued,true);
+assert.equal(tasks.length,1);
+await Promise.all(tasks);
+assert.equal(deliveries.length,4);
+assert.ok(deliveries.every(row=>row.recordId===route.id&&row.isActive===false));
+assert.equal(sql("SELECT count(*) FROM public.doh_external_jobs WHERE kind='REPORT' AND status='done'"),'4');
+const failed=sql("UPDATE public.doh_external_jobs SET status='failed' WHERE id=(SELECT id FROM public.doh_external_jobs LIMIT 1) RETURNING id;");
+assert.equal((await send('retryExternalJobAction',[failed],other.jwt)).status,403);
+assert.equal((await send('retryExternalJobAction',[failed],owner.jwt)).json.success,true);
+await Promise.all(tasks);
+assert.equal(deliveries.length,5);
+assert.equal(sql("SELECT count(*) FROM public.doh_external_jobs WHERE kind='REPORT' AND status='done'"),'4');
+console.log('Native Auth + existing Edge + PostgreSQL: office and draft flood, temporary media cleanup, canonical report queue and retry with a synthetic provider.');
