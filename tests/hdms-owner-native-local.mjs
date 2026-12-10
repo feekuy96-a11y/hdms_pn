@@ -64,9 +64,12 @@ sql(`CREATE TABLE public.doh_offices(
 `);
 sql(readFileSync(new URL('../supabase/migrations/20261116090000_async_external_integrations.sql',import.meta.url),'utf8'));
 sql("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.doh_external_jobs TO service_role; NOTIFY pgrst,'reload schema';");
+sql(readFileSync(new URL('../supabase/migrations/20261130150000_public_road_closure_notices.sql',import.meta.url),'utf8'));
+sql(readFileSync(new URL('./fixtures/hdms-closure-no-photo-local.sql',import.meta.url),'utf8'));
 const owner=await account('synthetic-owner@example.invalid');
 const other=await account('synthetic-other@example.invalid');
 const closureEditor=await account('synthetic-closure-editor@example.invalid',{role:'road_closure_editor'});
+const closurePublisher=await account('synthetic-closure-publisher@example.invalid',{role:'road_closure_editor',road_closure_publish:true});
 let handle; let serviceCalls=0;
 const tasks=[], deliveries=[];
 const receiving=api.origin+'/synthetic-apps-script';
@@ -157,8 +160,26 @@ assert.equal(sql("SELECT payload->>'note' FROM public.doh_road_closure_records W
 assert.equal(sql("SELECT payload->>'marker' FROM public.doh_road_closure_records WHERE event_id='fixture-baseline-closure';"),'Keep');
 env.HDMS_CLOSURE_PUBLICATION_ENABLED='true';
 assert.equal((await send('publishClosureNoticeAction',[{eventId,draft}],closureEditor.jwt)).status,403);
+const expiresAt=new Date(Date.now()+60*60*1000).toISOString();
+const publicationArgs=[{eventId,draft,expiresAt}];
+const publication=await send('publishClosureNoticeAction',publicationArgs,closurePublisher.jwt);
+assert.equal(publication.status,200,JSON.stringify(publication.json));
+assert.equal(publication.json.status,'published');
+assert.equal(publication.json.replayed,false);
+assert.match(publication.json.noticeId,/^[0-9a-f-]{36}$/);
+const repeat=await send('publishClosureNoticeAction',publicationArgs,closurePublisher.jwt);
+assert.deepEqual(repeat,{status:200,json:{...publication.json,replayed:true}});
+const published=await createClient(api.origin,anon,options).from('doh_public_road_closure_notices')
+ .select('id,route_label,start_label,end_label,direction,notice,line,published_at,expires_at').eq('id',publication.json.noticeId).single();
+assert.equal(published.error,null);
+assert.equal(published.data.route_label,'ทล.0042');
+assert.equal(published.data.direction,'BOTH');
+assert.deepEqual(published.data.line,[a,b]);
+assert.equal(JSON.stringify(published.data).includes(draft.note),false);
+assert.equal(JSON.stringify(published.data).includes(eventId),false);
+assert.equal(sql("SELECT count(*) FROM public.doh_public_road_closure_notices;"),'1');
 delete env.HDMS_CLOSURE_PUBLICATION_ENABLED;
-console.log('Existing authorized closure draft saved and reopened in disposable PostgreSQL; overwrite and unapproved publication refused.');
+console.log('Authorized closure draft, repeatable no-photo publication and redacted public read passed on disposable PostgreSQL.');
 
 assert.equal(read('baseline'),'Keep');
 assert.equal((await send('saveOfficeAction',[office],owner.jwt)).json.success,true);
