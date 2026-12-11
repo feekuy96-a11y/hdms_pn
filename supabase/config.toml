@@ -9,3 +9,6 @@ verify_jwt = false
 
 [functions.hdms-public-confirmed-turns]
 verify_jwt = false
+
+[functions.hdms-owner-private-focus]
+verify_jwt = true
