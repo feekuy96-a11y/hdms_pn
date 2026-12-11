@@ -60,3 +60,52 @@ export function createDirectFocusPostgres({db,readEligibilityWitness}) {
     },
   };
 }
+
+const privateGranted = `select 1 where hdms_focus_operator.has_scope($1::uuid,$2,$3)`;
+const privateRoute = `select * from hdms_focus_operator.read_eligible_route($1::uuid,$2,$3)`;
+const readPrivateSlot = `select slot_version, saved from hdms_focus_operator.slot where route_id=$1 and direction=$2`;
+const createPrivateSlot = `insert into hdms_focus_operator.slot(route_id,direction,slot_version,saved) values($1,$2,1,$3::text::jsonb)
+ on conflict(route_id,direction) do nothing returning slot_version`;
+const updatePrivateSlot = `update hdms_focus_operator.slot set slot_version=slot_version+1,saved=$3::text::jsonb
+ where route_id=$1 and direction=$2 and slot_version=$4 returning slot_version`;
+
+export function createPrivateFocusPostgres({db}) {
+  if(typeof db?.transaction!=="function")return null;
+  return {transaction(mode,work){
+    return db.transaction(mode,tx=>{
+      let authorized;
+      const scopeValues=scope=>{
+        if(authorized?.routeId!==scope.routeId||authorized?.direction!==scope.direction)
+          throw Error("private_focus_scope");
+        return [scope.routeId,scope.direction];
+      };
+      return work({
+        async authorizeOwnerScope(owner,scope) {
+          authorized=undefined;
+          if(typeof owner?.userId!=="string"||!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(owner.userId))return false;
+          if(!await row(tx,privateGranted,[owner.userId,scope.routeId,scope.direction]))return false;
+          authorized={...scope,operatorId:owner.userId};
+          return true;
+        },
+        async readEligibleRoute(scope) {
+          const current=await row(tx,privateRoute,[authorized?.operatorId,...scopeValues(scope)]);
+          const raw=current?.geometry_revision;
+          // postgres.js exposes bigint columns as decimal strings by default.
+          const revision=typeof raw==="string"&&/^[1-9][0-9]{0,15}$/.test(raw)?Number(raw):raw;
+          return Number.isSafeInteger(revision)&&revision>0 ? {...current,geometry_revision:revision} : null;
+        },
+        async readPrivateSlot(scope) {
+          const current=await row(tx,readPrivateSlot,scopeValues(scope));
+          return current?{version:Number(current.slot_version),saved:current.saved}:{version:0};
+        },
+        async compareAndSavePrivateSlot(scope,version,saved) {
+          if(mode.readOnly||mode.isolation!=="SERIALIZABLE")throw Error("transaction_scope");
+          const args=[...scopeValues(scope),JSON.stringify(saved)];
+          const result=await row(tx,version===0?createPrivateSlot:updatePrivateSlot,version===0?args:[...args,version]);
+          return result?Number(result.slot_version):null;
+        }
+      });
+    });
+  }};
+}
+

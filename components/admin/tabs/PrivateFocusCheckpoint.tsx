@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { createClient } from "@/lib/supabase/client";
+
 type Scope = { routeId: string; direction: "FORWARD" | "REVERSE" };
 type Point = [number, number];
 type Ready = { status: "ready"; scope: Scope; stale: boolean; slotVersion: number; contextFingerprint: string;
@@ -9,6 +11,23 @@ type Ready = { status: "ready"; scope: Scope; stale: boolean; slotVersion: numbe
   turns: {number: number; coordinate: Point}[] };
 type Send = (body: unknown, signal?: AbortSignal) => Promise<{status:string} | Ready>;
 
+async function sendPrivateFocus(body: unknown, signal?: AbortSignal) {
+  const configured = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "");
+  if (!configured) return {status:"unavailable"};
+  const origin = new URL(configured);
+  if (origin.protocol !== "https:" || origin.origin !== configured) return {status:"unavailable"};
+  const { data: { session } } = await createClient().auth.getSession();
+  if (!session?.access_token || signal?.aborted) return {status:"denied"};
+  const response = await fetch(new URL("/functions/v1/hdms-owner-private-focus", origin), {
+    method: "POST", credentials: "omit", redirect: "error", cache: "no-store", signal,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify(body)
+  });
+  return /\bno-store\b/i.test(response.headers.get("Cache-Control") ?? "") ? response.json() : {status:"unavailable"};
+}
+
+export function PrivateFocusCheckpoint(scope: Scope) {
+  return <PrivateFocusCheckpointForm key={scope.routeId + ":" + scope.direction} {...scope} send={sendPrivateFocus}/>;
+}
 export function PrivateFocusCheckpointForm({routeId,direction,send}: Scope & {send: Send}) {
   const [data,setData] = useState<Ready | null>(null);
   const [number,setNumber] = useState("");
