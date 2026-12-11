@@ -111,6 +111,40 @@ function maxSampledOffset(from: Point[][], to: Point[][]): number {
   return max;
 }
 
+function segmentAwareOffset(from: Point[][], to: Point[][]): number {
+  let max = maxSampledOffset(from, to);
+  const total = from.reduce((count, line) => count + line.length - 1, 0);
+  const samples = Math.min(total, MAX_SAMPLES);
+  let sample = 0;
+  let segment = 0;
+  for (const line of from) {
+    for (let i = 1; i < line.length && sample < samples; i++, segment++) {
+      if (segment !== Math.floor((sample + 0.5) * total / samples)) continue;
+      const [a, b] = [line[i - 1], line[i]];
+      max = Math.max(max, distanceToLines([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], to));
+      sample++;
+    }
+  }
+  return max;
+}
+
+// Approximate review aid for normalized staff alternatives; not a passability check.
+export function compareStaffDetourCorridor(saved: unknown, steps: unknown) {
+  const line = readLine(saved);
+  if (!line || !Array.isArray(steps) || steps.length < 1 || steps.length > MAX_FEATURES) return null;
+  const provider: Point[][] = [];
+  let points = 0;
+  for (const step of steps) {
+    const part = readLine(step);
+    if (!part || (points += part.length) > MAX_POINTS) return null;
+    provider.push(part);
+  }
+  return {
+    providerOffsetMeters: segmentAwareOffset(provider, [line]),
+    savedOffsetMeters: segmentAwareOffset([line], provider),
+  };
+}
+
 export function compareDetourLongdoGeometry(saved: Point[], response: unknown) {
   if (!readLine(saved)) throw new Error("invalid saved line");
   const segments = parseSegments(response);
