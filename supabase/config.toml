@@ -9,3 +9,6 @@ verify_jwt = false
 
 [functions.hdms-public-confirmed-turns]
 verify_jwt = false
+
+[functions.pn2065-longdo-session-preview]
+verify_jwt = true

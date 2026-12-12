@@ -1,0 +1,26 @@
+name: PN2065 owner link static build
+on:
+  push:
+    branches: ['dot/pn2065-owner-session-preview']
+permissions:
+  contents: read
+jobs:
+  typecheck-build:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.ref_name == 'dot/pn2065-owner-session-preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build:pages
+        env:
+          BASE_PATH: /hdms_pn
+          NEXT_PUBLIC_HDMS_PN2065_OWNER_LINK_START: '1'
+          NEXT_PUBLIC_HDMS_PN2065_OWNER_SESSION_TRIAL: '1'

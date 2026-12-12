@@ -21,9 +21,10 @@ export function createApprovedDetourLongdoCaller(options) {
         enabled: "1", entitlementConfirmed: true, display: "authorized-longdo",
         verifyOwner: async () => ({ ok: true, ownerUid: actor.ownerUid }),
         getServerCredential: () => key, fetchProvider: options.fetchProvider, includeStepMetadata: true,
+        forwardShortestTrial: options.forwardShortestTrial,
       });
       return collectLongdoDetourPreviews(input, async (job) => {
-        if (job.direction !== selectedDirection) return null;
+        if (job.direction !== selectedDirection || (options.forwardShortestTrial && job.direction !== "FORWARD")) return null;
         // This must atomically consume a matching, non-expired, unused server approval.
         // A boolean supplied by a client is never sufficient.
         const consumed = await options.consumeApproval({ ownerUid: actor.ownerUid, operationId, ...job });
