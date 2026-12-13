@@ -1,0 +1,67 @@
+name: Protected split release assembly QA
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - .github/workflows/qa-protected-split-release.yml
+      - tools/protected-split-release/**
+permissions:
+  contents: read
+jobs:
+  isolated-assembly:
+    if: github.repository == 'feekuy96-a11y/hdms_pn' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dot/protected-split-release-assembly'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9ce40c757f35d9807c6ded2818003543e6ac5dda
+          path: .split-receiver
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 470dbb6a5e77373ab0cb6e68cc98968b2f28f07e
+          path: .split-revisions
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c8eeee3c1d251386c0a820a17e46c476dfab42e3
+          path: .split-gateway
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c0ab6b320e78b824bedc7a2312f5e7341128424c
+          path: .split-media
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Assemble pinned non-live package and check gateway contract
+        run: |
+          set -euo pipefail
+          export SPLIT_RELEASE_ASSEMBLY="$RUNNER_TEMP/split-release"
+          node tools/protected-split-release/assemble.mjs "$SPLIT_RELEASE_ASSEMBLY" .split-receiver .split-revisions .split-gateway .split-media
+          test ! -e "$SPLIT_RELEASE_ASSEMBLY/supabase/functions/hdms-split-detour-drafts/index.ts"
+          test ! -e "$SPLIT_RELEASE_ASSEMBLY/app"
+          test ! -e "$SPLIT_RELEASE_ASSEMBLY/supabase/migrations"
+          node --test tools/protected-split-release/gateway.test.mjs
+          cd "$SPLIT_RELEASE_ASSEMBLY"
+          deno check --no-lock --node-modules-dir=none supabase/functions/hdms-owner-split-drafts/index.ts supabase/functions/hdms-owner-split-media/index.ts supabase/functions/_shared/hdms-private-owner-media.mjs
+          env -u HDMS_OWNER_SPLIT_EDGE_ENABLED -u HDMS_OWNER_SPLIT_MEDIA_EDGE_ENABLED deno eval --no-lock --node-modules-dir=none '
+            import { configureProtectedSplit } from "./supabase/functions/hdms-owner-split-drafts/runtime.ts";
+            for (const profile of ["drafts", "media"] as const) {
+              const dispatch = await configureProtectedSplit(profile);
+              const response = await dispatch(new Request("https://unused-fixture.invalid"));
+              if (response.status !== 503) throw new Error("profile must be dormant: " + profile);
+            }'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: protected-split-review-package
+          path: ${{ runner.temp }}/split-release
+          retention-days: 7
