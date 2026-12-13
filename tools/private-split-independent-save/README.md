@@ -1,0 +1,9 @@
+# Independent split-detour draft persistence (unmounted)
+
+The private schema migration `20261202142500_private_split_detour_tables.sql` has `split_detour_drafts.revision` but no `split_detour_directions.revision`. #285's `supabase/functions/hdms-split-detour-drafts/handler.ts` compares the shared revision on side save, so two otherwise independent edits from one reopen can conflict. Do not bypass that comparison on the old RPC.
+
+This is the isolated private writer/reopen contract. Use the #285 receiver's already-verified server actor and existing directional validator/fingerprint; it must bind the exact verified request to the parsed command. The backend adapter must add a private side CAS at existing `(detour_id,direction)`, independent of shared revision, using 0 for no saved row and 1 for previously saved rows after migration review. Receipt, owned draft/slot scope, revision CAS and side write must commit together; uniqueness for direction and road side stays. Never infer an owner from a draft identifier or accept raw storage URLs. Reopen must return one authorized snapshot with only each side's normalized detail and eligible opaque photo references, never byte links. Keep the old shared revision for shared title/event mutations. Disable old competing side writes or coordinate compatibility before a new writer is enabled, or stale writes could circumvent CAS.
+
+No SQL/grants/account, production mount, automatic publication, closure/Focus, or old public route changes. #295 private form stays intact; #320 is independent citizen read work. Completion requires reviewing the concrete SQL in a disposable DB, an exact authenticated bridge to the existing /admin session, and save→reopen checks there. Fixtures deliberately do not prove a deployed role or a real database.
+
+Run: `node --test tools/private-split-independent-save/writer.test.mjs`.
