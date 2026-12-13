@@ -1,0 +1,22 @@
+name: Longdo exact dedicated receiver
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'supabase/functions/hdms-owner-longdo-first-route/**'
+      - 'supabase/functions/_shared/longdo-staff-route-contract.mts'
+      - 'tools/owner-longdo-first-route/release-closure.json'
+      - 'tests/backend/owner-longdo-first-entry.test.mjs'
+      - '.github/workflows/owner-longdo-first-entry-qa.yml'
+permissions:
+  contents: read
+jobs:
+  dedicated-entry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --experimental-strip-types --test tests/backend/owner-longdo-first-entry.test.mjs
