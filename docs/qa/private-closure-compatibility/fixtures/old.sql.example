@@ -1,0 +1,98 @@
+CREATE OR REPLACE FUNCTION public.doh_sync_flood_event_segment()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_event_id text;
+  v_event_direction text;
+  v_previous_event_id text;
+  v_previous_position integer;
+  v_position integer;
+BEGIN
+  IF NEW.deleted_at IS NOT NULL THEN
+    SELECT event_id INTO v_event_id
+    FROM public.doh_event_segments
+    WHERE flood_id = NEW.id;
+
+    DELETE FROM public.doh_event_segments
+    WHERE flood_id = NEW.id;
+
+    UPDATE public.doh_detour_routes
+    SET flood_id_ref = NULL,
+        updated_at = now()
+    WHERE flood_id_ref = NEW.id;
+
+    IF v_event_id IS NULL THEN
+      v_event_id := NULLIF(btrim(COALESCE(NEW.direction_meta->>'eventId', '')), '');
+    END IF;
+    IF v_event_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public.doh_event_segments WHERE event_id = v_event_id
+    ) THEN
+      DELETE FROM public.doh_event_detour_links WHERE event_id = v_event_id;
+      DELETE FROM public.doh_flood_events e
+      WHERE e.id = v_event_id
+        AND NOT EXISTS (
+          SELECT 1 FROM public.doh_event_detour_operations op WHERE op.event_id = e.id
+        );
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  v_event_id := NULLIF(btrim(COALESCE(NEW.direction_meta->>'eventId', '')), '');
+  IF v_event_id IS NULL THEN
+    v_event_id := 'EV-' || NEW.id;
+  END IF;
+  IF char_length(v_event_id) NOT BETWEEN 1 AND 128 THEN
+    RAISE EXCEPTION 'INVALID_EVENT_ID' USING ERRCODE = '22023';
+  END IF;
+
+  v_event_direction := CASE COALESCE(NEW.direction_meta->>'directionCode', '')
+    WHEN 'A_TO_B' THEN 'A_TO_B'
+    WHEN 'B_TO_A' THEN 'B_TO_A'
+    WHEN 'BOTH' THEN 'BOTH'
+    ELSE 'UNKNOWN'
+  END;
+
+  INSERT INTO public.doh_flood_events(id)
+  VALUES (v_event_id)
+  ON CONFLICT (id) DO NOTHING;
+
+  PERFORM 1
+  FROM public.doh_flood_events
+  WHERE id = v_event_id
+  FOR UPDATE;
+
+  SELECT event_id, segment_position
+  INTO v_previous_event_id, v_previous_position
+  FROM public.doh_event_segments
+  WHERE flood_id = NEW.id
+  FOR UPDATE;
+
+  IF FOUND AND v_previous_event_id = v_event_id THEN
+    v_position := v_previous_position;
+  ELSE
+    SELECT COALESCE(MAX(segment_position), 0) + 1
+    INTO v_position
+    FROM public.doh_event_segments
+    WHERE event_id = v_event_id;
+  END IF;
+
+  INSERT INTO public.doh_event_segments(flood_id, event_id, event_direction, segment_position)
+  VALUES (NEW.id, v_event_id, v_event_direction, v_position)
+  ON CONFLICT (flood_id) DO UPDATE
+  SET event_id = EXCLUDED.event_id,
+      event_direction = EXCLUDED.event_direction,
+      segment_position = EXCLUDED.segment_position;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_doh_sync_flood_event_segment ON public.doh_flood_routes;
+CREATE TRIGGER trg_doh_sync_flood_event_segment
+  AFTER INSERT OR UPDATE OF direction_meta, deleted_at ON public.doh_flood_routes
+  FOR EACH ROW EXECUTE FUNCTION public.doh_sync_flood_event_segment();
+
+
