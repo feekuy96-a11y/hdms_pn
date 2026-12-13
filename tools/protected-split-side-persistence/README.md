@@ -1,0 +1,7 @@
+# Protected split side persistence: source-only qualification
+
+`stage-source.mjs` applies exact, drift-checked substitutions to an isolated checkout of #285 `9ce40c757…`; it intentionally cannot patch main or production. #285's signed native actor proof, exact-body binding, replay/nonce checks, separate media route and actor wrapper are reused unchanged. No account, role, grant or endpoint in production is created or enabled.
+
+The protected side-save body uses `expectedDirectionRevision` (0 if absent), and reopen adds `directionRevisions`; shared updates still use `expectedRevision`. The existing parent row lock and mode validation stay; the parent snapshot revision still advances to keep thumbnail invalidation safe. Only the side row is compared for side edits. The old machine-only Edge entrypoint is excluded from the fixture assembly; stage 2 is internal to the stage 3 actor wrapper, not executable as a direct service-role RPC. Keep the ordinary public detour path untouched.
+
+The test drives synthetic signed ingress through the actual #285 receiver and stage 3 into a completely isolated PostgreSQL 16 container. It does not use live credentials, records, buckets or Supabase. The nonce verifier and ephemeral fixture Storage are injected, the side DML and actor receipt are real PostgreSQL. The renderer/UI bridge and real native owner session wiring still need separate review before a deployment is possible. Not a migration, not an activation checklist; no publication.
