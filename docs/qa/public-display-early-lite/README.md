@@ -1,0 +1,19 @@
+# Public data display assembler performance review
+
+**Synthetic QA only.** This is not a migration and is not a verified production outage fix. Do not run the example against any managed/operational database; it creates fixtures and roles in a disposable PostgreSQL instance and rolls back. No secrets or data records were used.
+
+## Findings and limits
+
+The database's full assembler `doh_get_system_data_rpc()` first constructs complete highway JSON and full rows. `doh_get_system_data_display_rpc()` then expands and joins the highway JSON back to the highway table to substitute simplified geometry when present; it separately preserves just the primary flood photo in the initial response. The separate public wrapper applies the active/link/timeline logic after display assembly. Estimated production counts were small (one highway layer, 28 flood routes, 34 detours, nine timeline rows); an existing detour-ID index supports the active link helper, and highway `layer_id` is a non-null unique primary key. At the metadata sampling time, the one stored full/simplified geometry was 109,084/38,238 bytes respectively, compressed storage sizes rather than response size. Avoiding this work is reasonable, **not** evidence it accounts for observed statement timeouts: wait/CPU/IO attribution would require safe monitoring, not repeated full live RPC calls or an index by guesswork.
+
+## Candidate and proof
+
+The fixture stages the existing three assemblers/helper, records the baseline in one transaction, then replaces only the display implementation. It chooses compact JSON directly in the highway projection instead of building full geometry and joining a second time. It leaves the full admin RPC and citizen wrapper/helper unchanged. No function, column, grants, auth, schema, API or threshold changes are proposed outside the synthetic harness. Historical candidate rollback baseline is the exact first `doh_get_system_data_display_rpc()` definition in the example (existing observed body MD5 `f35230fc` prefix); never drop/recreate the routine to revert, since that could disturb grants/dependencies.
+
+Native PostgreSQL 16.16, exact fixture commit `990c7e8b8cb471a1291036824b31b463c26535fc`, [successful one-off QA job](https://github.com/feekuy96-a11y/hdms_pn/actions/runs/47031111630/job/143995911411). Whole JSON equals old under both synthetic invoker roles, including timestamps, array order, preserved map/office/settings metadata, unrestricted and RLS-hidden examples. The test additionally checks primary-photo trimming, detour membership, timeline cap, large full geometry preserved by admin, SQL NULL distinct from JSON null and source fallback, PK duplicate/NULL rejection, and exact non-body function catalogs/ACL plus unchanged helper/public/full bodies. The test does not measure production latency or certify managed PostgreSQL 17.11.
+
+## Decision and production boundary
+
+- No release from this draft. Keep current admin/full and public privilege boundaries; never substitute a full/admin endpoint as fallback for the public one.
+- Separately require disposable target-major validation and a meaningful measured improvement, drift checks across the baseline assembly and all relevant routine catalogs, schema, RLS/column grants and stable key assumptions, then an approved reversible migration only if justified. Compare realistic payload/order cases and separate quiescent performance from provider wait incidents. Do not change traffic policies, statement timeout or feature flags to hide stale data.
+- If backend resource throttling, I/O, pool or failover correlates with failures, pursue provider telemetry and reduce amplification before committing a DB performance patch. Do not label old data current on fallback. Normal repo CI is not a substitute for the pinned native evidence.

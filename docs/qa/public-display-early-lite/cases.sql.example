@@ -1,0 +1,456 @@
+-- Disposable synthetic data only. The harness refuses network or an external database.
+BEGIN;
+CREATE ROLE qa_citizen;
+CREATE ROLE qa_staff;
+CREATE TABLE public.doh_flood_routes(id text PRIMARY KEY, deleted_at timestamptz, is_active boolean, updated_at timestamptz, direction_meta jsonb, qa_restricted boolean);
+CREATE TABLE public.doh_detour_routes(id text PRIMARY KEY, flood_id_ref text, is_active boolean, updated_at timestamptz, deleted_at timestamptz, qa_restricted boolean);
+CREATE TABLE public.doh_timeline_updates(id text PRIMARY KEY, flood_id_ref text, reported_at timestamptz);
+CREATE TABLE public.doh_mitigation_projects(project_id text PRIMARY KEY);
+CREATE TABLE public.doh_highway_layers(layer_id text PRIMARY KEY, layer_name text, color_hex text, line_width int, geojson_data jsonb, geojson_display jsonb, is_visible boolean, metadata jsonb, updated_at timestamptz, qa_restricted boolean);
+CREATE TABLE public.doh_offices(id text PRIMARY KEY,type text);
+CREATE TABLE public.doh_map_styles(style_key text PRIMARY KEY,style_data jsonb);
+CREATE TABLE public.doh_system_settings(setting_key text PRIMARY KEY,setting_value jsonb);
+CREATE TABLE public.doh_event_segments(event_id text,flood_id text);
+CREATE TABLE public.doh_event_detour_links(event_id text,detour_id text,recommendation text);
+GRANT SELECT ON public.doh_flood_routes,public.doh_detour_routes,public.doh_timeline_updates,public.doh_mitigation_projects,
+  public.doh_highway_layers,public.doh_offices,public.doh_map_styles,public.doh_system_settings TO qa_citizen,qa_staff;
+ALTER TABLE public.doh_flood_routes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.doh_detour_routes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.doh_highway_layers ENABLE ROW LEVEL SECURITY;
+CREATE POLICY flood_qa ON public.doh_flood_routes TO qa_citizen,qa_staff USING (NOT qa_restricted OR current_user='qa_staff');
+CREATE POLICY detour_qa ON public.doh_detour_routes TO qa_citizen,qa_staff USING (NOT qa_restricted OR current_user='qa_staff');
+CREATE POLICY highway_qa ON public.doh_highway_layers TO qa_citizen,qa_staff USING (NOT qa_restricted OR current_user='qa_staff');
+INSERT INTO public.doh_flood_routes VALUES
+ ('active-1',NULL,true,'2026-01-03','{"photos":[{"url":"qa-primary"},{"url":"qa-secondary"}],"keep":1}',false),
+ ('active-2',NULL,true,'2026-01-02','{"photos":[]}',false),
+ ('inactive',NULL,false,'2026-01-01','{"keep":"missing-photos"}',false),
+ ('null-status',NULL,NULL,'2026-01-04',NULL,false),
+ ('deleted','2026-01-01',true,'2026-01-05','{}',false),
+ ('staff-only',NULL,true,'2026-01-06','{"photos":[{"url":"qa-staff"}]}',true);
+INSERT INTO public.doh_detour_routes VALUES
+ ('by-link','missing',true,'2026-01-01',NULL,false),
+ ('by-legacy','active-1',true,'2026-01-02',NULL,false),
+ ('by-empty','',true,'2026-01-03',NULL,false),
+ ('by-null',NULL,true,'2026-01-04',NULL,false),
+ ('inactive-ref','inactive',true,'2026-01-05',NULL,false),
+ ('inactive-detour',NULL,false,'2026-01-06',NULL,false),
+ ('ref-deleted','deleted',true,'2026-01-07',NULL,false),
+ ('deleted-detour',NULL,true,'2026-01-08','2026-01-01',false),
+ ('staff-detour',NULL,true,'2026-01-09',NULL,true),
+ ('rejected-link','missing',true,'2026-01-10',NULL,false),
+ ('pending-inactive','missing',true,'2026-01-11',NULL,false),
+ ('hidden-ref','staff-only',true,'2026-01-12',NULL,false);
+INSERT INTO public.doh_event_segments VALUES ('event-live','active-1'),('event-inactive','inactive');
+INSERT INTO public.doh_event_detour_links VALUES ('event-live','by-link','PENDING'),('event-live','rejected-link','REJECTED'),('event-inactive','pending-inactive','PENDING');
+INSERT INTO public.doh_timeline_updates SELECT 't'||n,'active-1','2026-01-01'::timestamptz+n*'1 day'::interval FROM generate_series(1,63) AS n;
+INSERT INTO public.doh_timeline_updates VALUES ('inactive-t','inactive','2026-01-01'),('restricted-t','staff-only','2026-01-01'),('deleted-t','deleted','2026-01-01');
+INSERT INTO public.doh_highway_layers SELECT 'a-simplified','Highway A','#123456',4,
+ jsonb_build_object('type','LineString','coordinates',jsonb_agg(jsonb_build_array(6+n/1000000.0,101+(n%431)/1000.0))),
+ '{"type":"LineString","coordinates":[[6,101],[7,102]]}',true,'{"source":"fixture"}','2026-01-01',false
+ FROM generate_series(1,15000) AS n;
+INSERT INTO public.doh_highway_layers VALUES
+ ('b-fallback','Highway B',NULL,2,'{"fallback":true}',NULL,false,'{}','2026-01-02',false),
+ ('c-json-null','Highway C',NULL,3,'{"do_not_fallback":true}','null',true,NULL,'2026-01-03',false),
+ ('d-sql-null','Highway D',NULL,NULL,NULL,NULL,NULL,NULL,NULL,false),
+ ('e-private','Highway E',NULL,NULL,'{"private_raw":true}','{"private_display":true}',true,NULL,NULL,true);
+INSERT INTO public.doh_mitigation_projects VALUES ('p2'),('p1');
+INSERT INTO public.doh_offices VALUES ('o2','hq'),('o1','district');
+INSERT INTO public.doh_map_styles VALUES ('style','{"mode":"qa"}');
+INSERT INTO public.doh_system_settings VALUES ('setting','{"mode":"qa"}');
+
+CREATE OR REPLACE FUNCTION public.doh_get_system_data_rpc()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+    v_result JSONB;
+BEGIN
+    SELECT jsonb_build_object(
+        'updatedAt', NOW(),
+        'floodRoutes', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(f) ORDER BY f.is_active DESC, f.updated_at DESC), '[]'::jsonb)
+            FROM doh_flood_routes f WHERE f.deleted_at IS NULL
+        ),
+        'detourRoutes', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.updated_at DESC), '[]'::jsonb)
+            FROM doh_detour_routes d WHERE d.deleted_at IS NULL
+        ),
+        'timelineUpdates', (
+            SELECT COALESCE(jsonb_agg((to_jsonb(t) - 'doh_rn') ORDER BY t.reported_at DESC), '[]'::jsonb)
+            FROM (SELECT x.*, row_number() OVER (PARTITION BY x.flood_id_ref ORDER BY x.reported_at DESC) AS doh_rn FROM doh_timeline_updates x) t WHERE t.doh_rn <= 60
+        ),
+        'mitigationProjects', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.project_id ASC), '[]'::jsonb)
+            FROM doh_mitigation_projects p
+        ),
+        'highwayLayers', (
+            SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                'layer_id', l.layer_id,
+                'layer_name', l.layer_name,
+                'color_hex', l.color_hex,
+                'line_width', l.line_width,
+                'geojson_data', l.geojson_data,
+                'is_visible', l.is_visible, 'metadata', l.metadata,
+                'updated_at', l.updated_at
+            ) ORDER BY l.layer_id ASC), '[]'::jsonb)
+            FROM doh_highway_layers l
+        ),
+        'offices', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(o) ORDER BY o.type ASC, o.id ASC), '[]'::jsonb)
+            FROM doh_offices o
+        ),
+        'mapStyles', (
+            SELECT COALESCE(
+                jsonb_object_agg(s.style_key, s.style_data),
+                '{}'::jsonb
+            )
+            FROM doh_map_styles s
+        ),
+        'systemSettings', (
+            SELECT COALESCE(
+                jsonb_object_agg(st.setting_key, st.setting_value),
+                '{}'::jsonb
+            )
+            FROM doh_system_settings st
+        )
+    ) INTO v_result;
+
+    RETURN v_result;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.doh_get_system_data_display_rpc()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  base jsonb;
+BEGIN
+  base := public.doh_get_system_data_rpc();
+  IF base IS NULL THEN
+    RETURN base;
+  END IF;
+
+  -- 1. Light highway geometry for the public map (from 20261107000200)
+  IF jsonb_typeof(base->'highwayLayers') = 'array' THEN
+    base := jsonb_set(
+      base,
+      '{highwayLayers}',
+      COALESCE((
+        SELECT jsonb_agg(
+          CASE
+            WHEN d.geojson_display IS NOT NULL THEN jsonb_set(t.layer, '{geojson_data}', d.geojson_display)
+            ELSE t.layer
+          END
+          ORDER BY t.ord
+        )
+        FROM jsonb_array_elements(base->'highwayLayers') WITH ORDINALITY AS t(layer, ord)
+        LEFT JOIN public.doh_highway_layers d ON d.layer_id = t.layer->>'layer_id'
+      ), '[]'::jsonb)
+    );
+  END IF;
+
+  -- 2. Phase 4 Payload Optimization: Only include primary photo in direction_meta.photos
+  -- for the public initial payload to drastically reduce mobile payload size.
+  IF jsonb_typeof(base->'floodRoutes') = 'array' THEN
+    base := jsonb_set(
+      base,
+      '{floodRoutes}',
+      COALESCE((
+        SELECT jsonb_agg(
+          CASE
+            WHEN jsonb_typeof(t.flood->'direction_meta'->'photos') = 'array'
+                 AND jsonb_array_length(t.flood->'direction_meta'->'photos') > 1 THEN
+              jsonb_set(
+                t.flood,
+                '{direction_meta,photos}',
+                jsonb_build_array(t.flood->'direction_meta'->'photos'->0)
+              )
+            ELSE t.flood
+          END
+          ORDER BY t.ord
+        )
+        FROM jsonb_array_elements(base->'floodRoutes') WITH ORDINALITY AS t(flood, ord)
+      ), '[]'::jsonb)
+    );
+  END IF;
+
+  RETURN base;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.doh_get_public_system_data_display_rpc()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  base jsonb;
+BEGIN
+  base := public.doh_get_system_data_display_rpc();
+  IF base IS NULL THEN
+    RETURN base;
+  END IF;
+
+  IF jsonb_typeof(base->'floodRoutes') = 'array' THEN
+    base := jsonb_set(
+      base,
+      '{floodRoutes}',
+      COALESCE((
+        SELECT jsonb_agg(t.route ORDER BY t.ord)
+        FROM jsonb_array_elements(base->'floodRoutes') WITH ORDINALITY AS t(route, ord)
+        WHERE COALESCE((t.route->>'is_active')::boolean, false)
+      ), '[]'::jsonb)
+    );
+  END IF;
+
+  IF jsonb_typeof(base->'detourRoutes') = 'array' THEN
+    base := jsonb_set(
+      base,
+      '{detourRoutes}',
+      COALESCE((
+        SELECT jsonb_agg(t.route ORDER BY t.ord)
+        FROM jsonb_array_elements(base->'detourRoutes') WITH ORDINALITY AS t(route, ord)
+        WHERE COALESCE((t.route->>'is_active')::boolean, false)
+          AND (
+            public.doh_detour_has_active_event_link(t.route->>'id', true)
+            OR NULLIF(t.route->>'flood_id_ref', '') IS NULL
+            OR EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(base->'floodRoutes') AS active(route)
+              WHERE active.route->>'id' = t.route->>'flood_id_ref'
+            )
+          )
+      ), '[]'::jsonb)
+    );
+  END IF;
+
+  IF jsonb_typeof(base->'timelineUpdates') = 'array' THEN
+    base := jsonb_set(
+      base,
+      '{timelineUpdates}',
+      COALESCE((
+        SELECT jsonb_agg(t.item ORDER BY t.ord)
+        FROM jsonb_array_elements(base->'timelineUpdates') WITH ORDINALITY AS t(item, ord)
+        WHERE EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(base->'floodRoutes') AS active(route)
+          WHERE active.route->>'id' = t.item->>'flood_id_ref'
+        )
+      ), '[]'::jsonb)
+    );
+  END IF;
+
+  RETURN base;
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION public.doh_detour_has_active_event_link(p_detour_id text, p_require_active_flood boolean DEFAULT false)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.doh_event_detour_links l
+    JOIN public.doh_event_segments s ON s.event_id = l.event_id
+    JOIN public.doh_flood_routes f ON f.id = s.flood_id
+    WHERE l.detour_id = p_detour_id
+      AND l.recommendation IN ('PENDING', 'RECOMMENDED')
+      AND f.deleted_at IS NULL
+      AND (NOT p_require_active_flood OR f.is_active IS TRUE)
+  );
+$function$;
+GRANT EXECUTE ON FUNCTION public.doh_get_system_data_rpc(),public.doh_get_system_data_display_rpc(),public.doh_get_public_system_data_display_rpc(),public.doh_detour_has_active_event_link(text,boolean) TO qa_citizen,qa_staff;
+CREATE TEMP TABLE baseline(role_label text PRIMARY KEY, full_payload jsonb, display_payload jsonb, public_payload jsonb);
+GRANT INSERT,SELECT ON baseline TO qa_citizen,qa_staff;
+CREATE TEMP TABLE fn_catalog AS SELECT p.proname,(to_jsonb(p)-'prosrc') AS fixed_catalog,md5(p.prosrc) AS body_md5 FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid
+ WHERE n.nspname='public' AND p.proname IN ('doh_get_system_data_rpc','doh_get_system_data_display_rpc','doh_get_public_system_data_display_rpc','doh_detour_has_active_event_link');
+SET LOCAL ROLE qa_citizen;
+INSERT INTO baseline VALUES(current_user,public.doh_get_system_data_rpc(),public.doh_get_system_data_display_rpc(),public.doh_get_public_system_data_display_rpc());
+RESET ROLE;
+SET LOCAL ROLE qa_staff;
+INSERT INTO baseline VALUES(current_user,public.doh_get_system_data_rpc(),public.doh_get_system_data_display_rpc(),public.doh_get_public_system_data_display_rpc());
+RESET ROLE;
+
+CREATE OR REPLACE FUNCTION public.doh_get_system_data_display_rpc()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  base jsonb;
+BEGIN
+    SELECT jsonb_build_object(
+        'updatedAt', NOW(),
+        'floodRoutes', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(f) ORDER BY f.is_active DESC, f.updated_at DESC), '[]'::jsonb)
+            FROM doh_flood_routes f WHERE f.deleted_at IS NULL
+        ),
+        'detourRoutes', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.updated_at DESC), '[]'::jsonb)
+            FROM doh_detour_routes d WHERE d.deleted_at IS NULL
+        ),
+        'timelineUpdates', (
+            SELECT COALESCE(jsonb_agg((to_jsonb(t) - 'doh_rn') ORDER BY t.reported_at DESC), '[]'::jsonb)
+            FROM (SELECT x.*, row_number() OVER (PARTITION BY x.flood_id_ref ORDER BY x.reported_at DESC) AS doh_rn FROM doh_timeline_updates x) t WHERE t.doh_rn <= 60
+        ),
+        'mitigationProjects', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(p) ORDER BY p.project_id ASC), '[]'::jsonb)
+            FROM doh_mitigation_projects p
+        ),
+        'highwayLayers', (
+            SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                'layer_id', l.layer_id,
+                'layer_name', l.layer_name,
+                'color_hex', l.color_hex,
+                'line_width', l.line_width,
+                'geojson_data', COALESCE(l.geojson_display, to_jsonb(l.geojson_data)),
+                'is_visible', l.is_visible, 'metadata', l.metadata,
+                'updated_at', l.updated_at
+            ) ORDER BY l.layer_id ASC), '[]'::jsonb)
+            FROM doh_highway_layers l
+        ),
+        'offices', (
+            SELECT COALESCE(jsonb_agg(to_jsonb(o) ORDER BY o.type ASC, o.id ASC), '[]'::jsonb)
+            FROM doh_offices o
+        ),
+        'mapStyles', (
+            SELECT COALESCE(
+                jsonb_object_agg(s.style_key, s.style_data),
+                '{}'::jsonb
+            )
+            FROM doh_map_styles s
+        ),
+        'systemSettings', (
+            SELECT COALESCE(
+                jsonb_object_agg(st.setting_key, st.setting_value),
+                '{}'::jsonb
+            )
+            FROM doh_system_settings st
+        )
+    ) INTO base;
+
+  -- 2. Phase 4 Payload Optimization: Only include primary photo in direction_meta.photos
+  -- for the public initial payload to drastically reduce mobile payload size.
+  IF jsonb_typeof(base->'floodRoutes') = 'array' THEN
+    base := jsonb_set(
+      base,
+      '{floodRoutes}',
+      COALESCE((
+        SELECT jsonb_agg(
+          CASE
+            WHEN jsonb_typeof(t.flood->'direction_meta'->'photos') = 'array'
+                 AND jsonb_array_length(t.flood->'direction_meta'->'photos') > 1 THEN
+              jsonb_set(
+                t.flood,
+                '{direction_meta,photos}',
+                jsonb_build_array(t.flood->'direction_meta'->'photos'->0)
+              )
+            ELSE t.flood
+          END
+          ORDER BY t.ord
+        )
+        FROM jsonb_array_elements(base->'floodRoutes') WITH ORDINALITY AS t(flood, ord)
+      ), '[]'::jsonb)
+    );
+  END IF;
+
+  RETURN base;
+END
+$function$;
+DO $verify$
+BEGIN
+  IF (SELECT count(*) FROM fn_catalog) <> 4 OR EXISTS (
+    SELECT 1 FROM fn_catalog AS old JOIN pg_proc p ON p.proname=old.proname JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND (old.fixed_catalog IS DISTINCT FROM (to_jsonb(p)-'prosrc')
+      OR (p.proname<>'doh_get_system_data_display_rpc' AND old.body_md5 IS DISTINCT FROM md5(p.prosrc)))
+  ) THEN RAISE EXCEPTION 'unexpected routine metadata, ACL, invoker, original RPC or predicate change'; END IF;
+  BEGIN
+    INSERT INTO public.doh_highway_layers(layer_id) VALUES ('a-simplified');
+    RAISE EXCEPTION 'duplicate layer id accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.doh_highway_layers(layer_id) VALUES (NULL);
+    RAISE EXCEPTION 'NULL layer id accepted';
+  EXCEPTION WHEN not_null_violation THEN NULL;
+  END;
+END
+$verify$;
+
+SET LOCAL ROLE qa_citizen;
+DO $verify$
+DECLARE
+  before_payload jsonb;
+  p jsonb;
+  display jsonb;
+  full_data jsonb;
+BEGIN
+  SELECT public_payload INTO before_payload FROM baseline WHERE role_label=current_user;
+  p := public.doh_get_public_system_data_display_rpc();
+  display := public.doh_get_system_data_display_rpc();
+  full_data := public.doh_get_system_data_rpc();
+  IF before_payload IS DISTINCT FROM p OR
+     (SELECT display_payload FROM baseline WHERE role_label=current_user) IS DISTINCT FROM display OR
+     (SELECT full_payload FROM baseline WHERE role_label=current_user) IS DISTINCT FROM full_data
+  THEN RAISE EXCEPTION 'JSON equality (including arrays, timestamps, and metadata) failed for %',current_user; END IF;
+  IF p#>>'{highwayLayers,0,layer_id}' <> 'a-simplified'
+     OR p#>'{highwayLayers,0,geojson_data,coordinates,1}' IS DISTINCT FROM '[7,102]'::jsonb
+     OR p#>'{highwayLayers,1,geojson_data}' IS DISTINCT FROM '{"fallback":true}'::jsonb
+     OR p#>'{highwayLayers,2,geojson_data}' IS DISTINCT FROM 'null'::jsonb
+     OR p#>'{highwayLayers,3,geojson_data}' IS DISTINCT FROM 'null'::jsonb
+     OR jsonb_array_length(full_data#>'{highwayLayers,0,geojson_data,coordinates}') IS DISTINCT FROM 15000
+     OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'floodRoutes') AS x WHERE x->>'id'='active-1' AND jsonb_array_length(x#>'{direction_meta,photos}')=1)
+     OR (SELECT count(*) FROM jsonb_array_elements(p->'timelineUpdates') x WHERE x->>'flood_id_ref'='active-1') <> 60
+     OR EXISTS(SELECT 1 FROM jsonb_array_elements(p->'detourRoutes') x WHERE x->>'id' IN ('inactive-ref','inactive-detour','ref-deleted','deleted-detour','rejected-link','pending-inactive'))
+     OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'detourRoutes') x WHERE x->>'id'='by-link')
+  THEN RAISE EXCEPTION 'explicit contract failure for %',current_user; END IF;
+  IF (current_user='qa_staff') IS DISTINCT FROM (p#>>'{highwayLayers,4,layer_id}' IS NOT NULL) OR
+     (current_user='qa_staff') IS DISTINCT FROM EXISTS(SELECT 1 FROM jsonb_array_elements(p->'floodRoutes') x WHERE x->>'id'='staff-only')
+  THEN RAISE EXCEPTION 'RLS visibility changed for %',current_user; END IF;
+END
+$verify$;
+RESET ROLE;
+SET LOCAL ROLE qa_staff;
+DO $verify$
+DECLARE
+  before_payload jsonb;
+  p jsonb;
+  display jsonb;
+  full_data jsonb;
+BEGIN
+  SELECT public_payload INTO before_payload FROM baseline WHERE role_label=current_user;
+  p := public.doh_get_public_system_data_display_rpc();
+  display := public.doh_get_system_data_display_rpc();
+  full_data := public.doh_get_system_data_rpc();
+  IF before_payload IS DISTINCT FROM p OR
+     (SELECT display_payload FROM baseline WHERE role_label=current_user) IS DISTINCT FROM display OR
+     (SELECT full_payload FROM baseline WHERE role_label=current_user) IS DISTINCT FROM full_data
+  THEN RAISE EXCEPTION 'JSON equality (including arrays, timestamps, and metadata) failed for %',current_user; END IF;
+  IF p#>>'{highwayLayers,0,layer_id}' <> 'a-simplified'
+     OR p#>'{highwayLayers,0,geojson_data,coordinates,1}' IS DISTINCT FROM '[7,102]'::jsonb
+     OR p#>'{highwayLayers,1,geojson_data}' IS DISTINCT FROM '{"fallback":true}'::jsonb
+     OR p#>'{highwayLayers,2,geojson_data}' IS DISTINCT FROM 'null'::jsonb
+     OR p#>'{highwayLayers,3,geojson_data}' IS DISTINCT FROM 'null'::jsonb
+     OR jsonb_array_length(full_data#>'{highwayLayers,0,geojson_data,coordinates}') IS DISTINCT FROM 15000
+     OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'floodRoutes') AS x WHERE x->>'id'='active-1' AND jsonb_array_length(x#>'{direction_meta,photos}')=1)
+     OR (SELECT count(*) FROM jsonb_array_elements(p->'timelineUpdates') x WHERE x->>'flood_id_ref'='active-1') <> 60
+     OR EXISTS(SELECT 1 FROM jsonb_array_elements(p->'detourRoutes') x WHERE x->>'id' IN ('inactive-ref','inactive-detour','ref-deleted','deleted-detour','rejected-link','pending-inactive'))
+     OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p->'detourRoutes') x WHERE x->>'id'='by-link')
+  THEN RAISE EXCEPTION 'explicit contract failure for %',current_user; END IF;
+  IF (current_user='qa_staff') IS DISTINCT FROM (p#>>'{highwayLayers,4,layer_id}' IS NOT NULL) OR
+     (current_user='qa_staff') IS DISTINCT FROM EXISTS(SELECT 1 FROM jsonb_array_elements(p->'floodRoutes') x WHERE x->>'id'='staff-only')
+  THEN RAISE EXCEPTION 'RLS visibility changed for %',current_user; END IF;
+END
+$verify$;
+RESET ROLE;
+SELECT 'verified exact public/admin/display JSON, timestamps, ACL, RLS, geometry null/fallback, photo and active-linked timeline contracts' AS result;
+ROLLBACK;
