@@ -1,4 +1,5 @@
 "use client";
+import { resolveAdminOwnerDetourEntry } from "@/lib/admin-owner-detour-entry";
 
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import { compareFloodReferences, floodReferenceLabel } from "@/lib/flood-reference-options";
@@ -133,6 +134,8 @@ export function DetourManagementTab({
   }, [filteredDetours, isMapRegistryNarrowed, onMapRouteIdsChange]);
 
 
+  const ownerEditor = resolveAdminOwnerDetourEntry(process.env.NEXT_PUBLIC_HDMS_OWNER_SPLIT_EDITOR_READY_ORIGIN);
+
   return (
     <div>
       <section className={`${workspace.registry} space-y-3`} aria-label="งานจัดการเส้นทางเลี่ยง">
@@ -153,6 +156,10 @@ export function DetourManagementTab({
             className={`${workspace.primary} flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold`}>
             <Plus className="size-4" aria-hidden="true" /> วาดทางเลี่ยงใหม่บนแผนที่
           </button>
+          {ownerEditor && <a href={ownerEditor} target="_top" rel="noreferrer" referrerPolicy="no-referrer"
+            className="inline-flex min-h-11 items-center rounded-xl border border-surface bg-surface-card px-3.5 text-xs font-bold text-slate-100 underline underline-offset-2 focus-visible:outline focus-visible:outline-2">
+            เปิดฟอร์มทางเลี่ยงแยกฝั่ง (ส่วนตัว)
+          </a>}
         </div>
 
       {/* 2. Top Action Bar: Search, Filters & Buttons */}
