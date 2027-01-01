@@ -94,7 +94,7 @@ interface AdminConsoleProps {
   onDetourTurnMarkersChange?: (points: import("@/lib/detour-turn-preview").DetourTurnPoint[]) => void;
   onFocusCoordinates?: (coords: [number, number]) => void;
   onToast: (msg: string) => void;
-  setIncomingGisLines?: (lines: [number, number][][]) => void;
+  setIncomingGisLines?: (lines: [number, number][][], referenceOnly?: boolean) => void;
   setDraftPickMarkers?: React.Dispatch<React.SetStateAction<Array<{ lat: number; lon: number; label: string; mode: string }>>>;
   onOfficeEditModeChange?: (officeId: string | null) => void;
   vertexEvent?: VertexEditEvent | null;

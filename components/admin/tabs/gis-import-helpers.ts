@@ -15,6 +15,25 @@ export function formatKilometerPost(value: unknown): string {
   return `${Math.floor(meters / 1000)}+${String(meters % 1000).padStart(3, "0")}`;
 }
 
+// Registry display must not use edit-form defaults or invent a route number.
+export function highwayRegistryDisplay(
+  properties: Record<string, unknown>,
+  metadata?: { responsibleOffice?: unknown; lanes?: unknown; surface?: unknown },
+) {
+  const recorded = (...values: unknown[]) => values
+    .map(value => typeof value === "string" || (typeof value === "number" && Number.isFinite(value))
+      ? String(value).trim() : "")
+    .find(value => value && value !== "-") ?? "";
+  return {
+    routeNo: recorded(properties.route_no, properties.route_code, properties.ROAD_NO, properties.route, properties.code)
+      .replace(/^ทล\.\s*/, ""),
+    sectionName: recorded(properties.section_name, properties.route_name, properties.ROAD_NAME, properties.section, properties.name),
+    responsibleOffice: recorded(properties.responsible_office, metadata?.responsibleOffice),
+    lanes: recorded(properties.lanes, metadata?.lanes),
+    surface: recorded(properties.surface, metadata?.surface),
+  };
+}
+
 export function normalizeSurface(value: unknown): string {
   const surface = String(value ?? "").toLowerCase();
   if (surface.includes("conc") || surface.includes("pcc") || surface.includes("concrete")) return "Conc.";

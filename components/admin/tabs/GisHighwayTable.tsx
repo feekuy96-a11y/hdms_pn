@@ -51,6 +51,10 @@ export function GisHighwayTable({
     return groupHighwayFeatures(systemData.highwayLayers || []);
   }, [systemData.highwayLayers]);
 
+  const registryByFeature = useMemo(
+    () => new Map(allHighwayFeatures.map(item => [`${item.layerId}:${item.featureIdx}`, item.registry])),
+    [allHighwayFeatures],
+  );
   const [routeSearch, setRouteSearch] = useState("");
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(new Set());
   const [highwayFilterVisibility, setHighwayFilterVisibility] = useState<"ALL" | "VISIBLE" | "HIDDEN">("ALL");
@@ -62,12 +66,11 @@ export function GisHighwayTable({
   const availableOffices = useMemo(() => {
     const set = new Set<string>();
     highwaySectionGroups.forEach((g) => {
-      if (g.responsibleOffice && g.responsibleOffice.trim()) {
-        set.add(g.responsibleOffice.trim());
-      }
+      const office = registryByFeature.get(`${g.layerId}:${g.branches[0]?.featureIdx}`)?.responsibleOffice;
+      if (office) set.add(office);
     });
     return Array.from(set).sort();
-  }, [highwaySectionGroups]);
+  }, [highwaySectionGroups, registryByFeature]);
 
   const toggleGroupExpand = (groupId: string) => {
     setExpandedGroupIds((prev) => {
@@ -104,23 +107,24 @@ export function GisHighwayTable({
       if (highwayFilterType === "MAIN" && group.highwayType !== "MAIN_HIGHWAY") return false;
       if (highwayFilterType === "SECONDARY" && group.highwayType !== "SECOND_HIGHWAY") return false;
 
-      // 3. Responsible Office filter
-      if (highwayFilterOffice !== "ALL" && group.responsibleOffice !== highwayFilterOffice) return false;
+      // 3. Responsible Office filter follows the recorded summary, not edit defaults.
+      const recorded = registryByFeature.get(`${group.layerId}:${group.branches[0]?.featureIdx}`);
+      if (highwayFilterOffice !== "ALL" && recorded?.responsibleOffice !== highwayFilterOffice) return false;
 
       // 4. Text Search
       if (!query) return true;
       const fields = [
-        group.routeNo,
-        group.sectionName,
+        recorded?.routeNo,
+        recorded?.sectionName,
         group.kmStart,
         group.kmEnd,
-        group.responsibleOffice,
+        recorded?.responsibleOffice,
         group.highwayType === "MAIN_HIGHWAY" ? "ทางหลวงสายหลัก" : "ทางหลวงสายรอง",
         ...group.branches.map((b) => b.branchLabel),
       ];
-      return fields.some((val) => String(val).toLocaleLowerCase("th").includes(query));
+      return fields.some((val) => String(val ?? "").toLocaleLowerCase("th").includes(query));
     });
-  }, [highwaySectionGroups, deferredRouteSearch, highwayFilterVisibility, highwayFilterType, highwayFilterOffice]);
+  }, [highwaySectionGroups, registryByFeature, deferredRouteSearch, highwayFilterVisibility, highwayFilterType, highwayFilterOffice]);
 
   // Export Highway Specs CSV
   const handleExportHighwaySpecsCSV = () => {
@@ -339,6 +343,7 @@ export function GisHighwayTable({
         highwaySectionGroups={highwaySectionGroups}
         allHighwayFeatures={allHighwayFeatures}
         matchingHighwayGroups={matchingHighwayGroups}
+        registryByFeature={registryByFeature}
         handleExportHighwayGis={handleExportHighwayGis}
         setEditingRouteSpecs={setEditingRouteSpecs}
         offices={offices}

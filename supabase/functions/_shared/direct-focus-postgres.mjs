@@ -18,13 +18,14 @@ left join hdms_focus_direct.slot s using(route_id,direction)
 left join hdms_focus_direct.receipt r on r.route_id=k.route_id and r.direction=k.direction
  and r.slot_id=s.slot_id
 `;
-const insertSlot=`insert into hdms_focus_direct.slot(route_id,direction,slot_id,slot_version,batch) values($1,$2,$3,1,$4::jsonb)
+// Bind already-serialized JSON as text so postgres.js does not encode it again.
+const insertSlot=`insert into hdms_focus_direct.slot(route_id,direction,slot_id,slot_version,batch) values($1,$2,$3,1,$4::text::jsonb)
  on conflict(route_id,direction) do nothing returning slot_version`;
-const updateSlot=`update hdms_focus_direct.slot set slot_version=slot_version+1,batch=$4::jsonb
+const updateSlot=`update hdms_focus_direct.slot set slot_version=slot_version+1,batch=$4::text::jsonb
  where route_id=$1 and direction=$2 and slot_id=$3 and slot_version=$5 returning slot_version`;
-const insertReceipt=`insert into hdms_focus_direct.receipt(route_id,direction,slot_id,receipt_version,receipt) values($1,$2,$3,1,$4::jsonb)
+const insertReceipt=`insert into hdms_focus_direct.receipt(route_id,direction,slot_id,receipt_version,receipt) values($1,$2,$3,1,$4::text::jsonb)
  on conflict(route_id,direction) do nothing returning receipt_version`;
-const updateReceipt=`update hdms_focus_direct.receipt set receipt_version=receipt_version+1,receipt=$4::jsonb
+const updateReceipt=`update hdms_focus_direct.receipt set receipt_version=receipt_version+1,receipt=$4::text::jsonb
  where route_id=$1 and direction=$2 and slot_id=$3 and receipt_version=$5 returning receipt_version`;
 const row=async(tx,sql,parameters)=>(await tx.query(sql,parameters)).rows[0]??null;
 

@@ -434,6 +434,15 @@ export function resolveFloodWaterReading(meta: unknown, value: unknown): { known
   return { known, confirmedZero: known && Number(value) === 0 };
 }
 
+/** Current flood surfaces exclude inactive and confirmed dry segments, not unknown readings. */
+export function isCurrentFloodReport(route: {
+  is_active?: boolean | null;
+  direction_meta?: unknown;
+  water_level_cm?: unknown;
+}): boolean {
+  return Boolean(route.is_active) && !resolveFloodWaterReading(route.direction_meta, route.water_level_cm).confirmedZero;
+}
+
 /**
  * อ่านและแปลง direction_meta ของ Flood Route ให้อยู่ในโครงสร้างมาตรฐาน Phase 2
  */

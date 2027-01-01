@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SystemDataPayload } from "@/db/default-data";
 import { updateHighwayLayerAction } from "@/app/actions/doh-actions";
 import type { EditingGeometryState } from "@/components/admin/tabs/GisHighwayModals";
+import { clipHighwayReference } from "@/lib/clip-highway-reference";
 import { lineCoordinates } from "@/components/admin/tabs/gis-import-helpers";
 import { analyzeCarriagewaySeparation, calculateRoadSnappedRoute } from "@/lib/gis-utils";
 import {
@@ -32,7 +33,7 @@ export interface UseHighwayGeometryEditorParams {
   onDataRefresh: (data?: any) => Promise<any> | void;
   onToast: (msg: string) => void;
   showSuccessModal: (title: string, message: string) => void;
-  setIncomingGisLines?: (lines: [number, number][][]) => void;
+  setIncomingGisLines?: (lines: [number, number][][], referenceOnly?: boolean) => void;
   setAdminPickMode: (mode: string | null) => void;
   pickedCoordinate?: { lat: number; lon: number; mode: string; ts?: number } | null;
   draftCoordinates: [number, number][];
@@ -89,6 +90,11 @@ export function useHighwayGeometryEditor({
     originalCoordinates: [number, number][];
   } | null>(null);
   const [isSnappingGeometry, setIsSnappingGeometry] = useState(false);
+  const [referencePreview, setReferencePreview] = useState<{
+    edit: NonNullable<typeof editingGeometry>;
+    layers: SystemDataPayload["highwayLayers"];
+    line: LonLat[];
+  } | null>(null);
 
   // Item 2: Road Structure & Directional Arrow Metadata for GIS Line Generation
   const [carriagewayStructure, setCarriagewayStructure] = useState<
@@ -259,17 +265,21 @@ export function useHighwayGeometryEditor({
     }
   }, [vertexEvent?.seq]);
 
+  const activeReference = editorMode === "road" && referencePreview?.edit === editingGeometry &&
+    referencePreview?.layers === systemData.highwayLayers ? referencePreview?.line : undefined;
+
   useEffect(() => {
     if (editingGeometry) {
       const lines: [number, number][][] = [draftCoordinates];
       if (splitRemainder && splitRemainder.length >= 2) lines.push(splitRemainder);
       if (carriagewayStructure === "DUAL_CARRIAGEWAY" && dualReverseCoords.length >= 2) lines.push(dualReverseCoords);
-      setIncomingGisLines?.(lines);
+      setIncomingGisLines?.(activeReference ? [activeReference] : lines, Boolean(activeReference));
       setDraftReverseCoordinates?.(carriagewayStructure === "DUAL_CARRIAGEWAY" ? dualReverseCoords : []);
     } else {
       setIncomingGisLines?.([]);
     }
   }, [
+    activeReference,
     editingGeometry,
     draftCoordinates,
     splitRemainder,
@@ -278,6 +288,10 @@ export function useHighwayGeometryEditor({
     setIncomingGisLines,
     setDraftReverseCoordinates,
   ]);
+
+  useEffect(() => () => {
+    if (activeReference) setIncomingGisLines?.([]);
+  }, [activeReference, setIncomingGisLines]);
 
   // Nearest other routes of the same layer (by distance between line ends) that can be joined.
   const firstCoordLon = draftCoordinates[0]?.[0];
@@ -388,6 +402,23 @@ export function useHighwayGeometryEditor({
     onToast(
       'เปิดตัวแก้ไขแนวถนนแล้ว เลือกพิกัดบนแผนที่หรือกรอกพิกัดเองได้ (สลับเป็น "วาด/แก้ไขอิสระ" เพื่อลากจุดเอง)'
     );
+  };
+
+  const toggleReferencePreview = () => {
+    if (!editingGeometry || isSnappingGeometry) return;
+    if (activeReference) {
+      setReferencePreview(null);
+      return;
+    }
+    const geometry = (systemData.highwayLayers || []).find(layer => layer.layer_id === editingGeometry.layerId)
+      ?.geojson_data?.features?.[editingGeometry.featureIdx]?.geometry;
+    const line = geometry?.type === "LineString"
+      ? clipHighwayReference(lineCoordinates(geometry), editingGeometry.start, editingGeometry.end) : null;
+    if (!line) {
+      onToast("ใช้แนวอ้างอิงไม่ได้: เลือกแนวเส้นต่อเนื่องและปัก A/B ให้ใกล้เส้นที่เลือก");
+      return;
+    }
+    setReferencePreview({ edit: editingGeometry, layers: systemData.highwayLayers, line });
   };
 
   const snapEditedGeometry = async () => {
@@ -509,7 +540,7 @@ export function useHighwayGeometryEditor({
   };
 
   const saveEditedGeometry = async () => {
-    if (!editingGeometry || draftCoordinates.length < 2) return;
+    if (activeReference || !editingGeometry || draftCoordinates.length < 2) return;
     const layer = (systemData.highwayLayers || []).find((item) => item.layer_id === editingGeometry.layerId);
     if (!layer?.geojson_data?.features?.[editingGeometry.featureIdx]) return;
     const geojson = JSON.parse(JSON.stringify(layer.geojson_data));
@@ -590,7 +621,7 @@ export function useHighwayGeometryEditor({
   };
 
   const exportEditedGeometry = (format: "geojson" | "kml") => {
-    if (!editingGeometry || draftCoordinates.length < 2) return;
+    if (activeReference || !editingGeometry || draftCoordinates.length < 2) return;
     const feature = (systemData.highwayLayers || []).find((layer) => layer.layer_id === editingGeometry.layerId)
       ?.geojson_data?.features?.[editingGeometry.featureIdx];
     const props = feature?.properties || {};
@@ -644,6 +675,8 @@ export function useHighwayGeometryEditor({
     closeGeometryEditor,
     switchEditorMode,
     snapEditedGeometry,
+    showingReferencePreview: Boolean(activeReference),
+    toggleReferencePreview,
     removeGeometryWaypoint,
     exportEditedGeometry,
     restoreOriginalGeometry,

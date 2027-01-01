@@ -3,11 +3,11 @@ import { expect, test, type Page } from "@playwright/test";
 const base = process.env.BASE_PATH || "";
 const date = "2026-11-25T07:20:00.000Z";
 const geometry = (i: number) => [[101.23 + i * .02, 6.85 + i * .007], [101.236 + i * .02, 6.854 + i * .007]];
-const flood = (id: string, route: string, i: number, traffic: string, water = 30) => {
+const flood = (id: string, route: string, i: number, traffic: string, water = 30, waterLevelKnown?: boolean) => {
   const coords = geometry(i);
   return { id, route_no: route, section_name: "ช่วงทดสอบ " + id, km_start: "10+000", km_end: "11+000",
     lon_start: coords[0][0], lat_start: coords[0][1], lon_end: coords[1][0], lat_end: coords[1][1],
-    coordinates_json: coords, water_level_cm: water, traffic_status: traffic, direction_meta: { eventId: id },
+    coordinates_json: coords, water_level_cm: water, traffic_status: traffic, direction_meta: { eventId: id, waterLevelKnown },
     is_active: true, updated_at: date };
 };
 const detour = (id: string, route: string, linked: string, i: number) => {
@@ -93,6 +93,42 @@ test("citizen map totals and sidebar report summaries follow query, status and r
   await closeSearch();
   await expect(bar.getByRole("button", { name: "น้ำท่วม 3 จุด", exact: true })).toBeVisible();
   await expect(bar.getByRole("button", { name: "ทางเลี่ยง 2 เส้นทาง", exact: true })).toBeVisible();
+});
+
+test("the map status filter excludes confirmed zero without hiding it from road reports", async ({ page, baseURL, isMobile }) => {
+  await open(page, baseURL!, isMobile ? 390 : 1440, {
+    ...data,
+    detourRoutes: [],
+    floodRoutes: [
+      flood("positive", "42", 1, "PASSABLE", 20),
+      flood("unknown", "42", 0, "PASSABLE", 0, false),
+      flood("confirmed-zero", "43", 2, "PASSABLE", 0, true),
+      { ...flood("inactive", "44", 3, "PASSABLE", 20), is_active: false },
+    ],
+  });
+  const map = page.locator("[data-hdms-map]");
+  const actions = map.locator("[data-citizen-status-actions]");
+  await expect(actions.getByRole("button", { name: "น้ำท่วม 2 จุด", exact: true })).toBeVisible();
+  const openReports = () => actions.getByRole("button", { name: "ค้นหาถนน", exact: true }).click();
+  const list = isMobile ? page.getByRole("dialog", { name: "รายการสายทางและจุดเฝ้าระวัง" }) : page.locator(".citizen-sidebar");
+  const closeReports = async () => { if (isMobile) await list.getByRole("button", { name: "ปิดรายการสายทาง" }).click(); };
+
+  await openReports();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ confirmed-zero$/)).toBeVisible();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ inactive$/)).toHaveCount(0);
+  await closeReports();
+
+  await actions.getByRole("button", { name: "น้ำท่วม 2 จุด", exact: true }).click();
+  await map.locator('[data-map-flood-status="PASSABLE"]').click();
+  if (isMobile) await openReports();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ positive$/)).toBeVisible();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ unknown$/)).toBeVisible();
+  await expect(list.getByText(/ช่วงทดสอบ (?:confirmed-zero|inactive)/)).toHaveCount(0);
+  await closeReports();
+
+  await map.getByRole("button", { name: "ล้างตัวกรองสถานะ", exact: true }).click();
+  if (isMobile) await openReports();
+  await expect(list.getByText(/ตอน ช่วงทดสอบ confirmed-zero$/)).toBeVisible();
 });
 
 test("three map shortcuts remain in one reachable row with three-digit counts", async ({ page, baseURL, isMobile }) => {

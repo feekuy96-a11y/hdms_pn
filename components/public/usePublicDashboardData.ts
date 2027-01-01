@@ -63,6 +63,8 @@ export function usePublicDashboardData({
   const previousDataFingerprint = useRef<string>("");
   const [floodAlbums, setFloodAlbums] = useState<Record<string, PublicFloodAlbum>>({});
   const floodAlbumCache = useRef(new Map<string, PublicFloodAlbum>());
+  const requestedFloodAlbumId = useRef<string | null>(null);
+  const inlineFloodAlbumId = useRef<string | null>(null);
   const [diskSnapshot, setDiskSnapshot] = useState<ReturnType<typeof readPublicOfflineDisplay>>(null);
   useEffect(() => {
     if (!PUBLIC_OFFLINE) {
@@ -162,30 +164,36 @@ export function usePublicDashboardData({
     ];
   }, [systemData.floodRoutes]);
 
-  const detourRouteChips = useMemo(() => {
-    const counts = new Map<string, { label: string; count: number }>();
-    for (const detour of systemData.detourRoutes || []) {
-      if (!detour.is_active) continue;
-      const linked = getLinkedEventsForDetour(detour, systemData);
-      const labels =
-        linked.length > 0
-          ? linked.map((event) => ({ id: event.routeNo, label: `ทล.${event.routeNo}` }))
-          : [...`${detour.route_name || ""} ${detour.description || ""}`.matchAll(/(ปน\.(?:ถ\.)?\s*\d{1,5})/gi)].map(
-              (match) => ({ id: match[1].replace(/\s+/g, ""), label: match[1].replace(/\s+/g, "") })
-            );
-      for (const item of labels) {
-        const current = counts.get(item.id);
-        counts.set(item.id, { label: item.label, count: (current?.count || 0) + 1 });
+  // Build detour chips only when requested, once per data snapshot.
+  const getDetourRouteChips = useMemo(() => {
+    let chips: typeof floodRouteChips | undefined;
+    return () => {
+      if (chips) return chips;
+      const counts = new Map<string, { label: string; count: number }>();
+      for (const detour of systemData.detourRoutes || []) {
+        if (!detour.is_active) continue;
+        const linked = getLinkedEventsForDetour(detour, systemData);
+        const labels =
+          linked.length > 0
+            ? linked.map((event) => ({ id: event.routeNo, label: `ทล.${event.routeNo}` }))
+            : [...`${detour.route_name || ""} ${detour.description || ""}`.matchAll(/(ปน\.(?:ถ\.)?\s*\d{1,5})/gi)].map(
+                (match) => ({ id: match[1].replace(/\s+/g, ""), label: match[1].replace(/\s+/g, "") })
+              );
+        for (const item of labels) {
+          const current = counts.get(item.id);
+          counts.set(item.id, { label: item.label, count: (current?.count || 0) + 1 });
+        }
       }
-    }
-    const sorted = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b, "th", { numeric: true }));
-    return [
-      { id: "ALL", label: "ทุกสายทาง", count: (systemData.detourRoutes || []).filter((route) => route.is_active).length },
-      ...sorted.map(([id, item]) => ({ id, ...item })),
-    ];
+      const sorted = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b, "th", { numeric: true }));
+      chips = [
+        { id: "ALL", label: "ทุกสายทาง", count: (systemData.detourRoutes || []).filter((route) => route.is_active).length },
+        ...sorted.map(([id, item]) => ({ id, ...item })),
+      ];
+      return chips;
+    };
   }, [systemData]);
 
-  const routeChips = sidebarTab === "FLOOD" ? floodRouteChips : detourRouteChips;
+  const routeChips = sidebarTab === "FLOOD" ? floodRouteChips : getDetourRouteChips();
   useEffect(() => {
     if (!routeChips.some((chip) => chip.id === selectedRouteFilter)) setSelectedRouteFilter("ALL");
   }, [routeChips, selectedRouteFilter, setSelectedRouteFilter]);
@@ -237,11 +245,29 @@ export function usePublicDashboardData({
   // On-demand load of full photo album (photos 1..4) without bloating initial page payload
   const loadFloodPhotosOnDemand = useCallback(
     (flood: FloodRoute) => {
-      const cached = floodAlbumCache.current.get(flood.id);
+      const id = flood.id;
+      requestedFloodAlbumId.current = id;
+      const cached = floodAlbumCache.current.get(id);
       if (cached && cached.status !== "failed") return;
       const save = (album: PublicFloodAlbum) => {
-        floodAlbumCache.current.set(flood.id, album);
-        setFloodAlbums((prev) => ({ ...prev, [flood.id]: album }));
+        const hasInlinePhotos = album.status === "photos" && album.photos.some(({ dataUrl }) => /^data:/i.test(dataUrl));
+        let discard: string | null = null;
+        if (hasInlinePhotos) {
+          // Retain at most one legacy inline album; late results must not replace the active one.
+          if (requestedFloodAlbumId.current !== id) discard = id;
+          else {
+            discard = inlineFloodAlbumId.current === id ? null : inlineFloodAlbumId.current;
+            inlineFloodAlbumId.current = id;
+          }
+        }
+        if (discard !== id) floodAlbumCache.current.set(id, album);
+        if (discard !== null) floodAlbumCache.current.delete(discard);
+        setFloodAlbums((prev) => {
+          const next = { ...prev };
+          if (discard !== id) next[id] = album;
+          if (discard !== null) delete next[discard];
+          return next;
+        });
       };
       save({ status: "loading" });
       void (async () => {

@@ -36,7 +36,7 @@ import {
   isDetourDirectionAllowed,
 } from "@/lib/detour-presentation";
 import { getHighwayIdsForDetour, getLinkedEventsForDetour } from "@/lib/event-detour-links";
-import { parseFloodDirectionMeta } from "@/lib/flood-event-schema";
+import { isCurrentFloodReport, parseFloodDirectionMeta } from "@/lib/flood-event-schema";
 import { type StatusColor } from "@/lib/traffic-presentation";
 
 import { SituationSummary } from "@/components/public/SituationSummary";
@@ -128,7 +128,7 @@ export default function HomePage() {
     setMapPassability("ALL");
   };
   const matchFloodPassability = useMemo(() => mapPassability === "ALL"
-    ? undefined : (route: FloodRoute) => recordedPassability(route) === mapPassability, [mapPassability]);
+    ? undefined : (route: FloodRoute) => isCurrentFloodReport(route) && recordedPassability(route) === mapPassability, [mapPassability]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<"FLOOD" | "DETOUR">("FLOOD");
   const [detourModal, setDetourModal] = useState<{ id: string; endpointDirection?: GisFocusDirection } | null>(null);
@@ -283,6 +283,13 @@ export default function HomePage() {
   const timeFormatter = new Intl.DateTimeFormat("th-TH", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Bangkok" });
   const fetchedAtLabel = dataUpdatedAt > 0 ? timeFormatter.format(dataUpdatedAt) : null;
   const latestReportLabel = latestReportMs !== null ? timeFormatter.format(latestReportMs) : null;
+  const sidebarReadStatus = <>
+    {readState !== "ready" && <p className="text-xs text-slate-300" role="status">{PUBLIC_READ_MESSAGES[readState]}</p>}
+    {fetchedAtLabel && <p className="text-xs text-slate-300">
+      ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)
+      {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุดจากทุกจุด {latestReportLabel} น.</>}
+    </p>}
+  </>;
   const savedDisplayLabel = showingSavedDisplay && fetchedAtLabel
     ? `ข้อมูลที่บันทึกไว้เมื่อ ${fetchedAtLabel} น. ไม่ใช่สถานการณ์ปัจจุบัน โปรดตรวจสอบก่อนเดินทาง` : null;
   const showCounts = readState === "ready" || (readState === "stale" && (systemData.floodRoutes.length > 0 || systemData.detourRoutes.length > 0));
@@ -356,16 +363,15 @@ export default function HomePage() {
     return () => window.clearTimeout(timer);
   }, [showDossier, selectedFloodId]);
 
-  // Auto-synchronize fallback event advice direction to match the selected flood segment (per-route detours stay independent)
+  // Match fallback event advice to the flood segment; per-route detours stay independent.
+  const syncEventAdviceDirection = useCallback((flood: FloodRoute) => {
+    const { directionCode } = parseFloodDirectionMeta(flood.direction_meta, flood);
+    if (directionCode === "B_TO_A") setEventAdviceDirection("REVERSE");
+    else if (directionCode === "A_TO_B") setEventAdviceDirection("FORWARD");
+  }, []);
   useEffect(() => {
-    if (!selectedFlood) return;
-    const meta = parseFloodDirectionMeta(selectedFlood.direction_meta, selectedFlood);
-    if (meta.directionCode === "B_TO_A") {
-      setEventAdviceDirection("REVERSE");
-    } else if (meta.directionCode === "A_TO_B") {
-      setEventAdviceDirection("FORWARD");
-    }
-  }, [selectedFlood]);
+    if (selectedFlood) syncEventAdviceDirection(selectedFlood);
+  }, [selectedFlood, syncEventAdviceDirection]);
 
   const showMapList = (tab: "FLOOD" | "DETOUR") => {
     setSidebarTab(tab);
@@ -391,12 +397,7 @@ export default function HomePage() {
       preModalViewportRef.current = mapViewportApiRef.current?.getViewport() ?? null;
     }
     setSelectedFloodId(flood.id);
-    const meta = parseFloodDirectionMeta(flood.direction_meta, flood);
-    if (meta.directionCode === "B_TO_A") {
-      setEventAdviceDirection("REVERSE");
-    } else if (meta.directionCode === "A_TO_B") {
-      setEventAdviceDirection("FORWARD");
-    }
+    syncEventAdviceDirection(flood);
     setActivePhotoIdx(0);
     setDetourModal(null);
     setShowDossier(true);
@@ -406,7 +407,7 @@ export default function HomePage() {
       setFocusCoordinates([flood.lon_start, flood.lat_start]);
     }
     loadFloodPhotosOnDemand(flood);
-  }, [gisFocus.status, loadFloodPhotosOnDemand, setActivePhotoIdx, setEventAdviceDirection, setFocusCoordinates, setIsMobileDrawerOpen, setSelectedFloodId, setShowDossier, setDetourModal]);
+  }, [gisFocus.status, loadFloodPhotosOnDemand, setActivePhotoIdx, setFocusCoordinates, setIsMobileDrawerOpen, setSelectedFloodId, setShowDossier, setDetourModal, syncEventAdviceDirection]);
 
   useEffect(() => {
     if (publicShareHandled.current) return;
@@ -746,11 +747,7 @@ export default function HomePage() {
 
           {/* Incident & Detour Cards Scrollable List */}
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5 hdms-themed-scrollbar">
-            {readState !== "ready" && <p className="text-xs text-slate-300" role="status">{PUBLIC_READ_MESSAGES[readState]}</p>}
-            {fetchedAtLabel && <p className="text-xs text-slate-300">
-              ดึงข้อมูลสำเร็จล่าสุด {fetchedAtLabel} น. (เวลาโหลดเว็บ)
-              {latestReportLabel && <><br />เวลาอัปเดตรายงานล่าสุดจากทุกจุด {latestReportLabel} น.</>}
-            </p>}
+            {sidebarReadStatus}
             {sidebarTab === "DETOUR" && showCounts && detourList}
             {sidebarTab === "FLOOD" && (
               <>
@@ -943,8 +940,7 @@ export default function HomePage() {
             handleOpenFloodDetourSection={(flood) => handleSelectFlood(flood, true, true)}
             detourList={detourList}
             readState={readState}
-            fetchedAtLabel={fetchedAtLabel}
-            latestReportLabel={latestReportLabel}
+            sidebarReadStatus={sidebarReadStatus}
             hasCounts={showCounts}
             refetch={refetch}
           />

@@ -8,7 +8,7 @@ export type DraftVertex =
 export type DraftMapOverlay = {
   channel: "primary" | "reverse";
   line: DraftMapCoord[];
-  markers: Array<{ lat: number; lon: number; label: string; mode: string }>;
+  markers: Array<{ lat: number; lon: number; label: string; mode: string; draggable?: boolean }>;
   vertex: (event: DraftVertex) => void;
   clickDeletes: boolean;
 };

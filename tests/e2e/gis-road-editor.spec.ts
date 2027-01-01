@@ -40,6 +40,16 @@ test("road-snapped editor adds, recalculates and removes a map waypoint", async 
   await routeRow.getByRole("button", { name: "แนวถนน", exact: true }).click();
   await expect(page.getByRole("button", { name: "เกาะแนวถนน" })).toBeVisible();
 
+  const start = page.getByRole("textbox", { name: "พิกัด กม.เริ่มต้น" });
+  await start.fill("6.88, 101.26");
+  await start.press("Tab");
+  await page.getByRole("button", { name: "ดูแนวอ้างอิง A/B" }).click();
+  await expect(page.getByText("แสดงช่วงระหว่างหมุดบนเส้นที่เลือก ไม่ยืนยันหลัก กม. หรือฝั่ง และไม่บันทึก")).toBeVisible();
+  await expect(page.getByRole("button", { name: "บันทึกแนวถนน" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "ส่งออก GeoJSON" })).toBeDisabled();
+  await page.getByRole("button", { name: "ปิดแนวอ้างอิง" }).click();
+  await expect(page.getByRole("button", { name: "บันทึกแนวถนน" })).toBeEnabled();
+
   await page.getByRole("button", { name: "เพิ่มจุดดัดแนวจากแผนที่" }).click();
   const map = page.locator(".leaflet-container");
   const box = await map.boundingBox();

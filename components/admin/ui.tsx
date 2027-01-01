@@ -1,4 +1,10 @@
 import React from "react";
+import { TRAFFIC_STATUS_OPTIONS } from "@/lib/traffic-presentation";
+
+// SearchableSelect inspects its children, so pass concrete option elements.
+export const ADMIN_TRAFFIC_STATUS_OPTIONS = TRAFFIC_STATUS_OPTIONS.map(({ value, label }) => (
+  <option key={value} value={value}>{label}</option>
+));
 
 // Shared layout primitives for the admin forms, so every screen groups content the same way:
 //   FormSection  - a numbered card with a title, one line of help and its own fields

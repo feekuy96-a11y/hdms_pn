@@ -82,6 +82,7 @@ interface LongdoGisMapProps {
   onCoordinatePicked?: (lat: number, lon: number, mode: string) => void;
   savedEditReference?: SavedRouteEditReference | null;
   isolateRouteDraft?: boolean;
+  showMapExtras?: boolean;
   draftCoordinates?: [number, number][];
   draftReverseCoordinates?: [number, number][];
   draftWaypoints?: [number, number][];
@@ -153,7 +154,7 @@ export function LongdoGisMap({
   adminPickMode = null,
   onCoordinatePicked,
   savedEditReference,
-  isolateRouteDraft = false,
+  isolateRouteDraft = false, showMapExtras = true,
   draftCoordinates = EMPTY_COORDS,
   draftReverseCoordinates = EMPTY_COORDS,
   draftWaypoints = EMPTY_COORDS,
@@ -904,7 +905,9 @@ export function LongdoGisMap({
   );
 
   // 4a. Highway network (Zoom-dependent rendering per Item 1: Zoom < 11 hides secondary highways unless they have active critical incidents or forceShowAllHighways is toggled).
+  const isLowZoom = currentZoom < 11;
   const showSecondaryAtCurrentZoom = forceShowAllHighways || currentZoom >= 11;
+  const highwayMotionZoomAllowed = currentZoom >= HIGHWAY_MOTION_MIN_ZOOM;
 
   useEffect(() => {
     const L = leafletRef.current;
@@ -912,13 +915,12 @@ export function LongdoGisMap({
     if (!mapReady || !L || !group) return;
     group.clearLayers();
     const renderer = rendererRef.current;
-    const isLowZoom = currentZoom < 11;
     const motionLines: Record<"primary" | "secondary", Polyline[]> = { primary: [], secondary: [] };
     highwayMotionLinesRef.current = motionLines;
     if (adminDraftIsolation) return;
     const collectMotion = (kind: "primary" | "secondary") => {
       const style = mapStyles[kind];
-      return currentZoom >= HIGHWAY_MOTION_MIN_ZOOM && routeMotionEffect(style) !== "none"
+      return highwayMotionZoomAllowed && routeMotionEffect(style) !== "none"
         && routeMotionSpeedPercent(style?.animationSpeed) > 0;
     };
     const motionRequested = { primary: collectMotion("primary"), secondary: collectMotion("secondary") };
@@ -1031,7 +1033,7 @@ export function LongdoGisMap({
       highwayMotionLinesRef.current = { primary: [], secondary: [] };
       group.clearLayers();
     };
-  }, [mapReady, systemData.highwayLayers, mapStyles, adminDraftIsolation, effectiveShowMainHwy, effectiveShowSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, currentZoom, publicMode]);
+  }, [mapReady, systemData.highwayLayers, mapStyles, adminDraftIsolation, effectiveShowMainHwy, effectiveShowSecHwy, showRoadLabels, showSecondaryAtCurrentZoom, criticalHighwayRouteNos, isLowZoom, highwayMotionZoomAllowed, publicMode]);
 
   // 4b. Highway shield labels - viewport-limited, grid-based collision check, redrawn on pan/zoom.
   useEffect(() => {
@@ -1574,9 +1576,9 @@ export function LongdoGisMap({
         <MapCurrentWeatherCard key={focusCoordinates?.join(",") ?? "pattani"} focusCoordinates={focusCoordinates} liveTest={weatherLiveTest} mapLocation={weatherMapLocation} />
       )}
 
-      {showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
+      {showMapExtras && showReadOnlyTools && !isMapPopupOpen && isLayerControlCollapsed && <MapWeatherHistory />}
 
-      <MapLegendOverlay
+      {showMapExtras ? <MapLegendOverlay
         publicMode={publicMode}
         placeControl={LONGDO_PLACES_AVAILABLE && activeBaseMap === "longdo" && showReadOnlyTools && leafletMapRef.current
           ? <LongdoPublicPlaceControl map={leafletMapRef.current} /> : undefined}
@@ -1629,7 +1631,10 @@ export function LongdoGisMap({
         locationStatus={locationStatus}
         previewPointPhoto={previewPointPhoto}
         setPreviewPointPhoto={setPreviewPointPhoto}
-      />
+      /> : <div className="absolute right-3 top-3 z-[520] flex gap-1" aria-label="ปรับขนาดแผนที่" role="group">
+        <button type="button" className="hdms-map-control min-h-11 min-w-11 rounded-lg shadow" aria-label="ซูมเข้า" onClick={() => leafletMapRef.current?.zoomIn()}>+</button>
+        <button type="button" className="hdms-map-control min-h-11 min-w-11 rounded-lg shadow" aria-label="ซูมออก" onClick={() => leafletMapRef.current?.zoomOut()}>−</button>
+      </div>}
     </div>
   );
 }

@@ -9,15 +9,16 @@ permissions:
   contents: read
   pages: write
   id-token: write
-concurrency:
-  group: github-pages
-  cancel-in-progress: true
 env:
   # Reviewed source switch for just /admin/?workspace=test; 0 disables on the next build.
   HDMS_CLOSURE_TEST_SOURCE_ROLLOUT: "1"
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: >
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +49,11 @@ jobs:
           # Explicit opt-in, only the trusted main build; normal /admin remains unchanged.
           NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED: ${{ (vars.HDMS_CLOSURE_TEST_WEB_ROLLOUT == '1' || (vars.HDMS_CLOSURE_TEST_WEB_ROLLOUT == '' && env.HDMS_CLOSURE_TEST_SOURCE_ROLLOUT == '1')) && ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
           NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED: "1"
+          # The approved main build stays unchanged unless a reviewed owner stage is selected.
+          NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE: ${{ vars.HDMS_SITE_OWNER_WEB_ROLLOUT == 'panel' && '1' || '0' }}
+          NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE: ${{ vars.HDMS_SITE_OWNER_WEB_ROLLOUT == 'protected' && '1' || '0' }}
+          # Opt in only after the scoped RPC and Edge runtime are verified.
+          NEXT_PUBLIC_HDMS_FOCUS_INVITE_ENABLED: ${{ vars.HDMS_FOCUS_INVITE_WEB_ROLLOUT == '1' && '1' || '0' }}
           # The separate QA URL still requires one explicit ?preview=basemaps parameter.
           NEXT_PUBLIC_HDMS_COMBINED_BASEMAP_PREVIEW: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && '1' || '0' }}
           NEXT_PUBLIC_HDMS_LONGDO_RENDERER_STANDBY: ${{ (github.event.workflow_run.head_branch == 'main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (vars.HDMS_LONGDO_RENDERER_STANDBY == '' || vars.HDMS_LONGDO_RENDERER_STANDBY == '1') && '1' || '0' }}
@@ -59,9 +65,42 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      queue: max
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Verify approved main revision
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        shell: bash
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ ! "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Could not verify the current main revision."
+            exit 1
+          fi
+          if [[ "$RELEASE_SHA" != "$main_sha" ]]; then
+            echo "::notice::Skipping stale Pages artifact $RELEASE_SHA (main is $main_sha)."
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            ci_count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=$RELEASE_SHA&per_page=1" --jq '.total_count')
+            if [[ ! "$ci_count" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::No successful push CI for $RELEASE_SHA."
+              exit 1
+            fi
+          fi
+          echo "approved=true" >> "$GITHUB_OUTPUT"
       - id: deployment
+        if: steps.release.outputs.approved == 'true'
         uses: actions/deploy-pages@v4

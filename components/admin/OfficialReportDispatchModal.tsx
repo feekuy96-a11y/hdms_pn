@@ -4,7 +4,6 @@ import React from "react";
 import { SystemDataPayload } from "@/db/default-data";
 import { getLinkedDetoursForFlood } from "@/lib/event-detour-links";
 import { formatThaiBuddhistDate } from "@/lib/gis-utils";
-import { APP_CONFIG } from "@/lib/constants";
 import { Printer, X } from "lucide-react";
 import { useModalAccessibility } from "@/components/ui/use-modal-accessibility";
 

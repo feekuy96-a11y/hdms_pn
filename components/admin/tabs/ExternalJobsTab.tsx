@@ -51,10 +51,10 @@ export function ExternalJobsTab({ onToast }: { onToast: (message: string) => voi
   };
 
   const cards = [
-    { key: "pending" as const, label: "รอดำเนินการ", icon: Clock3, color: "text-amber-300" },
-    { key: "processing" as const, label: "กำลังส่ง", icon: LoaderCircle, color: "text-sky-300" },
-    { key: "failed" as const, label: "ไม่สำเร็จ", icon: AlertTriangle, color: "text-red-300" },
-    { key: "done" as const, label: "สำเร็จ", icon: CheckCircle2, color: "text-emerald-300" },
+    { key: "pending" as const, icon: Clock3, color: "text-amber-300" },
+    { key: "processing" as const, icon: LoaderCircle, color: "text-sky-300" },
+    { key: "failed" as const, icon: AlertTriangle, color: "text-red-300" },
+    { key: "done" as const, icon: CheckCircle2, color: "text-emerald-300" },
   ];
 
   return (
@@ -71,9 +71,9 @@ export function ExternalJobsTab({ onToast }: { onToast: (message: string) => voi
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {cards.map(({ key, label, icon: Icon, color }) => (
+        {cards.map(({ key, icon: Icon, color }) => (
           <div key={key} className="rounded-xl border border-surface bg-surface-panel px-3 py-2">
-            <div className={`flex items-center gap-2 text-sm font-semibold ${color}`}><Icon className="h-4 w-4" />{label}</div>
+            <div className={`flex items-center gap-2 text-sm font-semibold ${color}`}><Icon className="h-4 w-4" />{STATUS_LABEL[key]}</div>
             <p className="mt-0.5 text-lg font-bold tabular-nums text-white">{result.counts[key]}</p>
           </div>
         ))}

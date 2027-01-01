@@ -373,7 +373,8 @@ export function MapFormSections({
           {dividedLocalPreview
             ? <DividedDetourLocalEditor key={geometryProps.detourDirectionMode} map={geometryProps} />
             : <>
-              <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps} />
+              <RouteGeometryEditorSection routeMode={routeMode} {...geometryProps}
+                publishedLongdoRouteId={routeMode === "DETOUR" ? submitBarProps.routeEditId || undefined : undefined} />
               <RouteImportControl onImportFile={onImportFile} />
             </>}
         </div>

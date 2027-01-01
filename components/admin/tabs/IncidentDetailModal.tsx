@@ -210,7 +210,14 @@ export function IncidentDetailModal({
         <AdminLocalClosureForm key={viewingEventId ?? viewingIncident.id}
           eventId={viewingEventId ?? viewingIncident.id} incident={viewingIncident} data={systemData}/>
 
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <div role="group" aria-label="คำสั่งรายละเอียดเหตุการณ์" className="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 rounded-xl border border-surface bg-surface-card px-4 py-2 text-xs font-heading font-semibold text-slate-100 hover:bg-slate-800"
+          >
+            ปิด
+          </button>
           <button
             type="button"
             onClick={() => {

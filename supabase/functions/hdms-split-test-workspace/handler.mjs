@@ -6,9 +6,9 @@ function point(value) {
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? `${lat}, ${lon}` : null;
 }
 
-function payload(v) {
+export function payload(v) {
   if (!v || typeof v !== "object" || Array.isArray(v) ||
-      Object.keys(v).some(k => !["start", "end", "path", "routeNote", "guidance"].includes(k))) return null;
+      Object.keys(v).some(k => !["start", "end", "path", "routeNote", "guidance", "turns"].includes(k))) return null;
   const start = point(v.start), end = point(v.end);
   if (!start || !end || start === end || typeof v.path !== "string" || v.path.length > 11000 ||
       (v.routeNote !== undefined && (typeof v.routeNote !== "string" || v.routeNote.length > 500)) ||
@@ -16,10 +16,22 @@ function payload(v) {
   const line = v.path.trim() ? v.path.split("\n").filter(row => row.trim()).map(point) : [start, end];
   if (line.length > 300 || line.length < 2 || line.some(p => !p) ||
       line[0] !== start || line.at(-1) !== end) return null;
-  return {start, end, path:line.join("\n"), routeNote:v.routeNote ?? "", guidance:v.guidance ?? ""};
+  let turns;
+  if (v.turns !== undefined) {
+    if (!Array.isArray(v.turns) || v.turns.length > 20) return null;
+    turns = v.turns.map(t => {
+      if (!t || typeof t !== "object" || Object.keys(t).length !== 2 ||
+          !["left","right","uturn"].includes(t.kind)) return null;
+      const location = point(t.point);
+      return location ? {point:location,kind:t.kind} : null;
+    });
+    if (turns.some(t => !t)) return null;
+  }
+  return {start, end, path:line.join("\n"), routeNote:v.routeNote ?? "", guidance:v.guidance ?? "",
+    ...(turns === undefined ? {} : {turns})};
 }
 
-async function limitedJSON(request) {
+export async function limitedJSON(request, limit=24576) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return null;
   const reader = request.body?.getReader();
   if (!reader) return null;
@@ -30,7 +42,7 @@ async function limitedJSON(request) {
       const {value,done} = await reader.read();
       if (done) return JSON.parse(text + decoder.decode());
       bytes += value.byteLength;
-      if (bytes > 24576) { await reader.cancel(); return null; }
+      if (bytes > limit) { await reader.cancel(); return null; }
       text += decoder.decode(value,{stream:true});
     }
   } catch { return null; }

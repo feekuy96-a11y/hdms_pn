@@ -21,6 +21,8 @@ import {
 import { DEFAULT_MAP_STYLES } from "@/lib/constants";
 import { INITIAL_SYSTEM_DATA, SystemDataPayload } from "@/db/default-data";
 import { AdminConsole } from "@/components/admin/AdminConsole";
+import { HdmsSiteOwnerPanel } from "@/components/admin/HdmsSiteOwnerPanel";
+import { QueryProvider } from "@/components/providers/QueryProvider";
 import workspace from "@/components/admin/AdminWorkspace.module.css";
 import { useAdminMotionPresence } from "@/components/admin/useAdminMotionPresence";
 
@@ -79,7 +81,24 @@ function HostedTestEntry() {
 
 export default function AdminPage() {
   return process.env.NEXT_PUBLIC_HDMS_CLOSURE_SANDBOX_HOSTED === "1" || process.env.NEXT_PUBLIC_HDMS_SPLIT_TEST_HOSTED === "1"
-    ? <HostedTestEntry /> : <AdminWorkspace />;
+    ? <HostedTestEntry />
+    : process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE === "1" ? <OwnerAdminShell /> : <AdminWorkspace />;
+}
+
+function OwnerAdminShell() {
+  const [owner, setOwner] = useState(false);
+  return <>
+    <HdmsSiteOwnerPanel onOwnerChange={setOwner} />
+    {owner ? (
+      // A private cache belongs to this mounted session, not the site-wide public provider.
+      <QueryProvider><AdminWorkspace /></QueryProvider>
+    ) : (
+      <main className="mx-auto max-w-xl p-4 text-text-primary">
+        <h1 className="text-lg font-semibold">จัดการข้อมูล HDMS-PN</h1>
+        <p>ยืนยันบัญชีเจ้าของเพื่อเปิดพื้นที่จัดการข้อมูล</p>
+      </main>
+    )}
+  </>;
 }
 
 function AdminWorkspace() {
@@ -177,9 +196,11 @@ function AdminWorkspace() {
   const [draftConflictPoints, setDraftConflictPoints] = useState<Array<{ coord: [number, number]; label: string }>>([]);
   const [draftMode, setDraftMode] = useState<"FLOOD" | "DETOUR">("FLOOD");
   const [incomingGisLines, setIncomingGisLinesState] = useState<[number, number][][]>([]);
+  const [showHighwayReferenceOnly, setShowHighwayReferenceOnly] = useState(false);
   // Stable setter that ignores "clear" requests when the preview is already empty, so child tabs
   // that call setIncomingGisLines([]) from effects no longer trigger a re-render + map redraw.
-  const setIncomingGisLines = useCallback((lines: [number, number][][]) => {
+  const setIncomingGisLines = useCallback((lines: [number, number][][], referenceOnly = false) => {
+    setShowHighwayReferenceOnly(referenceOnly);
     setIncomingGisLinesState((previous) => (previous.length === 0 && lines.length === 0 ? previous : lines));
   }, []);
   const waypointRequestRef = useRef(0);
@@ -260,8 +281,10 @@ function AdminWorkspace() {
     queryKey: ["dohAdminOperational"],
     queryFn: async () => await getAdminOperationalDataAction(),
     enabled: bootstrapQuery.isSuccess,
-    staleTime: 0,
+    // Bootstrap already populated this cache; refresh only through the existing live triggers.
+    staleTime: Infinity,
     refetchOnMount: false,
+    refetchOnReconnect: "always",
     refetchInterval: isPollingActive ? 30 * 60 * 1000 : false,
     refetchIntervalInBackground: false,
   });
@@ -558,6 +581,8 @@ function AdminWorkspace() {
         </div>
       )}
 
+      {process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_STAGE === "1" && process.env.NEXT_PUBLIC_HDMS_SITE_OWNER_READ_STAGE !== "1" && <HdmsSiteOwnerPanel />}
+
       {/* Main Content Area: Executive Dashboard (ภาพที่ 2) vs Admin Console + Map */}
       {adminViewMode === "executive" ? (
         <main className="flex-1 overflow-y-auto p-2 sm:p-4 bg-surface-canvas">
@@ -739,9 +764,9 @@ function AdminWorkspace() {
                   setAdminPickMode(null);
                 }
               }}
-              draftCoordinates={localDetourOverlay?.channel === "primary" ? localDetourOverlay.line : draftCoordinates}
+              draftCoordinates={showHighwayReferenceOnly ? [] : localDetourOverlay?.channel === "primary" ? localDetourOverlay.line : draftCoordinates}
               draftWaypoints={localDetourOverlay ? [] : draftWaypoints}
-              draftReverseCoordinates={localDetourOverlay?.channel === "reverse" ? localDetourOverlay.line : draftReverseCoordinates}
+              draftReverseCoordinates={showHighwayReferenceOnly ? [] : localDetourOverlay?.channel === "reverse" ? localDetourOverlay.line : draftReverseCoordinates}
               draftReverseWaypoints={localDetourOverlay ? [] : draftReverseWaypoints}
               draftDirectionMeta={
                 draftDirectionMeta?.showArrows === false

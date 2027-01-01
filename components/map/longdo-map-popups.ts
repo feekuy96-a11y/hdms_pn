@@ -23,7 +23,6 @@ import {
 import {
   resolveRecordedFloodImpact,
   parseFloodDirectionMeta,
-  resolveFloodWaterReading,
   normalizeMediaUrl,
 } from "@/lib/flood-event-schema";
 import { getTrafficPresentation } from "@/lib/traffic-presentation";
@@ -46,13 +45,7 @@ export const formatKmPost = (value: unknown) => {
   return `${km}+${post}`;
 };
 
-export function isFloodLineVisibleOnCurrentMap(flood: FloodRoute): boolean {
-  if (!flood.is_active) return false;
-  const reading = resolveFloodWaterReading(flood.direction_meta, flood.water_level_cm);
-  // รายการที่ 3: หากยืนยันระดับน้ำล่าสุดเป็น 0 ซม. ให้ซ่อนเส้นน้ำท่วมออกจากแผนที่สถานการณ์ปัจจุบัน (แต่ถ้าไม่ทราบระดับน้ำ ไม่ตีความเป็น 0)
-  if (reading.confirmedZero) return false;
-  return true;
-}
+export { isCurrentFloodReport as isFloodLineVisibleOnCurrentMap } from "@/lib/flood-event-schema";
 
 /**
  * ปรับพิกัดให้เป็น [Latitude, Longitude] สำหรับ Leaflet เสมอ

@@ -123,7 +123,12 @@ function uploadMedia(body) {
     console.error(error);
     return { ok: false, error: "public-sharing-failed" };
   }
-  file.setDescription(JSON.stringify({ operationId: operationId, ownerType: safeText(body.ownerType, 40), ownerId: safeText(body.ownerId, 120) }));
+  try {
+    file.setDescription(JSON.stringify({ operationId: operationId, ownerType: safeText(body.ownerType, 40), ownerId: safeText(body.ownerId, 120) }));
+  } catch (error) {
+    try { file.setTrashed(true); } catch (cleanupError) { console.error(cleanupError); }
+    throw error;
+  }
   return mediaResult(file, mimeType, bytes.length);
 }
 
@@ -133,7 +138,7 @@ function findMediaByOperation(folder, operationId) {
     const file = files.next();
     try {
       const description = JSON.parse(file.getDescription() || "{}");
-      if (description.operationId === operationId) return file;
+      if (description.operationId === operationId && !file.isTrashed()) return file;
     } catch (error) {
       console.warn(error);
     }
@@ -180,8 +185,16 @@ function syncReportingRow(body) {
     : null;
   const existingUpdatedAt = existing ? new Date(String(sheet.getRange(existing.getRow(), 8).getValue() || "")).getTime() : NaN;
   const incomingUpdatedAt = new Date(String(record.updatedAt || "")).getTime();
-  if (existing && Number.isFinite(existingUpdatedAt) && Number.isFinite(incomingUpdatedAt) && incomingUpdatedAt < existingUpdatedAt) {
-    return { ok: true, operation: "skipped-stale" };
+  if (existing && Number.isFinite(existingUpdatedAt)) {
+    if (!Number.isFinite(incomingUpdatedAt) || incomingUpdatedAt < existingUpdatedAt) {
+      return { ok: true, operation: "skipped-stale" };
+    }
+    // A hard-deletion report may reuse the timestamp of its last active version.
+    if (incomingUpdatedAt === existingUpdatedAt && record.recordType === "PROJECT"
+      && (record.status !== "DELETED" || record.isActive === true)) {
+      const [[status, isActive]] = sheet.getRange(existing.getRow(), 6, 1, 2).getValues();
+      if (status === "DELETED" && isActive === false) return { ok: true, operation: "skipped-stale" };
+    }
   }
   if (existing) sheet.getRange(existing.getRow(), 1, 1, HDMS_HEADERS.length).setValues([row]);
   else sheet.appendRow(row);

@@ -1,5 +1,6 @@
 "use client";
 
+import { AdminPublishedDetourComparison } from "./AdminPublishedDetourComparison";
 import { DetourFloodReferenceSelect } from "./DetourFloodReferenceSelect";
 import { DetourPointPhotoInput } from "./DetourPointPhotoInput";
 
@@ -490,6 +491,8 @@ export function DetourEditModal({
   if (!editingDetour) return null;
 
   const editParts = extractDirectionalAdviceForEdit(editDetourDesc);
+  const longdoDirection = editDetourAdviceView === "REVERSE" ||
+    (editDetourAdviceView === "COMBINED" && editingDetour.direction_mode === "REVERSE_ONLY") ? "REVERSE" : "FORWARD";
   const fwdKm = calculatePolylineRoadDistanceKm(editingDetour.coordinates_json);
   const revKm = calculatePolylineRoadDistanceKm(
     editingDetour.reverse_coordinates_json || editingDetour.coordinates_json
@@ -577,11 +580,15 @@ export function DetourEditModal({
               <button
                 type="button"
                 onClick={() => onGenerateAdvice({ start: effectiveStartLoc, end: effectiveEndLoc })}
-                className="min-h-10 text-xs bg-amber-500 text-slate-950 font-heading font-bold px-3 py-2 rounded-lg shadow hover:bg-amber-400 flex items-center gap-1 shrink-0"
+                className="min-h-11 rounded-lg border border-amber-600/70 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-950/70 flex items-center gap-1 shrink-0"
               >
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> วิเคราะห์คำแนะนำอัตโนมัติ
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> วิเคราะห์คำแนะนำด้วยระบบเดิม
               </button>
             </div>
+
+            <AdminPublishedDetourComparison key={`${editingDetour.id}:${longdoDirection}`}
+              routeId={editingDetour.id} direction={longdoDirection} guide
+              launcherLabel={`ดูคำแนะนำจาก Longdo (${longdoDirection === "REVERSE" ? "B → A" : "A → B"})`} />
 
             <textarea
               id="edit-detour-advice-textarea"
@@ -610,7 +617,7 @@ export function DetourEditModal({
                   setEditDetourDesc(val);
                 }
               }}
-              placeholder="กรอกคำแนะนำการเดินทาง หรือกด 'วิเคราะห์คำแนะนำอัตโนมัติ'..."
+              placeholder="กรอกคำแนะนำการเดินทาง หรือกด 'วิเคราะห์คำแนะนำด้วยระบบเดิม'..."
               className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-white font-mono leading-relaxed"
             />
           </div>

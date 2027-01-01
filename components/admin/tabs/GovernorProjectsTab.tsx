@@ -2,7 +2,7 @@
 
 import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import React, { useEffect, useMemo, useState } from "react";
-import { MitigationProject, SystemDataPayload } from "@/db/default-data";
+import { SystemDataPayload } from "@/db/default-data";
 import { getAvailableHighwayRoutes } from "@/lib/highway-schema";
 import { Briefcase, Plus, Printer, Save, Edit, Trash2, Image as ImageIcon } from "lucide-react";
 import { deleteExternalMediaAction, upsertMitigationProjectAction, deleteMitigationProjectAction, syncReportingRowAction, uploadExternalMediaAction } from "@/app/actions/doh-actions";
