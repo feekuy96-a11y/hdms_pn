@@ -167,6 +167,27 @@ test("admin adaptive workspace keeps one map and restores desktop data height", 
   await page.mouse.up();
   await expect.poll(async () => (await pane.boundingBox())!.height).toBeGreaterThan(afterKeyboard + 5);
   const resizedHeight = (await pane.boundingBox())!.height;
+  const previousSearch = "0042";
+  await page.getByRole("searchbox", { name: "ค้นหาสายทางบนแผนที่" }).fill(previousSearch);
+  const hideMap = page.getByRole("button", { name: "ซ่อนแผนที่", exact: true });
+  await hideMap.press("Enter");
+  const showMap = page.getByRole("button", { name: "แสดงแผนที่", exact: true });
+  await expect(showMap).toBeFocused();
+  await expect(showMap).toHaveAttribute("aria-expanded", "false");
+  await expect(mapPane).toBeHidden();
+  await expect(separator).toBeHidden();
+  await expect(pane).toBeVisible();
+  await expect.poll(() => pane.evaluate(element => Math.abs(element.clientHeight - element.parentElement!.clientHeight))).toBeLessThanOrEqual(2);
+  expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
+  await showMap.click();
+  await expect(hideMap).toHaveAttribute("aria-expanded", "true");
+  await expect(mapPane).toBeVisible();
+  await expect(separator).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "ค้นหาสายทางบนแผนที่" })).toHaveValue(previousSearch);
+  await page.getByRole("searchbox", { name: "ค้นหาสายทางบนแผนที่" }).clear();
+  await expect.poll(async () => Math.abs((await pane.boundingBox())!.height - resizedHeight)).toBeLessThanOrEqual(2);
+  expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
+
   await page.setViewportSize({ width: 1024, height: 540 });
   await expect(separator).toBeVisible();
   await expect.poll(() => mapPane.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(220);

@@ -42,7 +42,7 @@ import { resolveAdminRegistryMapRoutes, type AdminRegistryMapFilter } from "@/li
 import { computeGisFilterHighlights } from "@/lib/gis-filter-rules";
 import { calculateRoadSnappedRoute } from "@/lib/gis-utils";
 import Link from "next/link";
-import { ArrowLeft, ArrowUp, Search, RotateCw, PieChart, Settings, Sun, Moon, Monitor } from "lucide-react";
+import { ArrowLeft, ArrowUp, Search, RotateCw, PieChart, Settings, Sun, Moon, Monitor, Map, EyeOff } from "lucide-react";
 import { OfficialReportDispatchModal } from "@/components/admin/OfficialReportDispatchModal";
 const ExecutiveDashboard = dynamic(
   () => import("@/components/executive/ExecutiveDashboard").then((mod) => mod.ExecutiveDashboard),
@@ -111,6 +111,7 @@ function AdminWorkspace() {
   const HIDE_EXECUTIVE_VIEW_SWITCHER = true;
   const [adminViewMode, setAdminViewMode] = useState<"console" | "executive">("console");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [desktopMapHidden, setDesktopMapHidden] = useState(false);
   const [mobileActivePane, setMobileActivePane] = useState<"form" | "map">("form");
   const resizeRafRef = useRef<number | null>(null);
   const workspacePaneRef = useRef<HTMLElement>(null);
@@ -215,6 +216,7 @@ function AdminWorkspace() {
   );
 
   const handleBeforeEnterFocus = useCallback(() => {
+    setDesktopMapHidden(false);
     setFocusCoordinates(null);
   }, []);
 
@@ -235,6 +237,15 @@ function AdminWorkspace() {
     onBeforeEnterFocus: handleBeforeEnterFocus,
     onAfterExitFocus: handleAfterExitFocus,
   });
+
+  // Desktop hide is independent of the mobile form/map switch. Never hide an active map editor.
+  const mapInteractionRequired = Boolean(adminPickMode || vertexEditable || localDetourOverlay || editableOfficeId || isFocused);
+  useEffect(() => {
+    if (mapInteractionRequired) setDesktopMapHidden(false);
+  }, [mapInteractionRequired]);
+  useEffect(() => {
+    scheduleMapResize();
+  }, [desktopMapHidden, scheduleMapResize]);
 
   // Phase 2.1: Single initial bootstrap (1 RTT via getSystemDataAction) hydrates both split caches:
   // ["dohAdminStaticGis"] (10m staleTime) and ["dohAdminOperational"] (live). Subsequent saves
@@ -476,6 +487,22 @@ function AdminWorkspace() {
         <div className="flex items-center gap-[0.45em] sm:gap-[0.55em] shrink-0">
           {isError && <span role="status" className="rounded-lg border border-red-700/70 bg-red-950/80 px-[0.6em] py-[0.25em] text-[0.75rem] text-red-200">โหลดข้อมูลฐานข้อมูลไม่สำเร็จ</span>}
           {adminViewMode === "console" && (
+            <button type="button"
+              aria-label={desktopMapHidden ? "แสดงแผนที่" : "ซ่อนแผนที่"}
+              aria-expanded={!desktopMapHidden} aria-controls="admin-gis-map-pane"
+              aria-disabled={mapInteractionRequired || undefined}
+              title={mapInteractionRequired ? "แผนที่กำลังใช้ในการแก้ไขหรือดูรายละเอียด" : desktopMapHidden ? "แสดงแผนที่" : "ซ่อนแผนที่"}
+              onClick={() => {
+                if (mapInteractionRequired) return;
+                if (!desktopMapHidden) setIsSidebarCollapsed(false);
+                setDesktopMapHidden((hidden) => !hidden);
+              }}
+              className={`${workspace.themeChooser} ${workspace.cityMapToggle} items-center justify-center gap-2 !w-auto px-2.5 text-xs font-semibold whitespace-nowrap aria-disabled:opacity-50`}>
+              {desktopMapHidden ? <Map size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" />}
+              <span>{desktopMapHidden ? "แสดงแผนที่" : "ซ่อนแผนที่"}</span>
+            </button>
+          )}
+          {adminViewMode === "console" && (
             <div className="relative"
               onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setThemeChoicesOpen(false);
@@ -605,6 +632,7 @@ function AdminWorkspace() {
               onDetourTurnMarkersChange={setDetourTurnMarkers}
               onInspectDetourTurn={(coordinate) => {
                 if (localDetourOverlay || isFocused || !detourTurnMarkers.length) return;
+                setDesktopMapHidden(false);
                 setInspectedTurnMarkers(detourTurnMarkers);
                 const showTurn = () => {
                   const map = mapViewportApiRef.current;
@@ -623,7 +651,7 @@ function AdminWorkspace() {
                   showTurn();
                 }
               }}
-              onFocusCoordinates={(coords) => setFocusCoordinates(coords)}
+              onFocusCoordinates={(coords) => { setDesktopMapHidden(false); setFocusCoordinates(coords); }}
               onToast={showToast}
               setIncomingGisLines={setIncomingGisLines}
               setDraftPickMarkers={setDraftPickMarkers}
@@ -637,11 +665,13 @@ function AdminWorkspace() {
                 setTimeout(() => window.dispatchEvent(new Event("resize")), 350);
               }}
               mobileMapActive={mobileActivePane === "map"}
+              desktopMapHidden={desktopMapHidden}
               dataPaneRef={workspacePaneRef}
               onWorkspaceResize={scheduleMapResize}
               mapPane={
           <div
             ref={mapContainerRef}
+            id="admin-gis-map-pane"
             className={`${
               mobileActivePane === "form" ? "hidden lg:flex" : "flex"
             } hdms-admin-map-pane min-w-0 h-[calc(100dvh-8.5rem)] min-h-[22.5rem] lg:h-auto lg:min-h-0 lg:flex-1 relative isolate flex-col bg-surface-canvas`}

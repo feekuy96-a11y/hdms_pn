@@ -585,7 +585,10 @@ export function LongdoGisMap({
     if (!leafletMapRef.current) return;
     const timers = [50, 150, 300, 500].map((delay) =>
       setTimeout(() => {
-        leafletMapRef.current?.invalidateSize();
+        const container = mapContainerRef.current;
+        if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+          leafletMapRef.current?.invalidateSize();
+        }
       }, delay)
     );
     return () => timers.forEach(clearTimeout);
@@ -593,18 +596,15 @@ export function LongdoGisMap({
 
   useEffect(() => {
     if (!mapContainerRef.current || !leafletMapRef.current) return;
-    const ro = new ResizeObserver(() => {
-      if (leafletMapRef.current) {
-        leafletMapRef.current.invalidateSize();
-      }
-    });
-    ro.observe(mapContainerRef.current);
-
     const handleWindowResize = () => {
-      if (leafletMapRef.current) {
-        leafletMapRef.current.invalidateSize();
+      const container = mapContainerRef.current;
+      // Hidden panes stay mounted; avoid caching a zero-size viewport.
+      if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+        leafletMapRef.current?.invalidateSize();
       }
     };
+    const ro = new ResizeObserver(handleWindowResize);
+    ro.observe(mapContainerRef.current);
     window.addEventListener("resize", handleWindowResize);
 
     return () => {

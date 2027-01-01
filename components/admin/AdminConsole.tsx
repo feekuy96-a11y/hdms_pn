@@ -16,7 +16,8 @@ import {
   FileSpreadsheet,
   Palette,
   Briefcase,
-  ChevronLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   ChevronRight,
   ShieldCheck,
   FileText,
@@ -105,6 +106,7 @@ interface AdminConsoleProps {
   onRequestFullGeometry?: () => void;
   mapPane: React.ReactNode;
   mobileMapActive: boolean;
+  desktopMapHidden: boolean;
   dataPaneRef: React.RefObject<HTMLElement | null>;
   onWorkspaceResize: () => void;
 }
@@ -147,6 +149,7 @@ export function AdminConsole({
   onRequestFullGeometry,
   mapPane,
   mobileMapActive,
+  desktopMapHidden,
   dataPaneRef,
   onWorkspaceResize,
 }: AdminConsoleProps) {
@@ -178,7 +181,7 @@ export function AdminConsole({
   useEffect(() => {
     if (window.matchMedia("(max-width: 1279px)").matches) setIsSidebarCollapsed(true);
   }, []);
-  const [dataPercent, setDataPercent] = useState(42);
+  const [dataPercent, setDataPercent] = useState<number | null>(null);
   const columnRef = useRef<HTMLElement>(null);
   const [columnHeight, setColumnHeight] = useState(0);
   useEffect(() => {
@@ -192,11 +195,13 @@ export function AdminConsole({
     return () => observer.disconnect();
   }, [onWorkspaceResize]);
   const maxDataPercent = columnHeight > 0
-    ? Math.max(25, Math.min(65, Math.floor(100 * (columnHeight - 232) / columnHeight)))
+    ? Math.max(0, Math.min(65, Math.floor(100 * (columnHeight - 232) / columnHeight)))
     : 65;
-  const renderedDataPercent = Math.min(dataPercent, maxDataPercent);
+  const minDataPercent = Math.min(25, maxDataPercent);
+  const defaultDataPercent = activeTab === "detours" ? 58 : activeTab === "incidents" ? 50 : 42;
+  const renderedDataPercent = Math.max(minDataPercent, Math.min(dataPercent ?? defaultDataPercent, maxDataPercent));
   const dataDrag = useRef<{ startY: number; startPercent: number; height: number } | null>(null);
-  const clampDataPercent = (value: number) => Math.min(maxDataPercent, Math.max(25, value));
+  const clampDataPercent = (value: number) => Math.min(maxDataPercent, Math.max(minDataPercent, value));
   const startDataResize = (event: React.PointerEvent<HTMLDivElement>) => {
     const height = columnRef.current?.clientHeight ?? 0;
     if (!height) return;
@@ -437,29 +442,37 @@ export function AdminConsole({
         className={`${workspace.chrome} ${workspace.citySidebar} doh-readable select-none relative hidden shrink-0 flex-col bg-surface-panel border-r border-surface text-white lg:flex ${isSidebarCollapsed ? "w-[4.5rem] transition-[width] duration-200" : ""}`}
         style={{ width: isSidebarCollapsed ? "4.5rem" : sidebarWidth }}
       >
-        {/* Sidebar Header Brand */}
-        <div className="flex h-16 items-center border-b border-surface gap-3 px-4">
-          {systemData.systemSettings?.logoUrl ? (
-            <img
-              src={systemData.systemSettings.logoUrl}
-              alt="Logo"
-              className="h-10 w-10 shrink-0 rounded-xl object-contain shadow bg-white/10 p-0.5"
-            />
-          ) : (
-            <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/10 ring-1 ring-white/20 shadow">
-              <ShieldCheck className="h-5 w-5 text-amber-300" />
-            </span>
-          )}
+        {/* Sidebar Header: persistent icon-only disclosure, even in icon-rail mode. */}
+        <div className={`flex h-16 items-center border-b border-surface gap-2 ${isSidebarCollapsed ? "justify-center px-2" : "px-3"}`}>
           {!isSidebarCollapsed && (
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold leading-snug tracking-normal text-white">แขวงทางหลวงปัตตานี</p>
-              <p className="font-mono text-[0.75rem] text-amber-300">พื้นที่จัดการเหตุการณ์</p>
-            </div>
+            <>
+              {systemData.systemSettings?.logoUrl ? (
+                <img src={systemData.systemSettings.logoUrl} alt="Logo" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
+              ) : (
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/10">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold leading-snug text-white">แขวงทางหลวงปัตตานี</p>
+                <p className="truncate text-xs">พื้นที่จัดการเหตุการณ์</p>
+              </div>
+            </>
           )}
+          <button type="button"
+            onClick={() => { setIsSidebarCollapsed(!isSidebarCollapsed); onWorkspaceResize(); }}
+            className="hdms-map-control min-h-11 min-w-11 shrink-0 flex items-center justify-center rounded-lg transition cursor-pointer"
+            title={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
+            aria-label={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
+            aria-expanded={!isSidebarCollapsed} aria-controls="admin-workspace-navigation">
+            {isSidebarCollapsed
+              ? <PanelLeftOpen className="w-5 h-5" aria-hidden="true" />
+              : <PanelLeftClose className="w-5 h-5" aria-hidden="true" />}
+          </button>
         </div>
 
         {/* Sidebar Nav Items */}
-        <nav aria-label="เมนูระบบจัดการ" className="flex-1 overflow-y-auto p-3">
+        <nav id="admin-workspace-navigation" aria-label="เมนูระบบจัดการ" className="flex-1 overflow-y-auto p-3">
           {navGroups.map((group, groupIndex) => (
             <div key={group.title} className={groupIndex === 0 ? "" : "mt-4"}>
               {isSidebarCollapsed ? (
@@ -527,18 +540,6 @@ export function AdminConsole({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => { setIsSidebarCollapsed(!isSidebarCollapsed); onWorkspaceResize(); }}
-            className="hdms-map-control w-full min-h-11 flex items-center justify-center p-2 rounded-xl transition cursor-pointer"
-            title={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
-            aria-label={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
-            aria-expanded={!isSidebarCollapsed}
-          >
-            {isSidebarCollapsed
-              ? <ChevronRight className="w-4 h-4" aria-hidden="true" />
-              : <ChevronLeft className="w-4 h-4" aria-hidden="true" />}
-          </button>
         </div>
         {!isSidebarCollapsed && (
           <div
@@ -570,14 +571,14 @@ export function AdminConsole({
       {/* ===================================================================== */}
       {/* 2. MAIN WORKING PANE                                                  */}
       {/* ===================================================================== */}
-      <section ref={columnRef} data-collapsed={isPaneCollapsed ? "true" : "false"}
+      <section ref={columnRef} data-collapsed={isPaneCollapsed ? "true" : "false"} data-map-hidden={desktopMapHidden ? "true" : "false"}
         style={{ "--hdms-data-height": renderedDataPercent + "%" } as React.CSSProperties}
         className={`${workspace.cityColumn} flex flex-col flex-1 min-w-0 min-h-0 lg:h-full`}>
         {mapPane}
-        {!isPaneCollapsed && (
+        {!isPaneCollapsed && !desktopMapHidden && (
           <div role="separator" aria-orientation="horizontal" aria-controls="admin-map-workspace-pane"
             aria-label="ลากเพื่อปรับความสูงแผงข้อมูลและแผนที่"
-            aria-valuemin={25} aria-valuemax={maxDataPercent} aria-valuenow={Math.round(renderedDataPercent)}
+            aria-valuemin={minDataPercent} aria-valuemax={maxDataPercent} aria-valuenow={Math.round(renderedDataPercent)}
             tabIndex={0} onPointerDown={startDataResize} onPointerMove={moveDataResize}
             onPointerUp={stopDataResize} onPointerCancel={stopDataResize} onLostPointerCapture={stopDataResize}
             onKeyDown={(event) => {
@@ -623,7 +624,7 @@ export function AdminConsole({
         </nav>
 
         {/* Scrollable Tab Workspace (do not use layout/paint containment so fixed modals stay viewport-centered) */}
-        <div ref={adminTabBody} className={`doh-form flex-1 min-w-0 overflow-y-auto p-3 sm:p-5 lg:p-6 ${activeTab !== "projects" ? workspace.canvas : ""}`}>
+        <div ref={adminTabBody} className={`doh-form flex-1 min-w-0 lg:min-h-0 overflow-y-auto p-3 sm:p-5 lg:p-6 ${activeTab !== "projects" ? workspace.canvas : ""}`}>
           {/* TAB 1: System Settings */}
           {activeTab === "system" && (
             <SystemSettingsTab

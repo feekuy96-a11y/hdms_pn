@@ -688,10 +688,13 @@ test("incident registry hides event codes, verifies complete saves, uses map flo
     await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: `Unexpected action: ${action}` }) });
   });
 
-  // Desktop width ~1050px keeps split-pane workspace < 860px to verify Option A container stacking
+  // CityPulse's icon rail can make a 1050px viewport wide enough for the
+  // horizontal card variant. Expand the rail to exercise the actual narrow container.
   await page.setViewportSize({ width: 1050, height: 820 });
   await page.goto(`${base}/admin/`);
   await openMenu(page, "รายการเหตุการณ์");
+  await page.getByRole("button", { name: "ขยายเมนู", exact: true }).click();
+  await expect.poll(() => page.locator(".doh-incident-container").first().evaluate(el => el.clientWidth)).toBeLessThan(860);
 
   // Default collapsed: child segments start hidden until user expands the event
   await expect(page.locator(".doh-incident-segment")).toHaveCount(0);
