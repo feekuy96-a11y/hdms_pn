@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, useRef, type FormEvent } from "react";
 import { Construction, MapPin, Route, ImagePlus, Save } from "lucide-react";
 import type { FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { snapRouteAction } from "@/app/actions/doh-actions";
@@ -28,6 +28,7 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
   const [saved,setSaved]=useState(Boolean(record.savedAt));
   const [pick,setPick]=useState<"A"|"B"|null>(null);
   const [busy,setBusy]=useState(false);
+  const pendingRef=useRef(false);
   const [feedback,setFeedback]=useState("");
   const center=useMemo<ClosureCoordinate|null>(()=>
     Number.isFinite(incident.lon_start)&&Number.isFinite(incident.lat_start) ? [incident.lon_start,incident.lat_start] : null,
@@ -39,7 +40,7 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
   };
 
   function pickPoint(lat:number,lon:number,mode:string) {
-    if(busy||!pick||mode!==`CLOSURE-${pick}`)return;
+    if(busy||pendingRef.current||!pick||mode!==`CLOSURE-${pick}`)return;
     const side=pick==="A"?"a":"b";
     const point:ClosureCoordinate=[lon,lat];
     setRecord(r=>({...r,line:[],[side]:{...r[side],position:point,area:""}}));
@@ -53,9 +54,9 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
   }
 
   async function findLine() {
-    if(busy||!record.a.position||!record.b.position)return;
+    if(busy||pendingRef.current||!record.a.position||!record.b.position)return;
     const [a,b]=[record.a.position,record.b.position];
-    setBusy(true);setFeedback("");
+    pendingRef.current=true;setBusy(true);setFeedback("");
     try {
       const line=parseRouteCoordinates(await snapRouteAction(a,b));
       if(line.length<2||line.length>2000||
@@ -66,26 +67,26 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
       setFeedback("แสดงแนวจากระบบแล้ว กรุณาตรวจว่าตรงกับช่วงปิดจริง");
     } catch(e) {
       update({line:[]});setFeedback(e instanceof Error ? e.message : "หาแนวถนนไม่สำเร็จ");
-    } finally {setBusy(false);}
+    } finally {pendingRef.current=false;setBusy(false);}
   }
 
   async function pickPhoto(side:"a"|"b",file:File) {
-    if(busy)return;
+    if(busy||pendingRef.current)return;
     if(!/^(image\/(jpeg|png|webp))$/.test(file.type)||file.size>12*1024*1024){
       setFeedback("เลือกรูป JPG, PNG หรือ WebP ขนาดไม่เกิน 12 MB");return;
     }
-    setBusy(true);setFeedback("");
+    pendingRef.current=true;setBusy(true);setFeedback("");
     try {
       const {dataUrl}=await compressImageToAdaptiveBase64(file,210*1024);
       if(!safeLocalPhoto(dataUrl))throw new Error();
       pointFields(side,{photo:dataUrl});
     } catch {setFeedback("อ่านรูปนี้ไม่ได้ กรุณาลองไฟล์อื่น");}
-    finally {setBusy(false);}
+    finally {pendingRef.current=false;setBusy(false);}
   }
 
   function save(e:FormEvent) {
     e.preventDefault();
-    if(busy)return;
+    if(busy||pendingRef.current)return;
     if(!record.a.position||!record.b.position){setFeedback("ปักหมุด A และ B บนแผนที่ก่อนบันทึก");return;}
     if(record.a.position[0]===record.b.position[0]&&record.a.position[1]===record.b.position[1]){
       setFeedback("หมุด A และ B ต้องเป็นคนละจุด");return;
@@ -110,7 +111,7 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
     </div> : <form className="grid gap-4" onSubmit={save}>
       <div className="flex flex-wrap gap-2">
         {(["A","B"] as const).map(side=><button type="button" key={side} className={button} aria-pressed={pick===side} disabled={busy}
-            onClick={()=>{setPick(pick===side?null:side);setFeedback("");}}><MapPin size={16} aria-hidden="true"/>ปักจุด {side}</button>)}
+            onClick={()=>{if(pendingRef.current)return;setPick(pick===side?null:side);setFeedback("");}}><MapPin size={16} aria-hidden="true"/>ปักจุด {side}</button>)}
         <button type="button" className={button} disabled={busy||Boolean(pick)||!record.a.position||!record.b.position} onClick={()=>void findLine()}>
           <Route size={16} aria-hidden="true"/>หาแนวถนน A–B</button>
       </div>
@@ -129,7 +130,7 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
               <input className={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
                 onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void pickPhoto(side,f);}}/></label>
             {p.photo&&<><img src={p.photo} alt={`รูปจุดปิด ${label}`} className="h-24 w-full rounded object-contain"/>
-              <button type="button" className={button} onClick={()=>pointFields(side,{photo:""})}>นำรูป {label} ออก</button></>}
+              <button type="button" className={button} disabled={busy} onClick={()=>{if(!pendingRef.current)pointFields(side,{photo:""});}}>นำรูป {label} ออก</button></>}
           </fieldset>;
         })}
       </div>
@@ -144,7 +145,7 @@ export function AdminLocalClosureForm({ incident, data, eventId }: {
       </fieldset>
       <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-3">
         <button disabled={busy} className={button+" bg-[var(--bg-input)]"}><Save size={16} aria-hidden="true"/>บันทึกข้อมูลปิดการจราจร</button>
-        <button type="button" className={button} disabled={busy} onClick={()=>{setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
+        <button type="button" className={button} disabled={busy} onClick={()=>{if(pendingRef.current)return;setPick(null);setOpen(false);}}>ย่อฟอร์ม</button>
       </div>
       {feedback&&<p role="status" className="text-sm">{feedback}</p>}
     </form>}
