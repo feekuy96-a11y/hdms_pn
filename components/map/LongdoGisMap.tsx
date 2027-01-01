@@ -494,7 +494,7 @@ export function LongdoGisMap({
             restoreViewport: (vp) => {
               isProgrammaticMoveRef.current = true;
               map.stop();
-              map.setView([vp.center[1], vp.center[0]], vp.zoom, { animate: true });
+              map.setView([vp.center[1], vp.center[0]], vp.zoom, { animate: publicMode });
               window.setTimeout(() => {
                 isProgrammaticMoveRef.current = false;
               }, 350);
@@ -510,7 +510,8 @@ export function LongdoGisMap({
         // Invalidate size multiple times to ensure full canvas coverage across viewports
         [100, 300, 600, 1000].forEach((delay) => {
           initialResizeTimers.push(setTimeout(() => {
-            if (map) map.invalidateSize();
+            const container = mapContainerRef.current;
+            if (container && container.clientWidth > 0 && container.clientHeight > 0) map.invalidateSize();
           }, delay));
         });
 
@@ -623,14 +624,29 @@ export function LongdoGisMap({
   // Wait for initialization; a read-only record may have widely separated endpoints.
   useEffect(() => {
     const map = leafletMapRef.current;
-    if (!mapReady || !map) return;
-    if (fitPreviewCoordinates && fitPreviewCoordinates.length >= 2) {
+    const container = mapContainerRef.current;
+    if (!mapReady || !map || !container || (!focusCoordinates && !(fitPreviewCoordinates && fitPreviewCoordinates.length >= 2))) return;
+    let applied = false;
+    const apply = () => {
+      // A mounted but hidden admin map has a zero-size Leaflet viewport.
+      // Never start a flight or compute bounds from it; replay the latest request on reveal.
+      if (applied || container.clientWidth <= 0 || container.clientHeight <= 0) return;
+      applied = true;
+      map.invalidateSize({ pan: false, animate: false });
       map.stop();
-      map.fitBounds(fitPreviewCoordinates.map(toLeafletLatLng) as any, { padding: [28, 28], maxZoom: 14, animate: false });
-    } else if (focusCoordinates) {
-      map.flyTo(toLeafletLatLng(focusCoordinates) as any, 13, { duration: 1.2 });
-    }
-  }, [focusCoordinates, fitPreviewCoordinates, mapReady]);
+      if (fitPreviewCoordinates && fitPreviewCoordinates.length >= 2) {
+        map.fitBounds(fitPreviewCoordinates.map(toLeafletLatLng) as any, { padding: [28, 28], maxZoom: 14, animate: false });
+      } else if (focusCoordinates) {
+        if (publicMode) map.flyTo(toLeafletLatLng(focusCoordinates) as any, 13, { duration: 1.2 });
+        else map.setView(toLeafletLatLng(focusCoordinates) as any, 13, { animate: false });
+      }
+    };
+    apply();
+    if (applied) return;
+    const observer = new ResizeObserver(() => { apply(); if (applied) observer.disconnect(); });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [focusCoordinates, fitPreviewCoordinates, mapReady, publicMode]);
 
   // Coordinate editing has priority over feature inspection. The cursor is also
   // restored reliably when the operator exits the edit command.

@@ -665,10 +665,14 @@ function AdminWorkspace() {
                   revealDesktopMapThen(showTurn);
                 }
               }}
-              onFocusCoordinates={(coords) => revealDesktopMapThen(() => setFocusCoordinates(coords))}
+              onFocusCoordinates={(coords) => {
+                if (window.innerWidth >= 1024) setDesktopMapHidden(false);
+                setFocusCoordinates(coords);
+              }}
               mapDetailRequest={mapDetailRequest}
               onDetailSelected={(kind, id, fromMap) => {
                 setSelectedFloodId(kind === "FLOOD" ? id ?? "" : "");
+                if (!kind || !id) setFocusCoordinates(null);
                 if (fromMap && window.innerWidth < 1024) setMobileActivePane("form");
               }}
               onToast={showToast}

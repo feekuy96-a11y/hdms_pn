@@ -488,6 +488,9 @@
 .cityMapToggle { display: none; }
 .cityUpper { min-width: 0; min-height: 0; }
 .cityEditorPane { padding: var(--workspace-pane-gutter); background: var(--workspace-canvas); }
+@media (max-width: 1023px) {
+  .cityEditorPane { scroll-margin-block-start: calc(var(--admin-header-height, 4rem) + var(--admin-pane-switch-height, 4rem) + .25rem); }
+}
 .cityEditorSplitter { background: var(--workspace-panel); color: var(--workspace-muted); }
 .cityEditorSplitter span { width: 3px; height: 2.5rem; border-radius: 999px; background: currentColor; }
 .cityEditorSplitter:focus-visible { outline: 2px solid var(--workspace-primary); }

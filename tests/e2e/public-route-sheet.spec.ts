@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
+import { openAdminEditor } from "./helpers/admin-editor";
 
 const base = process.env.BASE_PATH || "";
 
@@ -75,6 +76,7 @@ test(`${admin ? "admin" : "public"} highway popup restores the search filter aft
     }
   }
   if (admin) {
+    await openAdminEditor(page, "flood");
     await page.getByRole("button", { name: "เลือกจุด A", exact: true }).click();
     await expect(page.getByRole("group", { name: "เปรียบเทียบแนวเส้น" })).toBeVisible();
     await expect.poll(async () => Object.keys((await readPublicLayerOpacities(page)).highwayFeatures)).toEqual([]);

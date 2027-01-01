@@ -187,6 +187,21 @@ export function AdminConsole({
   useEffect(() => {
     if (editorSession) editorPaneRef.current?.focus({ preventScroll: true });
   }, [editorSession]);
+  const lastMobilePanelShown = useRef<string | null>(null);
+  useEffect(() => {
+    const token = editorSession ? `editor:${editorSession.key}` : detailSelection ? `detail:${detailSelection.serial}` : null;
+    if (!token) { lastMobilePanelShown.current = null; return; }
+    if (mobileMapActive || window.innerWidth >= 1024 || (!editorSession && !detailHost) || lastMobilePanelShown.current === token) return;
+    // The mobile detail/editor is above the persistent registry. Reveal it once,
+    // without resetting scroll when the operator merely switches map/form.
+    const frame = requestAnimationFrame(() => {
+      const pane = editorPaneRef.current;
+      if (!pane?.getClientRects().length) return;
+      lastMobilePanelShown.current = token;
+      pane.scrollIntoView({ block: "start", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editorSession, detailSelection, detailHost, mobileMapActive]);
   const [editorWidth, setEditorWidth] = useState(50);
   const editorDrag = useRef<{ startX: number; width: number; startPercent: number } | null>(null);
   const resizeEditor = (percent: number) => {
@@ -385,7 +400,7 @@ export function AdminConsole({
         const lat = direction === "REVERSE" ? selected.lat_end : selected.lat_start;
         if (Number.isFinite(lon) && Number.isFinite(lat)) onFocusCoordinates?.([lon, lat]);
       }
-      if (fromMap) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (fromMap && window.innerWidth >= 1024) requestAnimationFrame(() => requestAnimationFrame(() => {
         const row = Array.from(adminTabBody.current?.querySelectorAll<HTMLElement>("[data-registry-route-id]") ?? [])
           .find(element => element.dataset.registryRouteId === id && element.getClientRects().length);
         row?.scrollIntoView({ block: "nearest" });

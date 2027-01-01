@@ -139,7 +139,7 @@ test("incident and detour details open and close with keyboard on desktop and mo
   });
   await page.goto(`${base}/admin/`);
   const menu = (label: string) => page.getByRole("button", { name: label, exact: true }).filter({ visible: true }).first();
-  await menu("รายการเหตุการณ์").click();
+  await menu("รายงานภัยพิบัติ").click();
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
   const detailButton = page.getByRole("button", { name: "รายละเอียด", exact: true }).first();
   await detailButton.focus();
@@ -156,7 +156,7 @@ test("incident and detour details open and close with keyboard on desktop and mo
   await expect(incident).toHaveCount(0);
   await expect(detailButton).toBeFocused();
 
-  await menu("รายการทางเลี่ยง").click();
+  await menu("รายงานทางเลี่ยง").click();
   const detourItem = (page.viewportSize()?.width ?? 1280) < 768
     ? page.getByRole("button", { name: "รายละเอียด", exact: true }).first()
     : page.getByText("ทางเลี่ยงรายละเอียดทดสอบ", { exact: true }).filter({ visible: true }).first();

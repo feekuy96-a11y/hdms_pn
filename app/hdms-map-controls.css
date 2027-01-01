@@ -312,3 +312,14 @@
     block-size: 11px;
   }
 }
+
+/* A resizable desktop Admin map can be as short as a phone, even on a tall screen. */
+@media (min-width: 1024px) {
+  [data-admin-theme] [data-hdms-map] { container: admin-map-controls / size; }
+  @container admin-map-controls (max-height: 319px) {
+    [data-admin-theme] [data-hdms-map] [data-map-weather-history] {
+      inset-inline-end: 65px;
+      inset-block-end: 10px;
+    }
+  }
+}

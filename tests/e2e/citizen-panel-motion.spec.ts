@@ -192,6 +192,7 @@ test("admin adaptive workspace keeps one map and restores desktop data height", 
   await expect(separator).toBeVisible();
   await expect.poll(() => mapPane.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(220);
   await map.getByRole("button", { name: "เลเยอร์", exact: true }).click({ trial: true });
+  await map.getByRole("button", { name: "สภาพอากาศย้อนหลัง", exact: true }).click({ trial: true });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow")) <= Number(await separator.getAttribute("aria-valuemax"))).toBe(true);
   await page.setViewportSize({ width: 1024, height: 844 });
