@@ -9,9 +9,10 @@ const target = {
   properties: { feature_id: "fixture-main", section_group_id: "fixture-group", branch_type: "MAIN_CARRIAGEWAY", direction_code: "BOTH", route_no: "42", section_name: "ตอนทดสอบคันทางคู่", km_start: "0+000", km_end: "1+000", lanes: "4" },
   geometry: { type: "LineString", coordinates: [forward[0], forward[2]] },
 };
+// Canonical metadata already supplied by the highway registry before any edit.
 const sentinel = {
   type: "Feature",
-  properties: { feature_id: "fixture-unrelated", section_group_id: "fixture-unrelated-group", branch_type: "MAIN_CARRIAGEWAY", direction_code: "BOTH", route_no: "43", section_name: "สายทดสอบไม่เกี่ยวข้อง", km_start: "0+000", km_end: "1+000", lanes: "2", remarks: "unchanged" },
+  properties: { feature_id: "fixture-unrelated", section_group_id: "fixture-unrelated-group", branch_type: "MAIN_CARRIAGEWAY", direction_code: "BOTH", branch_label: "คันทางเดี่ยว ๒ ทิศทาง (A ⇄ B)", route_no: "43", section_name: "สายทดสอบไม่เกี่ยวข้อง", km_start: "0+000", km_end: "1+000", lanes: "2", geometric_length_km: 15.669, remarks: "unchanged" },
   geometry: { type: "LineString", coordinates: [[101.4, 6.8], [101.5, 6.9]] },
 };
 
@@ -88,6 +89,7 @@ test("repeated dual-carriageway saves preserve one pair and unrelated data", asy
   await fixture.save();
   expect(fixture.writes).toHaveLength(1);
   expect(fixture.writes[0].features).toHaveLength(3);
+  expect(fixture.writes[0].features.find((feature) => feature.properties.feature_id === sentinel.properties.feature_id)).toEqual(sentinel);
   await fixture.openEditor();
   await expect(page.getByText("แยก 2 คันทางจริง", { exact: false })).toBeVisible();
   await fixture.snapDual();
