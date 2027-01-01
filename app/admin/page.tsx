@@ -598,13 +598,13 @@ function AdminWorkspace() {
           <div
             id="admin-map-workspace-pane"
             ref={workspacePaneRef}
-            style={!isSidebarCollapsed && workspacePaneWidth !== null ? { width: `${workspacePaneWidth}px`, maxWidth: "calc(100vw - 22rem)" } : undefined}
+            style={workspacePaneWidth !== null ? { "--admin-workspace-pane-width": `${workspacePaneWidth}px` } as React.CSSProperties : undefined}
             className={`transition-all duration-300 ease-in-out border-b lg:border-b-0 lg:border-r border-surface shrink-0 flex-col overflow-hidden ${
               mobileActivePane === "map" ? "hidden lg:flex" : "flex"
             } ${
               isSidebarCollapsed
                 ? "w-full lg:w-[4.5rem]"
-                : "w-full lg:w-[56vw] xl:w-[clamp(45rem,50vw,65rem)] min-h-[72dvh] lg:min-h-0"
+                : `w-full ${workspacePaneWidth === null ? "lg:w-[56vw] xl:w-[clamp(45rem,50vw,65rem)]" : "lg:w-[var(--admin-workspace-pane-width)] lg:max-w-[calc(100vw_-_22rem)]"} min-h-[72dvh] lg:min-h-0`
             }`}
           >
             <AdminConsole

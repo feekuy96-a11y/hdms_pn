@@ -135,3 +135,37 @@ test("the icon-only side panel toggle precedes the status row in both desktop ma
   }
   expect(glyphs[0]).toEqual(glyphs[1]);
 });
+
+test("admin workspace resize stays desktop-only and restores on return from mobile", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Resize starts from the desktop separator.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(base + "/admin/");
+  const pane = page.locator("#admin-map-workspace-pane");
+  const separator = page.getByRole("separator", { name: "ลากเพื่อปรับความกว้างแผงจัดการและแผนที่" });
+  await expect(separator).toBeVisible();
+  const initialWidth = (await pane.boundingBox())!.width;
+  await separator.press("ArrowLeft");
+  await expect.poll(async () => (await pane.boundingBox())!.width).toBeLessThan(initialWidth - 10);
+  const resizedWidth = (await pane.boundingBox())!.width;
+  await page.setViewportSize({ width: 1024, height: 844 });
+  await expect(separator).toBeVisible();
+  await expect.poll(() => pane.evaluate(element => element.getBoundingClientRect().width)).toBeLessThanOrEqual(1024 - 352);
+  for (const width of [1023, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(separator).toBeHidden();
+    await expect(pane).toBeVisible();
+    await expect.poll(() => pane.evaluate(element => Math.abs(element.getBoundingClientRect().width - element.parentElement!.clientWidth))).toBeLessThanOrEqual(1);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(separator).toBeVisible();
+  await expect.poll(async () => Math.abs((await pane.boundingBox())!.width - resizedWidth)).toBeLessThanOrEqual(1);
+  const map = page.locator("[data-hdms-map]");
+  await expect(map).toBeVisible();
+  await map.getByRole("button", { name: "พับแผงควบคุม", exact: true }).click();
+  await expect(separator).toBeHidden();
+  await map.locator("[data-hdms-map-pane-toggle]").click();
+  await expect(separator).toBeVisible();
+  await expect.poll(async () => Math.abs((await pane.boundingBox())!.width - resizedWidth)).toBeLessThanOrEqual(1);
+});
