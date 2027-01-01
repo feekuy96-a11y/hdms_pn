@@ -32,10 +32,10 @@ for (const theme of ["ธีมสว่าง", "ธีมมืด"]) {
     await page.goto((process.env.BASE_PATH || "") + "/admin/");
     await page.getByRole("button", { name: "รูปแบบสีพื้นที่จัดการ", exact: true }).click();
     await page.getByRole("button", { name: theme, exact: true }).click();
-    await page.getByRole("button", { name: /รายการทางเลี่ยง/ }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: /รายงานทางเลี่ยง/ }).filter({ visible: true }).first().click();
     if (isMobile) await page.getByRole("button", { name: "รายละเอียด", exact: true }).first().click();
     else await page.getByRole("row").filter({ hasText: name }).click();
-    const text = page.getByRole("dialog").getByText("ตรงไปตามแนวเส้นที่ตรวจสอบแล้ว", { exact: true });
+    const text = page.getByRole("region", { name: "รายละเอียดเส้นทางเลี่ยง" }).getByText("ตรงไปตามแนวเส้นที่ตรวจสอบแล้ว", { exact: true });
     await expect(text).toBeVisible();
     const surface = text.locator("xpath=ancestor::div[contains(@class,'max-h-48')]");
     const ratio = await contrast(text, surface);
@@ -45,7 +45,7 @@ for (const theme of ["ธีมสว่าง", "ธีมมืด"]) {
       await expect(part).toBeVisible();
       expect(await contrast(part, surface)).toBeGreaterThanOrEqual(4.5);
     }
-    const second = page.getByRole("dialog").getByText("เลี้ยวซ้ายเข้าสู่ทางหลวงชนบท", { exact: true });
+    const second = page.getByRole("region", { name: "รายละเอียดเส้นทางเลี่ยง" }).getByText("เลี้ยวซ้ายเข้าสู่ทางหลวงชนบท", { exact: true });
     await expect(second).toBeVisible();
     expect(await contrast(second, surface)).toBeGreaterThanOrEqual(4.5);
     const turnStep = second.locator("xpath=ancestor::*[@data-guidance-maneuver]");
@@ -54,9 +54,9 @@ for (const theme of ["ธีมสว่าง", "ธีมมืด"]) {
     await expect(action).toHaveText("เลี้ยวซ้ายเข้าสู่");
     await expect(road).toHaveText("ทางหลวงชนบท");
     for (const part of [action, road]) expect(await contrast(part, surface)).toBeGreaterThanOrEqual(4.5);
-    const backward = page.getByRole("dialog").getByRole("button", { name: /ขากลับ/ });
+    const backward = page.getByRole("region", { name: "รายละเอียดเส้นทางเลี่ยง" }).getByRole("button", { name: /ขากลับ/ });
     await backward.click();
-    const reverse = page.getByRole("dialog").getByText("ตรงไปตามขากลับที่ตรวจสอบแล้ว", { exact: true });
+    const reverse = page.getByRole("region", { name: "รายละเอียดเส้นทางเลี่ยง" }).getByText("ตรงไปตามขากลับที่ตรวจสอบแล้ว", { exact: true });
     await expect(reverse).toBeVisible();
     expect(await contrast(reverse, reverse.locator("xpath=ancestor::div[contains(@class,'max-h-48')]"))).toBeGreaterThanOrEqual(4.5);
     console.log(theme, ratio.toFixed(2));

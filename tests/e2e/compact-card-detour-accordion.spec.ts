@@ -390,7 +390,7 @@ test("admin detour order controls swap order_index and persist updates", async (
 
   await page.goto(`${base}/admin/`);
   const sidebar = page.getByRole("complementary");
-  await sidebar.getByRole("button", { name: /รายการทางเลี่ยง/ }).click();
+  await sidebar.getByRole("button", { name: /รายงานทางเลี่ยง/ }).click();
 
   const rows = page.locator("tbody tr");
   await expect(rows.nth(0)).toContainText("ทางเลี่ยงลำดับที่หนึ่ง");

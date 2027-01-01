@@ -59,6 +59,7 @@ export function SmartRegistryFilter({ label, placeholder, query, onQueryChange, 
         </button>)}
       </div>}
       <div id={id} hidden={!visible} className="absolute inset-x-0 top-full z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-surface bg-surface-panel p-2 shadow-xl" role="group" aria-label="คำแนะนำตัวกรอง">
+        {visible && <>
         <p className="px-1 text-xs font-semibold text-slate-400">เลือกได้หลายรายการ · เงื่อนไขต่างหมวดต้องตรงกัน</p>
         {suggestions.length ? <>
           {groups.filter(group => group.items.length).map(group => <div key={group.field} className="mt-2">
@@ -75,6 +76,7 @@ export function SmartRegistryFilter({ label, placeholder, query, onQueryChange, 
             onClick={() => setLimit(previous => previous + 8)}
             className="mt-2 min-h-9 rounded-lg border border-surface px-2 text-xs">แสดงคำแนะนำเพิ่มเติม</button>}
         </> : <p className="px-1 py-2 text-xs text-slate-400">ไม่พบคำแนะนำที่ตรงกัน</p>}
+        </>}
       </div>
     </div>
   );

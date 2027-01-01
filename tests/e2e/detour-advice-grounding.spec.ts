@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 
@@ -22,7 +23,7 @@ test("detour advice uses the actual A/B boundary and never generates an unverifi
     return url.origin === origin ? route.continue() : route.abort();
   });
   await page.goto((process.env.BASE_PATH || "") + "/admin/");
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour");
   const fieldsInOrder = await page.locator("#detour-route-name-input, #detour-ref-flood-select, #detour-carriageway-structure")
     .evaluateAll((elements) => elements.map((element) => element.id));
   expect(fieldsInOrder).toEqual(["detour-route-name-input", "detour-ref-flood-select", "detour-carriageway-structure"]);
@@ -76,7 +77,7 @@ for (const scenario of ["match", "mismatch", "no turns", "off-route point"] as c
       return route.fulfill({ json: data });
     });
     await page.goto((process.env.BASE_PATH || "") + "/admin/");
-    await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+    await openAdminEditor(page, "detour");
     for (const [label, value] of [["พิกัดจุด A", "6.852110, 101.489043"], ["พิกัดจุด B", "6.854000, 101.493000"]]) {
       const field = page.getByLabel(label, { exact: true });
       await field.fill(value);
@@ -204,7 +205,7 @@ test("editing a saved detour uses each stored pin, not route-wide area or a gues
     return route.abort();
   });
   await page.goto((process.env.BASE_PATH || "") + "/admin/");
-  const list = page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true });
+  const list = page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true });
   if (isMobile && !await list.isVisible()) await page.getByRole("button", { name: "เมนู", exact: true }).click();
   await list.click();
   await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();

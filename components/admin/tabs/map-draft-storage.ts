@@ -1,7 +1,7 @@
 import type { DetourPhotoLocationState } from "@/components/admin/tabs/useMapRouteFormState";
 
 // Unsaved work stays in the current page and never falls back to browser storage.
-let currentPageDraft: AdminMapDraftSnapshot | null = null;
+const currentPageDrafts: Partial<Record<AdminMapDraftSnapshot["routeMode"], AdminMapDraftSnapshot>> = {};
 
 export interface AdminMapDraftSnapshot {
   savedAt: number;
@@ -84,18 +84,19 @@ export function restoreDraftLocation(location: DetourPhotoLocationState): Detour
   return { ...location, areaStatus: hasArea ? "resolved" : hasCoords ? "not_found" : "idle" };
 }
 
-export function readAdminMapDraft(): AdminMapDraftSnapshot | null {
-  if (typeof window === "undefined" || !currentPageDraft) return null;
-  const snapshot = structuredClone(currentPageDraft);
+export function readAdminMapDraft(mode: AdminMapDraftSnapshot["routeMode"]): AdminMapDraftSnapshot | null {
+  const saved = currentPageDrafts[mode];
+  if (typeof window === "undefined" || !saved) return null;
+  const snapshot = structuredClone(saved);
   snapshot.detourStartPhotoLocation = restoreDraftLocation(snapshot.detourStartPhotoLocation);
   snapshot.detourEndPhotoLocation = restoreDraftLocation(snapshot.detourEndPhotoLocation);
   return snapshot;
 }
 
 export function writeAdminMapDraft(snapshot: AdminMapDraftSnapshot): void {
-  if (typeof window !== "undefined") currentPageDraft = structuredClone(snapshot);
+  if (typeof window !== "undefined") currentPageDrafts[snapshot.routeMode] = structuredClone(snapshot);
 }
 
-export function clearAdminMapDraft(): void {
-  if (typeof window !== "undefined") currentPageDraft = null;
+export function clearAdminMapDraft(mode: AdminMapDraftSnapshot["routeMode"]): void {
+  if (typeof window !== "undefined") delete currentPageDrafts[mode];
 }

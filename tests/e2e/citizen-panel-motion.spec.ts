@@ -226,7 +226,7 @@ test("admin adaptive workspace keeps one map and restores desktop data height", 
 test("registry-launched adaptive editor keeps map and table mounted", async ({ page, isMobile }) => {
   await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await page.goto(base + "/admin/");
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).click();
   const registry = page.getByRole("region", { name: "งานติดตามเหตุการณ์น้ำท่วม" });
   const tableNode = (await registry.elementHandle())!;
   const map = page.locator("[data-hdms-map]");
@@ -264,4 +264,55 @@ test("registry-launched adaptive editor keeps map and table mounted", async ({ p
   await expect(add).toBeFocused();
   expect(await registry.evaluate((element, original) => element === original && original.isConnected, tableNode)).toBe(true);
   expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
+});
+
+test("consolidated workspaces guard unsaved detour and preserve registry filters", async ({ page, isMobile }) => {
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await page.goto(base + "/admin/");
+  const floodMenu = page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true });
+  const detourMenu = page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).filter({ visible: true });
+  await expect(floodMenu).toHaveAttribute("aria-current", "page");
+  const floodSearch = page.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" });
+  await floodSearch.fill("0042");
+  await detourMenu.click();
+  await page.getByRole("button", { name: "วาดทางเลี่ยงใหม่บนแผนที่", exact: true }).click();
+  const editor = page.getByRole("region", { name: "แบบฟอร์มจัดการข้อมูล" });
+  const name = editor.locator("#detour-route-name-input");
+  await name.fill("ร่างทางเลี่ยงทดสอบ");
+  await floodMenu.click();
+  const confirm = page.getByRole("dialog", { name: "ออกจากการแก้ไขโดยไม่บันทึก?" });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "แก้ไขต่อ", exact: true }).click();
+  await expect(name).toHaveValue("ร่างทางเลี่ยงทดสอบ");
+  await floodMenu.click();
+  await confirm.getByRole("button", { name: "ละทิ้งการเปลี่ยนแปลง", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(floodSearch).toHaveValue("0042");
+  await expect(floodMenu).toHaveAttribute("aria-current", "page");
+});
+
+test("editor map toggle and desktop pane preferences survive reload without duplicating map", async ({ page, isMobile }) => {
+  test.skip(isMobile, "Desktop independent pane geometry");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(base + "/admin/");
+  await page.getByRole("button", { name: "เพิ่มเหตุการณ์", exact: true }).click();
+  const editor = page.getByRole("region", { name: "แบบฟอร์มจัดการข้อมูล" });
+  const registry = page.getByRole("region", { name: "งานติดตามเหตุการณ์น้ำท่วม" });
+  const map = page.locator("[data-hdms-map]");
+  const mapNode = (await map.elementHandle())!;
+  const splitter = page.getByRole("separator", { name: "ปรับความกว้างฟอร์มและแผนที่" });
+  await splitter.press("ArrowRight");
+  await expect(splitter).toHaveAttribute("aria-valuenow", "55");
+  await page.getByRole("button", { name: "ซ่อนแผนที่", exact: true }).click();
+  await expect(map).toBeHidden();
+  await expect(editor).toBeVisible();
+  await expect(registry).toBeVisible();
+  await page.getByRole("button", { name: "แสดงแผนที่", exact: true }).click();
+  await expect(map).toBeVisible();
+  await expect(splitter).toHaveAttribute("aria-valuenow", "55");
+  expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
+  await editor.getByRole("button", { name: "กลับไปที่รายการ", exact: true }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "เพิ่มเหตุการณ์", exact: true }).click();
+  await expect(splitter).toHaveAttribute("aria-valuenow", "55");
 });

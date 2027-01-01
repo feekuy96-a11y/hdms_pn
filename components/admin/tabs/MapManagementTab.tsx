@@ -75,7 +75,6 @@ interface MapManagementTabProps {
   editingRoute?: { type: "FLOOD" | "DETOUR"; id: string } | null;
   onClearEditingRoute?: () => void;
   onCancelFloodEdit?: () => void;
-  onAbandonFloodReturn?: () => void;
   onRouteDraftViewChange?: (active: boolean) => void;
   onSavedEditReferenceChange?: (reference: SavedRouteEditReference | null) => void;
   registerFloodExitGuard?: (guard: ((leave: () => void) => void) | null) => void;
@@ -115,7 +114,6 @@ export function MapManagementTab({
   editingRoute,
   onClearEditingRoute,
   onCancelFloodEdit,
-  onAbandonFloodReturn,
   registerFloodExitGuard,
   onSavedEditReferenceChange,
   onRouteDraftViewChange,
@@ -688,26 +686,7 @@ export function MapManagementTab({
     <div className={`${workspace.editor} space-y-3 max-w-4xl`}>
       {/* Workspace introduction, draft recovery and current edit state */}
       <div className={`${workspace.intro} rounded-2xl border border-surface bg-surface-panel space-y-2.5`}>
-        {/* Switcher: Flood vs Detour Header */}
-        <MapTabHeader
-          routeMode={routeMode}
-          onSelectRouteMode={(mode) => {
-            if (routeMode === mode || isSubmitting) return;
-            if (editingExistingFlood) {
-              requestExitFloodEdit(() => {
-                onClearEditingRoute?.();
-                onAbandonFloodReturn?.();
-                setRouteMode(mode);
-              });
-            } else if (guardAllExits) {
-              requestExitEditor(() => { setRouteEditId(""); onClearEditingRoute?.(); onAbandonFloodReturn?.(); setRouteMode(mode); });
-            } else {
-              handleClearRoute();
-              setRouteEditId("");
-              setRouteMode(mode);
-            }
-          }}
-        />
+        <MapTabHeader routeMode={routeMode} />
 
         {routeEditId && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/40 bg-sky-950/40 px-3 py-2 text-xs text-sky-100">
@@ -734,7 +713,7 @@ export function MapManagementTab({
           routeEditId={routeEditId}
           onRestore={handleRestoreSavedDraft}
           onClear={() => {
-            clearAdminMapDraft();
+            clearAdminMapDraft(routeMode);
             setRecoverableDraft(null);
             onToast("ลบร่างข้อมูลที่ค้างไว้แล้ว");
           }}

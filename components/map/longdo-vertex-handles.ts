@@ -14,6 +14,7 @@ export interface RenderVertexEditHandlesParams {
   onVertexMovedRef: React.MutableRefObject<((index: number, coord: [number, number]) => void) | undefined>;
   onVertexInsertedRef: React.MutableRefObject<((index: number, coord: [number, number]) => void) | undefined>;
   onVertexClickedRef: React.MutableRefObject<((index: number, type: "click" | "contextmenu") => void) | undefined>;
+  onDragStateChange?: (dragging: boolean) => void;
 }
 
 /**
@@ -34,6 +35,7 @@ export function renderVertexEditHandles({
   onVertexMovedRef,
   onVertexInsertedRef,
   onVertexClickedRef,
+  onDragStateChange,
 }: RenderVertexEditHandlesParams) {
   const working: [number, number][] = geometryToEdit.map(toLeafletLatLng);
   const lastIndex = working.length - 1;
@@ -58,6 +60,7 @@ export function renderVertexEditHandles({
     });
     const handle = L.marker(working[index], { icon, draggable: true, zIndexOffset: isEnd ? 1100 : 1500, keyboard: false }).addTo(group);
     handle.bindTooltip(`จุดที่ ${index + 1} · ลากเพื่อย้าย · คลิกขวา/กดค้างเพื่อลบ`, { direction: "top", offset: [0, -8] });
+    handle.on("dragstart", () => onDragStateChange?.(true));
     handle.on("drag", (event: any) => {
       const position = event.target.getLatLng();
       working[index] = [position.lat, position.lng];
@@ -68,6 +71,7 @@ export function renderVertexEditHandles({
       }
     });
     handle.on("dragend", (event: any) => {
+      onDragStateChange?.(false);
       const position = event.target.getLatLng();
       onVertexMovedRef.current?.(index, [Number(position.lng.toFixed(6)), Number(position.lat.toFixed(6))]);
     });
@@ -100,7 +104,9 @@ export function renderVertexEditHandles({
         L.DomEvent.stopPropagation(event);
         onVertexInsertedRef.current?.(i + 1, [Number(mid[1].toFixed(6)), Number(mid[0].toFixed(6))]);
       });
+      midHandle.on("dragstart", () => onDragStateChange?.(true));
       midHandle.on("dragend", (event: any) => {
+        onDragStateChange?.(false);
         const position = event.target.getLatLng();
         onVertexInsertedRef.current?.(i + 1, [Number(position.lng.toFixed(6)), Number(position.lat.toFixed(6))]);
       });

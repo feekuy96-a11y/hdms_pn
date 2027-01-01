@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 
@@ -29,12 +30,8 @@ for (const mode of ["flood", "detour"] as const) {
     });
     await page.goto(`${process.env.BASE_PATH || ""}/admin/`);
     if (isMobile) await page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true }).tap();
-    else {
-      const entry = page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ });
-      if (await entry.isVisible()) await entry.click();
-    }
+    await openAdminEditor(page, mode, isMobile);
     if (mode === "detour") {
-      await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
       await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("SHARED");
     }
     const frame = page.getByRole("group", { name: "จัดการเส้นบนแผนที่", exact: true });

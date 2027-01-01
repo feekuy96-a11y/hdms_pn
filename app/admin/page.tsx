@@ -107,6 +107,8 @@ function AdminWorkspace() {
   const [registryDetourFilter, setRegistryDetourFilter] = useState<AdminRegistryMapFilter | null>(null);
   const isPollingActive = usePollingActivity();
   const [selectedFloodId, setSelectedFloodId] = useState<string>("");
+  const [mapDetailRequest, setMapDetailRequest] = useState<{ kind: "FLOOD" | "DETOUR"; id: string; token: number; direction?: "FORWARD" | "REVERSE" } | null>(null);
+  const mapDetailSerial = useRef(0);
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
   const HIDE_EXECUTIVE_VIEW_SWITCHER = true;
   const [adminViewMode, setAdminViewMode] = useState<"console" | "executive">("console");
@@ -664,6 +666,11 @@ function AdminWorkspace() {
                 }
               }}
               onFocusCoordinates={(coords) => revealDesktopMapThen(() => setFocusCoordinates(coords))}
+              mapDetailRequest={mapDetailRequest}
+              onDetailSelected={(kind, id, fromMap) => {
+                setSelectedFloodId(kind === "FLOOD" ? id ?? "" : "");
+                if (fromMap && window.innerWidth < 1024) setMobileActivePane("form");
+              }}
               onToast={showToast}
               setIncomingGisLines={setIncomingGisLines}
               setDraftPickMarkers={setDraftPickMarkers}
@@ -720,16 +727,10 @@ function AdminWorkspace() {
               suspendRouteFiltering={isEditingBlocked}
               selectedFloodId={selectedFloodId}
               onSelectFlood={(id) => {
-                setSelectedFloodId(id);
-                const flood = systemData.floodRoutes.find((r) => r.id === id);
-                if (flood && flood.lat_start && flood.lon_start) {
-                  setFocusCoordinates([flood.lon_start, flood.lat_start]);
-                }
+                setMapDetailRequest({ kind: "FLOOD", id, token: ++mapDetailSerial.current });
               }}
-              onSelectDetour={(detour) => {
-                if (detour.lat_start && detour.lon_start) {
-                  setFocusCoordinates([detour.lon_start, detour.lat_start]);
-                }
+              onSelectDetour={(detour, direction) => {
+                setMapDetailRequest({ kind: "DETOUR", id: detour.id, token: ++mapDetailSerial.current, direction });
               }}
               savedEditReference={isolateRouteDraft ? savedEditReference : null}
               isolateRouteDraft={isolateRouteDraft}
@@ -887,7 +888,7 @@ function AdminWorkspace() {
       />
 
       {toastMessage && (
-        <div className={`fixed right-4 z-[9999] bg-slate-950 border-2 border-amber-400 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-heading flex items-center gap-2.5 max-w-[min(24rem,calc(100vw-2rem))] ${adminViewMode === "console" && mobileActivePane === "form" ? "bottom-[calc(7rem+env(safe-area-inset-bottom))] lg:bottom-4" : "bottom-4"}`}>
+        <div role="status" aria-live="polite" className={`fixed right-4 z-[9999] pointer-events-none lg:top-[calc(var(--admin-header-height)+0.75rem)] lg:bottom-auto bg-slate-950 border-2 border-amber-400 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-heading flex items-center gap-2.5 max-w-[min(24rem,calc(100vw-2rem))] ${adminViewMode === "console" && mobileActivePane === "form" ? "bottom-[calc(7rem+env(safe-area-inset-bottom))]" : "bottom-4"}`}>
           <span className="w-2 h-2 rounded-full bg-amber-400" />
           <span>{toastMessage}</span>
         </div>

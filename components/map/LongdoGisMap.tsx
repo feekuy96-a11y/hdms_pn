@@ -1505,6 +1505,7 @@ export function LongdoGisMap({
     if (!vertexEditable || geometryToEdit.length < 2) return;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let dragging = false;
     const draw = () =>
       renderVertexEditHandles({
         L,
@@ -1519,10 +1520,14 @@ export function LongdoGisMap({
         onVertexMovedRef,
         onVertexInsertedRef,
         onVertexClickedRef,
+        onDragStateChange: active => {
+          dragging = active;
+          if (active && timer) { clearTimeout(timer); timer = null; }
+        },
       });
     const schedule = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(draw, 150);
+      if (!dragging) timer = setTimeout(() => { if (!dragging) draw(); }, 150);
     };
 
     draw();

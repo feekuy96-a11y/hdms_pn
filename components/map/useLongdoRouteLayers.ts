@@ -151,6 +151,21 @@ export function useLongdoPopupBridge({
     };
     // Capture before Leaflet stops bubbling; let the native link open Maps.
     document.addEventListener("click", handleMapsClick, true);
+    const handleAdminDossierClick = (event: MouseEvent) => {
+      const button = event.target instanceof Element
+        ? event.target.closest<HTMLButtonElement>("button[data-admin-detour-dossier]") : null;
+      if (!button || !leafletMapRef.current?.getContainer?.().contains(button)) return;
+      const detour = (systemDataRef.current.detourRoutes || []).find(route => route.id === button.dataset.routeId);
+      if (!detour) return;
+      const popup = button.closest("[data-detour-map-popup]");
+      const direction = popup?.querySelector('button[id^="detour-btn-rev-"][aria-pressed="true"]') ? "REVERSE" : "FORWARD";
+      event.preventDefault();
+      event.stopPropagation();
+      leafletMapRef.current?.closePopup();
+      onSelectDetourRef.current?.(detour, direction);
+    };
+    document.addEventListener("click", handleAdminDossierClick, true);
+
 
     (window as any).__toggleDetourPopupDir = (id: string, dir: "FORWARD" | "REVERSE", confirmed = false) => {
       const routes = systemDataRef.current.detourRoutes || [];
@@ -210,6 +225,7 @@ export function useLongdoPopupBridge({
       delete (window as any).__openDetourModal;
       delete (window as any).__openDetourPointPhoto;
       document.removeEventListener("click", handleMapsClick, true);
+      document.removeEventListener("click", handleAdminDossierClick, true);
       delete (window as any).__getDetourCurrentDir;
     };
   }, []);

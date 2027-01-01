@@ -14,11 +14,13 @@ import {
   Trash2,
 } from "lucide-react";
 import type { DetourRoute } from "@/db/default-data";
+import { SmartRegistryTable } from "../SmartRegistryTable";
 import type { LinkedFloodEventEntry } from "@/lib/event-detour-links";
 import { extractDirectionalAdvice } from "@/lib/gis-utils";
 
 export interface DetourListActionsProps {
   selectedDetourIds: Set<string>;
+  viewingId?: string | null;
   onToggleSelect: (detourId: string, checked: boolean) => void;
   onToggleStatus: (detourId: string, currentActive: boolean) => void;
   onViewDetour: (item: DetourRoute) => void;
@@ -107,6 +109,7 @@ export function DetourListCard({
   canMoveUp,
   canMoveDown,
   selectedDetourIds,
+  viewingId,
   onToggleSelect,
   onToggleStatus,
   onViewDetour,
@@ -117,9 +120,10 @@ export function DetourListCard({
 }: DetourListCardProps) {
   return (
     <div
+      data-registry-route-id={item.id} data-registry-selected={viewingId === item.id ? "true" : undefined}
       onClick={() => onViewDetour(item)}
       className={`${workspace.registryCard} space-y-2 rounded-2xl border border-surface bg-surface-card p-3 cursor-pointer hover:border-amber-400/60 transition ${
-        !item.is_active ? "opacity-60" : ""
+        (!item.is_active ? "opacity-60 " : "") + (viewingId === item.id ? "ring-2 ring-emerald-500" : "")
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -248,6 +252,7 @@ export function DetourListSection({
   autoTableRef,
   tableLayoutMode,
   selectedDetourIds,
+  viewingId,
   onToggleSelect,
   onToggleStatus,
   onViewDetour,
@@ -295,6 +300,7 @@ export function DetourListSection({
                 canMoveUp={canMoveUp}
                 canMoveDown={canMoveDown}
                 selectedDetourIds={selectedDetourIds}
+                viewingId={viewingId}
                 onToggleSelect={onToggleSelect}
                 onToggleStatus={onToggleStatus}
                 onViewDetour={onViewDetour}
@@ -310,8 +316,7 @@ export function DetourListSection({
 
       {/* Desktop & Tablet Table View */}
       {tableLayoutMode !== "cards" && (
-        <div className={`${workspace.registryCard} doh-auto-table-desktop hidden overflow-x-auto rounded-2xl border border-surface bg-surface-panel md:block`}>
-          <table className="w-full min-w-[780px] table-auto text-left text-xs text-slate-300">
+        <SmartRegistryTable label="ตารางทางเลี่ยง" className="doh-auto-table-desktop hidden md:block" tableClassName="min-w-[780px] table-auto">
             <thead className="bg-surface-card text-slate-300 font-heading tracking-normal border-b border-surface">
               <tr>
                 <th className="p-3 w-10 text-center">#</th>
@@ -335,9 +340,10 @@ export function DetourListSection({
                 return (
                   <tr
                     key={item.id}
+                    data-registry-route-id={item.id} data-registry-selected={viewingId === item.id ? "true" : undefined}
                     onClick={() => onViewDetour(item)}
                     className={`hover:bg-surface-card/60 transition cursor-pointer ${
-                      !item.is_active ? "opacity-55 bg-surface-canvas/40" : ""
+                      (!item.is_active ? "opacity-55 bg-surface-canvas/40 " : "") + (viewingId === item.id ? "bg-emerald-500/10 ring-1 ring-inset ring-emerald-500" : "")
                     }`}
                   >
                     <td className="p-3 text-center font-mono text-slate-400">
@@ -495,8 +501,7 @@ export function DetourListSection({
                 );
               })}
             </tbody>
-          </table>
-        </div>
+        </SmartRegistryTable>
       )}
     </div>
   );

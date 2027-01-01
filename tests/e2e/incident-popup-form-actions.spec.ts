@@ -52,14 +52,14 @@ test("flood detail actions close, edit, and confirm only the chosen segment", as
     const navigation = isMobile
       ? page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" })
       : page.getByRole("complementary");
-    await navigation.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+    await navigation.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).click();
     await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
   };
   const segmentCard = (end: string) => page.locator(".doh-incident-segment").filter({ hasText: end }).first();
   const reverseCard = segmentCard("27+500");
   const forwardCard = segmentCard("26+790");
   const openDetail = (card: ReturnType<typeof segmentCard>) => card.getByRole("button", { name: "รายละเอียด", exact: true }).click();
-  const details = page.getByRole("dialog", { name: "รายละเอียดเหตุการณ์", exact: true });
+  const details = page.getByRole("region", { name: "รายละเอียดเหตุการณ์", exact: true });
   const confirmation = page.getByRole("dialog", { name: "ยืนยันการลบจุดน้ำท่วม?" });
 
   await page.goto(`${base}/admin/`);

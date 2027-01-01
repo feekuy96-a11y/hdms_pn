@@ -125,9 +125,9 @@ export function useMapRouteDraft(params: UseMapRouteDraftParams) {
   // Detect unsaved draft on mount (new-record mode only)
   useEffect(() => {
     if (editingRouteId || pauseLocalStorage || navigator.onLine === false) return;
-    const saved = readAdminMapDraft();
-    if (saved) setRecoverableDraft(saved);
-  }, [editingRouteId, pauseLocalStorage]);
+    const saved = readAdminMapDraft(routeMode);
+    setRecoverableDraft(saved);
+  }, [editingRouteId, pauseLocalStorage, routeMode]);
 
   // Debounced Draft Auto-Save (600ms) for new flood/detour forms
   useEffect(() => {

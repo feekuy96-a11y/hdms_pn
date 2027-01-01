@@ -263,6 +263,8 @@ export function buildDetourPopupHtml(
         ${recorded ? "" : `<p class="doh-detour-unconfirmed hdms-guide-warning mt-1.5 text-xs rounded-lg border px-2.5 py-1.5" role="status">⚠️ ยังไม่ได้ยืนยันทิศทางเดินรถ กรุณาตรวจสอบกับเจ้าหน้าที่ก่อนเดินทาง</p>`}
       </div>
 
+      ${!publicMode ? `<button type="button" data-admin-detour-dossier data-route-id="${escapeHtml(detour.id)}"
+        class="hdms-map-control min-h-[2.75rem] rounded-lg border px-3 text-xs font-bold shrink-0">ดูรายละเอียดทางเลี่ยง</button>` : ""}
       <!-- ส่วนที่ 4: คำแนะนำเส้นทางและสรุปตัวเลข (tabular-nums) -->
       <div class="doh-detour-guidance">
         <div class="flex items-center gap-1.5 mb-1.5">

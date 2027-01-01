@@ -28,6 +28,9 @@ import { matchRegistryIndex, registryChip, registryChips, registryRoadCode, type
 import { useModalAccessibility } from "@/components/ui/use-modal-accessibility";
 
 export interface UseIncidentRegistryParams {
+  viewingId: string | null;
+  onViewingChange: (id: string | null) => void;
+  docked: boolean;
   systemData: SystemDataPayload;
   onDataRefresh: (data?: any) => Promise<any> | void;
   onToast: (msg: string) => void;
@@ -36,6 +39,7 @@ export interface UseIncidentRegistryParams {
 }
 
 export function useIncidentRegistry({
+  viewingId, onViewingChange, docked,
   systemData,
   onDataRefresh,
   onToast,
@@ -50,7 +54,8 @@ export function useIncidentRegistry({
   const [smartChips, setSmartChips] = useState<RegistryChip[]>([]);
   const [deleted, setDeleted] = useState<{ id: string; route_no: string; section_name: string }[] | null>(null);
   const [updateModalIncident, setUpdateModalIncident] = useState<FloodRoute | null>(null);
-  const [viewingIncident, setViewingIncident] = useState<FloodRoute | null>(null);
+  const viewingIncident = systemData.floodRoutes.find(route => route.id === viewingId) ?? null;
+  const setViewingIncident = (route: FloodRoute | null) => onViewingChange(route?.id ?? null);
   const [newWaterLevel, setNewWaterLevel] = useState<number>(0);
   const [newTrafficStatus, setNewTrafficStatus] = useState<FloodRoute["traffic_status"]>("WARNING");
   const [updateNote, setUpdateNote] = useState("");
@@ -73,7 +78,7 @@ export function useIncidentRegistry({
   const [mergeModalIncident, setMergeModalIncident] = useState<FloodRoute | null>(null);
   const [targetMergeIncidentId, setTargetMergeIncidentId] = useState<string>("");
   const [linkingEventId, setLinkingEventId] = useState<string | null>(null);
-  const viewingDialog = useModalAccessibility(Boolean(viewingIncident), () => setViewingIncident(null));
+  const viewingDialog = useModalAccessibility(Boolean(viewingIncident) && !docked, () => setViewingIncident(null));
   const updateDialog = useModalAccessibility(Boolean(updateModalIncident), () => setUpdateModalIncident(null));
   const splitDialog = useModalAccessibility(Boolean(splitModalIncident), () => setSplitModalIncident(null));
   const mergeDialog = useModalAccessibility(Boolean(mergeModalIncident), () => {

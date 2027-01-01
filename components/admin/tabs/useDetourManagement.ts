@@ -40,6 +40,11 @@ import { matchRegistryIndex, registryChip, registryChips, registryRoadCode, regi
 import { useModalAccessibility } from "@/components/ui/use-modal-accessibility";
 
 export interface UseDetourManagementParams {
+  viewingId: string | null;
+  viewingDirection?: "FORWARD" | "REVERSE";
+  viewingSerial?: number;
+  onViewingChange: (id: string | null) => void;
+  docked: boolean;
   systemData: SystemDataPayload;
   onDataRefresh: (data?: any) => Promise<any> | void;
   onToast: (msg: string) => void;
@@ -49,6 +54,7 @@ export interface UseDetourManagementParams {
 }
 
 export function useDetourManagement({
+  viewingId, viewingDirection, viewingSerial, onViewingChange, docked,
   systemData,
   onDataRefresh,
   onToast,
@@ -60,15 +66,21 @@ export function useDetourManagement({
   const [floodFilter, setFloodFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [smartChips, setSmartChips] = useState<RegistryChip[]>([]);
-  const [viewingDetourId, setViewingDetourId] = useState<string | null>(null);
+  const viewingDetourId = viewingId;
   const [requestedViewingDirection, setViewingDetourDir] = useState<"FORWARD" | "REVERSE">("FORWARD");
   const viewingDetour = viewingDetourId ? systemData.detourRoutes.find((detour) => detour.id === viewingDetourId) ?? null : null;
-  if (viewingDetourId && !viewingDetour) setViewingDetourId(null);
   const viewingDetourDir = viewingDetour && !isDetourDirectionAllowed(viewingDetour.direction_mode, requestedViewingDirection)
     ? defaultDetourDirection(viewingDetour.direction_mode) ?? "FORWARD"
     : requestedViewingDirection;
+  const previousViewingSerial = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!viewingDetour || previousViewingSerial.current === viewingSerial) return;
+    previousViewingSerial.current = viewingSerial;
+    setViewingDetourDir(viewingDirection && isDetourDirectionAllowed(viewingDetour.direction_mode, viewingDirection)
+      ? viewingDirection : defaultDetourDirection(viewingDetour.direction_mode) ?? "FORWARD");
+  }, [viewingDetour, viewingDirection, viewingSerial]);
   const setViewingDetour = (detour: DetourRoute | null) => {
-    setViewingDetourId(detour?.id ?? null);
+    onViewingChange(detour?.id ?? null);
     if (detour) setViewingDetourDir(defaultDetourDirection(detour.direction_mode) ?? "FORWARD");
   };
 
@@ -102,7 +114,7 @@ export function useDetourManagement({
     detourId?: string;
     eventId?: string;
   } | null>(null);
-  const viewingDialog = useModalAccessibility(Boolean(viewingDetour), () => setViewingDetour(null));
+  const viewingDialog = useModalAccessibility(Boolean(viewingDetour) && !docked, () => setViewingDetour(null));
   const editingDialog = useModalAccessibility(Boolean(editingDetour), () => setEditingDetour(null));
   const autoTableRef = useRef<HTMLDivElement | null>(null);
   const [tableLayoutMode, setTableLayoutMode] = useState<"cards" | "table" | null>(null);

@@ -44,7 +44,7 @@ test("detour flood reference orders by highway, section and kilometer and keeps 
   });
 
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: "แก้ไข", exact: true }).filter({ visible: true }).first().click();
   const edit = page.getByRole("dialog", { name: "แก้ไขข้อมูลเส้นทางเลี่ยง" });
   const field = edit.getByRole("combobox", { name: "ผูกกับจุดน้ำท่วมอ้างอิง" });

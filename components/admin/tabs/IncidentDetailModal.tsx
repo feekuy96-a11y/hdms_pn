@@ -12,6 +12,7 @@ import { normalizeMediaUrl } from "@/lib/flood-event-schema";
 import { getTrafficPresentation } from "@/lib/traffic-presentation";
 
 export interface IncidentDetailModalProps {
+  docked?: boolean;
   viewingIncident: FloodRoute | null;
   systemData: SystemDataPayload;
   dialog: {
@@ -26,6 +27,7 @@ export interface IncidentDetailModalProps {
 
 /** Modal แสดงรายละเอียดเหตุการณ์น้ำท่วม, ภาพถ่าย (ผ่าน normalizeMediaUrl), และรายการทางเลี่ยงที่เชื่อมโยง */
 export function IncidentDetailModal({
+  docked = false,
   viewingIncident,
   systemData,
   dialog,
@@ -34,6 +36,9 @@ export function IncidentDetailModal({
   onEditOnMap,
   onDelete,
 }: IncidentDetailModalProps) {
+  React.useLayoutEffect(() => {
+    if (docked && viewingIncident?.id) dialog.dialogRef.current?.focus({ preventScroll: true });
+  }, [docked, viewingIncident?.id, dialog.dialogRef]);
   if (!viewingIncident) return null;
 
   const linkedDetours = getLinkedDetoursForFlood(viewingIncident, systemData, {
@@ -43,21 +48,25 @@ export function IncidentDetailModal({
 
   return (
     <div
-      data-hdms-detail-mobile="center"
-      className="fixed inset-0 z-[9990] hdms-detail-popup-layout bg-slate-950/80 p-3 backdrop-blur-sm"
-      onClick={onClose}
+      data-hdms-detail-mobile={docked ? undefined : "center"}
+      className={docked ? "min-w-0" : "fixed inset-0 z-[9990] hdms-detail-popup-layout bg-slate-950/80 p-3 backdrop-blur-sm"}
+      onClick={docked ? undefined : onClose}
     >
       <div
         ref={dialog.dialogRef}
-        role="dialog"
+        role={docked ? "region" : "dialog"}
         data-hdms-popup="panel"
-        data-hdms-detail-panel="admin-incident"
-        aria-modal="true"
+        data-hdms-detail-panel={docked ? undefined : "admin-incident"}
+        aria-modal={docked ? undefined : true}
         aria-label="รายละเอียดเหตุการณ์"
         tabIndex={-1}
-        onKeyDown={dialog.onKeyDown}
-        className="rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl max-h-[90vh] overflow-y-auto"
-        onClick={(event) => event.stopPropagation()}
+        onKeyDown={docked ? event => {
+          if (event.key === "Escape" && !event.defaultPrevented && !(event.target as HTMLElement).closest("[role=dialog]")) {
+            event.stopPropagation(); onClose();
+          }
+        } : dialog.onKeyDown}
+        className={docked ? "rounded-xl border border-slate-700 bg-slate-900 p-3" : "rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl max-h-[90vh] overflow-y-auto"}
+        onClick={docked ? undefined : event => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-700 pb-3">
           <div>
@@ -221,7 +230,7 @@ export function IncidentDetailModal({
           <button
             type="button"
             onClick={() => {
-              onClose();
+              if (!docked) onClose();
               onEditOnMap(viewingIncident.id);
             }}
             className="min-h-10 rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-heading font-bold text-slate-950 transition cursor-pointer"

@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 import JSZip from "jszip";
@@ -6,9 +7,8 @@ import { restoreDraftLocation } from "../../components/admin/tabs/map-draft-stor
 
 const menus = [
   ["จัดการระบบ", "ข้อมูลทั่วไปและเบอร์โทรฉุกเฉิน"],
-  ["รายงานสถานการณ์น้ำท่วม", "รายงานสถานการณ์น้ำท่วม"],
-  ["รายการเหตุการณ์", "ทะเบียนเหตุการณ์น้ำท่วม"],
-  ["รายการทางเลี่ยง", "เส้นทางเลี่ยงทั้งหมด"],
+  ["รายงานภัยพิบัติ", "ทะเบียนเหตุการณ์น้ำท่วม"],
+  ["รายงานทางเลี่ยง", "เส้นทางเลี่ยงทั้งหมด"],
   ["โครงข่ายสายทาง", "โครงข่ายสายทาง"],
   ["สไตล์เส้นทาง", "สตูดิโอปรับแต่งสไตล์เส้น"],
   ["งานเบื้องหลัง", "งานส่งข้อมูลเบื้องหลัง"],
@@ -50,7 +50,7 @@ test("admin menus open real workspaces without UI errors", async ({ page }) => {
 
   for (const [menu, landmark] of menus) {
     await openMenu(page, menu);
-    await expect(page.locator(".doh-form").getByText(landmark, { exact: false }).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(".doh-form").getByText(landmark, { exact: false }).filter({ visible: true }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.locator("body")).not.toContainText("Application error");
     await expect(page.locator("body")).not.toContainText("Unhandled Runtime Error");
   }
@@ -62,15 +62,15 @@ test("mobile Admin exposes daily work first and all secondary destinations in To
   await page.goto(`${base}/admin/`);
   const nav = page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" });
   const daily = nav.getByRole("group", { name: "งานภาคสนาม" });
-  await expect(daily.getByRole("button")).toHaveCount(3);
-  await expect(daily.getByRole("button", { name: "รายงานสถานการณ์น้ำท่วม" })).toHaveAttribute("aria-current", "page");
+  await expect(daily.getByRole("button")).toHaveCount(2);
+  await expect(daily.getByRole("button", { name: "รายงานภัยพิบัติ" })).toHaveAttribute("aria-current", "page");
   const tools = nav.locator("details");
   await expect(tools).not.toHaveAttribute("open", "");
   await tools.locator("summary").tap();
   for (const [menu, landmark] of menus.filter(([menu]) => ["โครงข่ายสายทาง", "สไตล์เส้นทาง", "งานเบื้องหลัง", "จัดการระบบ"].includes(menu))) {
     await tools.getByRole("button", { name: menu, exact: true }).tap();
     await expect(tools.getByRole("button", { name: menu, exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator(".doh-form").getByText(landmark, { exact: false }).first()).toBeVisible();
+    await expect(page.locator(".doh-form").getByText(landmark, { exact: false }).filter({ visible: true }).first()).toBeVisible();
     if (menu === "จัดการระบบ" || menu === "สไตล์เส้นทาง") {
       await tools.locator("summary").tap();
       await page.screenshot({ path: testInfo.outputPath(menu === "จัดการระบบ" ? "utilities-system.png" : "utilities-style.png"), animations: "disabled" });
@@ -85,7 +85,7 @@ test("mobile Admin exposes daily work first and all secondary destinations in To
     }
   }
   await expect(tools.getByRole("button", { name: /โครงการผู้ว่า/ })).toHaveCount(0);
-  await daily.getByRole("button", { name: "รายงานสถานการณ์น้ำท่วม" }).tap();
+  await openAdminEditor(page, "flood", isMobile);
   await expect(page.getByRole("heading", { name: "รายงานสถานการณ์น้ำท่วม" })).toBeVisible();
 });
 
@@ -149,8 +149,8 @@ test("admin workspaces expose their primary controls", async ({ page }) => {
   await page.goto(`${base}/admin/`);
   const checks = [
     ["จัดการระบบ", "บันทึกข้อมูลระบบ"],
-    ["รายการเหตุการณ์", "เพิ่มเหตุการณ์"],
-    ["รายการทางเลี่ยง", "วาดทางเลี่ยงใหม่บนแผนที่"],
+    ["รายงานภัยพิบัติ", "เพิ่มเหตุการณ์"],
+    ["รายงานทางเลี่ยง", "วาดทางเลี่ยงใหม่บนแผนที่"],
     ["โครงข่ายสายทาง", "เลือกไฟล์โครงข่ายเส้นทางหลวง"],
   ] as const;
 
@@ -169,7 +169,7 @@ test("admin workspaces expose their primary controls", async ({ page }) => {
 test("route editor keeps A and B markers visible and permits a map bend point", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Map editing is verified in the desktop workspace");
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  await openAdminEditor(page, "flood");
   const pointA = page.getByLabel("พิกัดจุด A");
   const pointB = page.getByLabel("พิกัดจุด B");
   await pointA.fill("6.8340, 101.1860");
@@ -184,6 +184,10 @@ test("route editor keeps A and B markers visible and permits a map bend point", 
 async function dragFirstInteriorVertex(page: import("@playwright/test").Page, touch = false) {
   const handle = page.locator(".doh-vertex-handle").nth(1);
   await expect(handle).toBeVisible();
+  await expect.poll(() => handle.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }), { message: "interior vertex must be the actual hit target before drag" }).toBe(true);
   const box = await handle.boundingBox();
   if (!box) throw new Error("ไม่พบตำแหน่งจุดดัด");
   const x = box.x + box.width / 2;
@@ -215,11 +219,7 @@ test("short flood draft allows adding and dragging an interior vertex at default
     systemSettings: { name: "ระบบทดสอบ", org: "แขวงทางหลวง", phone: "1586" },
   } }));
   await page.goto(`${base}/admin/`);
-  if (isMobile) {
-    await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
-  } else {
-    await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
-  }
+  await openAdminEditor(page, "flood", isMobile);
   for (const [label, value] of [["พิกัดจุด A", "6.8340, 101.1860"], ["พิกัดจุด B", "6.8390, 101.1920"]]) {
     await page.getByLabel(label).fill(value);
     await page.getByLabel(label).blur();
@@ -239,7 +239,7 @@ test("short flood draft allows adding and dragging an interior vertex at default
 test("route editor lists and removes an individual bend point", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Map editing is verified in the desktop workspace");
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  await openAdminEditor(page, "flood");
   await page.getByLabel("พิกัดจุด A").fill("6.8340, 101.1860");
   await page.getByLabel("พิกัดจุด A").blur();
   await page.getByLabel("พิกัดจุด B").fill("6.8390, 101.1920");
@@ -301,12 +301,7 @@ test("detour routing keeps standard intersection waypoints and closure checks wi
   });
 
   await page.goto(`${base}/admin/`);
-  if (isMobile) {
-    await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
-  } else {
-    await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
-  }
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour", isMobile);
   await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("SHARED");
   await expect(page.getByRole("checkbox", { name: /บังคับตรงผ่านสามแยก\/สี่แยก/ })).toHaveCount(0);
   await expect(page.getByText(/จุดดัดจะเป็นจุดควบคุมทิศทางตรง/)).toHaveCount(0);
@@ -361,7 +356,7 @@ test("office markers unlock only while their record is being edited", async ({ p
 test("map management exposes all approved traffic choices without color labels", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Desktop sidebar navigation is covered here; mobile smoke is separate");
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  await openAdminEditor(page, "flood");
   const traffic = page.getByRole("combobox", { name: "สถานะสภาพการจราจร (๕ สถานะ)", exact: true });
   await traffic.click();
   const options = page.getByRole("listbox", { name: "ตัวเลือก: สถานะจราจร", exact: true });
@@ -375,24 +370,25 @@ test("map management exposes all approved traffic choices without color labels",
     await expect(options.getByRole("option", { name: label, exact: true })).toHaveCount(1);
   }
   await traffic.press("Escape");
-  await expect(page.getByRole("button", { name: "เส้นน้ำท่วม", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "ทางเลี่ยง", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).filter({ visible: true })).toHaveCount(1);
+  await openAdminEditor(page, "detour");
 });
 
 test("map workflows expose import, safe reset, and multi-format exports", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Desktop administration workflow");
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
+  await openAdminEditor(page, "flood");
   await expect(page.getByText("นำเข้าแนวเส้นเพื่อแก้รายละเอียดภายหลัง", { exact: false })).toBeVisible();
   await expect(page.getByText("บันทึกเป็นฉบับร่าง (ยังไม่แสดงบนแผนที่ประชาชน)", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "ล้างข้อมูลทั้งหมด" })).toBeVisible();
 
-  await openMenu(page, "รายการเหตุการณ์");
+  await openMenu(page, "รายงานภัยพิบัติ");
   await expect(selectValue(page, { name: "ขอบเขตส่งออกเหตุการณ์", exact: true })).toHaveValue("FILTERED");
   const incidentExport = selectValue(page, { name: "รูปแบบส่งออกเหตุการณ์", exact: true });
   for (const value of ["csv", "geojson", "kml", "kmz", "shapefile"]) await expect(incidentExport.locator(`option[value="${value}"]`)).toHaveCount(1);
 
-  await openMenu(page, "รายการทางเลี่ยง");
+  await openMenu(page, "รายงานทางเลี่ยง");
   await expect(selectValue(page, { name: "ขอบเขตส่งออกทางเลี่ยง", exact: true })).toHaveValue("FILTERED");
   const detourExport = selectValue(page, { name: "รูปแบบส่งออกทางเลี่ยง", exact: true });
   for (const value of ["csv", "geojson", "kml", "kmz", "shapefile"]) await expect(detourExport.locator(`option[value="${value}"]`)).toHaveCount(1);
@@ -456,7 +452,7 @@ test("line styling accepts precise low-resource line widths and casing", async (
 test("incident and detour records use consistent symbols and detail controls", async ({ page }) => {
   test.skip((page.viewportSize()?.width ?? 1280) < 800, "Desktop record layout");
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายการเหตุการณ์");
+  await openMenu(page, "รายงานภัยพิบัติ");
   await expect(page.getByRole("heading", { name: "ทะเบียนเหตุการณ์น้ำท่วม" })).toBeVisible();
   const expandFirst = page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first();
   const emptyIncident = page.getByText("ไม่พบรายการเหตุการณ์", { exact: false });
@@ -467,7 +463,7 @@ test("incident and detour records use consistent symbols and detail controls", a
   const floodSymbol = page.locator('[title="จุดน้ำท่วม"]').first();
   await expect(floodSymbol.or(emptyIncident)).toBeVisible();
 
-  await openMenu(page, "รายการทางเลี่ยง");
+  await openMenu(page, "รายงานทางเลี่ยง");
   const detourSymbol = page.locator('[title="เส้นทางเลี่ยง"]').first();
   const emptyDetour = page.getByText("ไม่พบรายการเส้นทางเลี่ยง", { exact: false });
   await expect(detourSymbol.or(emptyDetour)).toBeVisible();
@@ -545,7 +541,7 @@ test("admin detour console fetches full system data and keeps deactivated detour
   });
 
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายการทางเลี่ยง");
+  await openMenu(page, "รายงานทางเลี่ยง");
 
   await expect(page.getByText("ทางเลี่ยงทดสอบเปิดใช้งาน").filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText("ทางเลี่ยงทดสอบซ่อนชั่วคราว").filter({ visible: true }).first()).toBeVisible();
@@ -692,7 +688,7 @@ test("incident registry hides event codes, verifies complete saves, uses map flo
   // horizontal card variant. Expand the rail to exercise the actual narrow container.
   await page.setViewportSize({ width: 1050, height: 820 });
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายการเหตุการณ์");
+  await openMenu(page, "รายงานภัยพิบัติ");
   await page.getByRole("button", { name: "ขยายเมนู", exact: true }).click();
   await expect.poll(() => page.locator(".doh-incident-container").first().evaluate(el => el.clientWidth)).toBeLessThan(860);
 
@@ -878,12 +874,7 @@ test("two-way detour supports separate B->A pins and freeform endpoint/vertex cu
   });
 
   await page.goto(`${base}/admin/`);
-  if (isMobile) {
-    await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
-  } else {
-    await openMenu(page, "รายงานสถานการณ์น้ำท่วม");
-  }
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour", isMobile);
   await page.getByPlaceholder("เช่น ทางเลี่ยง ทล.4092 สายหนองจิก - โคกโพธิ์").fill("ทางเลี่ยงทดสอบแยกหมุดสองทิศทาง");
 
   await page.getByLabel("พิกัดจุด A").fill("6.8200, 101.2100");
@@ -1019,7 +1010,7 @@ test("incident registry supports quick inline water level edit without modal", a
   });
 
   await page.goto(`${base}/admin/`);
-  await openMenu(page, "รายการเหตุการณ์");
+  await openMenu(page, "รายงานภัยพิบัติ");
 
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
 
@@ -1104,9 +1095,8 @@ for (const kind of ["น้ำท่วม", "ทางเลี่ยง"] as c
       if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
     }, [legacyDraftKey, legacy]);
     await page.goto(base + "/admin/");
-    await openOfflineAdminMenu(page, isMobile, "รายงานสถานการณ์น้ำท่วม");
+    await openAdminEditor(page, kind === "น้ำท่วม" ? "flood" : "detour", isMobile);
     await context.setOffline(true);
-    if (kind === "ทางเลี่ยง") await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
     const field = kind === "น้ำท่วม"
       ? page.getByPlaceholder("เช่น หน้า รร.บ้านดอนยาง ม.2 ต.ดอนยาง อ.หนองจิก")
       : page.getByPlaceholder("เช่น ทางเลี่ยง ทล.4092 สายหนองจิก - โคกโพธิ์");
@@ -1123,9 +1113,8 @@ for (const kind of ["น้ำท่วม", "ทางเลี่ยง"] as c
     expect(await page.evaluate(key => localStorage.getItem(key), legacyDraftKey)).toBe(legacy);
     expect(writes).toEqual([]);
     await page.reload();
-    await openOfflineAdminMenu(page, isMobile, "รายงานสถานการณ์น้ำท่วม");
+    await openAdminEditor(page, kind === "น้ำท่วม" ? "flood" : "detour", isMobile);
     expect(await page.evaluate(key => localStorage.getItem(key), legacyDraftKey)).toBe(legacy);
-    if (kind === "ทางเลี่ยง") await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
     await expect(field).not.toHaveValue(typed);
     expect(await page.evaluate(key => localStorage.getItem(key) ?? "", legacyDraftKey)).not.toContain(typed);
     expect(writes).toEqual([]);
@@ -1149,7 +1138,7 @@ test("unsaved online map work stays in the open tab and never changes the previo
     if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
   }, [legacyDraftKey, legacy]);
   await page.goto(base + "/admin/");
-  await openOfflineAdminMenu(page, isMobile, "รายงานสถานการณ์น้ำท่วม");
+  await openAdminEditor(page, "flood", isMobile);
   await expect(page.getByText(/อยู่ในแท็บนี้เท่านั้น/)).toBeVisible();
   await expect(page.getByRole("button", { name: "กู้คืนร่างที่ค้างไว้" })).toHaveCount(0);
 
@@ -1160,7 +1149,7 @@ test("unsaved online map work stays in the open tab and never changes the previo
   expect(await page.evaluate(key => localStorage.getItem(key), legacyDraftKey)).toBe(legacy);
   await expect(field).toHaveValue(draft);
   await page.reload();
-  await openOfflineAdminMenu(page, isMobile, "รายงานสถานการณ์น้ำท่วม");
+  await openAdminEditor(page, "flood", isMobile);
   await expect(field).not.toHaveValue(draft);
   expect(await page.evaluate(key => localStorage.getItem(key), legacyDraftKey)).toBe(legacy);
   expect(writes).toEqual([]);
@@ -1169,7 +1158,7 @@ test("unsaved online map work stays in the open tab and never changes the previo
 test("offline detour editor cancels cleanly and only explicit online save submits once", async ({ page, context, isMobile, baseURL }) => {
   const writes = await setupOfflineAdmin(page, new URL(baseURL!).origin);
   await page.goto(base + "/admin/");
-  await openOfflineAdminMenu(page, isMobile, "รายการทางเลี่ยง");
+  await openOfflineAdminMenu(page, isMobile, "รายงานทางเลี่ยง");
   const edit = page.getByRole("button", { name: "แก้ไข", exact: true }).first();
   await edit.click();
   const name = page.getByPlaceholder("เช่น ทางเลี่ยง ทล.4092 สายหนองจิก - โคกโพธิ์");
@@ -1195,7 +1184,7 @@ test("offline detour editor cancels cleanly and only explicit online save submit
 test("existing flood can be edited offline in the open form without submitting on reconnect", async ({ page, context, isMobile, baseURL }) => {
   const writes = await setupOfflineAdmin(page, new URL(baseURL!).origin);
   await page.goto(base + "/admin/");
-  await openOfflineAdminMenu(page, isMobile, "รายการเหตุการณ์");
+  await openOfflineAdminMenu(page, isMobile, "รายงานภัยพิบัติ");
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
   await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();
   const field = page.getByPlaceholder("เช่น หน้า รร.บ้านดอนยาง ม.2 ต.ดอนยาง อ.หนองจิก");
@@ -1280,7 +1269,7 @@ for (const type of ["flood", "detour"] as const) {
     await expect.poll(hasOverview).toEqual([true, true, true]);
     const legend = page.getByRole("group", { name: "เปรียบเทียบแนวเส้น" });
     await expect(reference).toHaveCount(0);
-    const menu = type === "flood" ? "รายการเหตุการณ์" : "รายการทางเลี่ยง";
+    const menu = type === "flood" ? "รายงานภัยพิบัติ" : "รายงานทางเลี่ยง";
     await openOfflineAdminMenu(page, isMobile, menu);
     if (type === "flood") await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
     await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();
@@ -1449,7 +1438,8 @@ for (const type of ["flood", "detour"] as const) {
     }
     await openOfflineAdminMenu(page, isMobile, menu);
     const discard = page.getByRole("button", { name: "ละทิ้งการเปลี่ยนแปลง", exact: true });
-    if (type === "flood") await discard.click();
+    await expect(discard).toBeVisible();
+    await discard.click();
     await expect(reference).toHaveCount(0);
     await expect(legend).toHaveCount(0);
     await expect.poll(hasOverview).toEqual([true, true, true]);
@@ -1471,7 +1461,7 @@ test("new admin route temporarily isolates the draft when picking and restores l
     return [...Object.values(data.floods ?? {}), ...Object.values(data.detours ?? {})].some(value => Number(value) > 0);
   });
   await expect.poll(hasOperationalLines).toBe(true);
-  await openOfflineAdminMenu(page, isMobile, "รายงานสถานการณ์น้ำท่วม");
+  await openAdminEditor(page, "flood", isMobile);
   const legend = page.getByRole("group", { name: "เปรียบเทียบแนวเส้น" });
   await expect(legend).toHaveCount(0);
   await page.getByRole("button", { name: "เลือกจุด A", exact: true }).click();

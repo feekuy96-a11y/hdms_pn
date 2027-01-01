@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 
 test("detour Save shortcut scrolls only the form, leaves the map in place and does not submit", async ({ page, baseURL, isMobile }) => {
@@ -16,7 +17,7 @@ test("detour Save shortcut scrolls only the form, leaves the map in place and do
     return url.origin === origin ? route.continue() : route.abort();
   });
   await page.goto((process.env.BASE_PATH || "") + "/admin/");
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour");
   const jump = page.getByRole("button", { name: "เลือกวิธีบันทึกและเผยแพร่", exact: true });
   const destination = page.getByRole("region", { name: "เลือกวิธีบันทึกและเผยแพร่", exact: true });
   await expect(jump).toBeVisible();

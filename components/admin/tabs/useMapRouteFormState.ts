@@ -454,7 +454,7 @@ export function useMapRouteFormState({
     setStartedAt(new Date().toISOString().slice(0, 16));
     setSaveAsDraft(false);
     setForceStraightThrough(false);
-    if (!preserveSavedDraft) clearAdminMapDraft();
+    if (!preserveSavedDraft) clearAdminMapDraft(routeMode);
     originalRouteCoordinates.current = [];
     onDraftPickMarkersChange?.([]);
   };

@@ -502,3 +502,18 @@
   .cityUpper > :global(.hdms-admin-map-pane) { min-inline-size: 0; min-block-size: 0; border-radius: 1rem 1rem 0 0; overflow: hidden; }
   .cityDataPane { border-top: 1px solid var(--workspace-edge); border-radius: 0 0 1rem 1rem; }
 }
+
+
+/* The same semantic table is used in both registry workspaces. Parent incident
+   rows become stacked cards in narrow panes without rendering a second tree. */
+.incidentSmartTable { table-layout: auto; border-collapse: collapse; }
+.incidentSmartTable th { padding: .65rem .8rem; font-size: .75rem; font-weight: 700; text-align: start; }
+.incidentSmartTable :global(.doh-incident-header) { display: table-row; padding: 0; }
+.incidentSmartTable :global(.doh-incident-header) > td { padding: .65rem .8rem; vertical-align: middle; }
+.incidentSmartTable :global(.doh-incident-header) > td:first-child { min-width: 10rem; }
+@container (max-width: 42.49rem) {
+  .incidentSmartTable, .incidentSmartTable tbody, .incidentSmartTable tr, .incidentSmartTable td { display: block; width: 100%; min-width: 0; }
+  .incidentSmartTable thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .incidentSmartTable :global(.doh-incident-header) { display: block; }
+  .incidentSmartTable :global(.doh-incident-header) > td { padding: .45rem .8rem; }
+}

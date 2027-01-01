@@ -43,7 +43,7 @@ async function expectRoutes(page: Page, isMobile: boolean, floodIds: string[], d
 
 test("admin detour search and dropdowns show only matched detours and their directly linked floods", async ({ page, isMobile }) => {
   await open(page);
-  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).click();
   const search = page.getByRole("textbox", { name: "ค้นหาเส้นทางเลี่ยง" });
   const flood = selectValue(page, { name: "กรองตามจุดน้ำท่วม", exact: true });
   const status = selectValue(page, { name: "กรองตามสถานะทางเลี่ยง", exact: true });
@@ -72,7 +72,7 @@ test("admin detour search and dropdowns show only matched detours and their dire
   await expect(search).toBeFocused();
   await expectRoutes(page, isMobile, allFloods, ["D-2065", "D-2016"]);
   await search.fill("2065");
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).click();
   await expectRoutes(page, isMobile, allFloods, ["D-2065", "D-2016"]);
 });
 
@@ -85,7 +85,7 @@ test("detour dropdowns fit the frame and flood labels omit parenthetical text", 
       ...floods.slice(1),
     ],
   });
-  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).click();
   const flood = page.getByRole("combobox", { name: "กรองตามจุดน้ำท่วม", exact: true });
   const frame = page.locator("[data-picker-frame]").filter({ has: flood });
   await expect(frame.getByRole("combobox").nth(0)).toHaveAccessibleName("กรองตามจุดน้ำท่วม");
@@ -118,7 +118,7 @@ test("detour dropdowns fit the frame and flood labels omit parenthetical text", 
 
 test("admin flood search and dropdowns show only matched floods and their directly linked detours", async ({ page, isMobile }) => {
   await open(page);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).click();
   const search = page.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" });
   const road = selectValue(page, { name: "กรองตามสายทางหลวง", exact: true });
   const filters = page.getByRole("group", { name: "ตัวกรองเหตุการณ์น้ำท่วม" });
@@ -166,10 +166,10 @@ test("admin narrows modern event links in one hop and ignores nearby or withdraw
       link("EV-EAST", "D-2065", 1),
     ],
   });
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).click();
   await page.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" }).fill("ฝั่งเหนือ");
   await expectRoutes(page, isMobile, ["F-NORTH"], ["D-2065", alternative.id]);
-  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).click();
   const search = page.getByRole("textbox", { name: "ค้นหาเส้นทางเลี่ยง" });
   await search.fill("2065");
   await expectRoutes(page, isMobile, ["F-NORTH", east.id], ["D-2065"]);
@@ -183,7 +183,7 @@ test("smart registry chips combine OR within category and AND across categories 
   await open(page, { ...testData, floodRoutes: floods.map((row, index) => ({
     ...row, district: index === 0 ? "หนองจิก" : "เมืองปัตตานี",
   })) });
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).click();
   const filter = page.getByRole("group", { name: "ตัวกรองเหตุการณ์น้ำท่วม" });
   const search = filter.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" });
   const results = filter.getByRole("status");
@@ -214,7 +214,7 @@ test("smart registry chips combine OR within category and AND across categories 
 
 test("smart detour chips select explicit local route codes without conflating highways", async ({ page, isMobile }) => {
   await open(page);
-  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).click();
+  await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).click();
   const filter = page.getByRole("group", { name: "ตัวกรองเส้นทางเลี่ยง" });
   await filter.getByRole("textbox", { name: "ค้นหาเส้นทางเลี่ยง" }).fill("ปน.2065");
   await filter.getByRole("group", { name: "คำแนะนำตัวกรอง" }).getByRole("button", { name: "ทางหลวง: ปน.2065", exact: true }).click();

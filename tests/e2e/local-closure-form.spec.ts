@@ -12,13 +12,13 @@ const payload={updatedAt:date,floodRoutes:[flood],detourRoutes:[detour],highwayL
   timelineUpdates:[],mitigationProjects:[],systemSettings:{name:"ระบบทดสอบ",org:"ปัตตานี",phone:"1586"}};
 const goodPhoto=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==","base64");
 
-async function fixture(page:Page,origin:string,unexpected:string[]) {
+async function fixture(page:Page,origin:string,unexpected:string[],beforeSnap?:()=>Promise<void>) {
   await page.route("**/*",async route=>{
     const req=route.request(),url=new URL(req.url());
     if (url.origin===origin) return route.continue();
     if(url.pathname.endsWith("/functions/v1/hdms-api")) {
       const request=req.postDataJSON();
-      if(request?.action==="snapRouteAction") return route.fulfill({json:request.args});
+      if(request?.action==="snapRouteAction") {await beforeSnap?.();return route.fulfill({json:request.args});}
       if(["getPublicSystemDataAction","getSystemDataAction","getAdminOperationalDataAction","getAdminStaticGisDataAction"].includes(request?.action)) return route.fulfill({json:payload});
       unexpected.push(request?.action || "unexpected HDMS request");
       return route.fulfill({status:400,json:{error:"unexpected action"}});
@@ -29,7 +29,7 @@ async function fixture(page:Page,origin:string,unexpected:string[]) {
 }
 async function open(page:Page,isMobile:boolean) {
   await page.goto(base+"/admin/");
-  const menu=page.getByRole("button",{name:"รายการเหตุการณ์",exact:true});
+  const menu=page.getByRole("button",{name:"รายงานภัยพิบัติ",exact:true});
   if(!await menu.isVisible()&&isMobile) await page.getByRole("button",{name:"เมนู",exact:true}).click();
   await menu.click();
   await page.getByRole("button",{name:/กางดูช่วงย่อยทั้งหมด.*ช่วงน้ำท่วมทดสอบ/}).click();
@@ -39,7 +39,10 @@ async function open(page:Page,isMobile:boolean) {
 
 test("closure draft remains private to the Admin recording browser",async({ page,context,isMobile,baseURL })=>{
   const unexpected:string[]=[],origin=new URL(baseURL!).origin;
-  await fixture(page,origin,unexpected);
+  let snapCalls=0;
+  let releaseSnap!:()=>void;
+  const pendingSnap=new Promise<void>(resolve=>{releaseSnap=resolve;});
+  await fixture(page,origin,unexpected,async()=>{snapCalls++;await pendingSnap;});
   const section=await open(page,isMobile);
   await section.getByRole("button",{name:"กรอกข้อมูลปิดการจราจร"}).click();
   const save=section.getByRole("button",{name:"บันทึกข้อมูลปิดการจราจร"});
@@ -58,14 +61,26 @@ test("closure draft remains private to the Admin recording browser",async({ page
   }
   await expect(map.locator(".doh-draft-endpoint")).toHaveCount(2);
   await expect(map.locator(".doh-draft-endpoint.leaflet-marker-draggable")).toHaveCount(0);
-  await section.getByRole("button",{name:"หาแนวถนน A–B"}).click();
+  await section.getByLabel("แนบรูปจุด A").setInputFiles({name:"local.png",mimeType:"image/png",buffer:goodPhoto});
+  await expect(section.getByRole("img",{name:"รูปจุดปิด A"})).toBeVisible();
+  const snap=section.getByRole("button",{name:"หาแนวถนน A–B"});
+  const removePhoto=section.getByRole("button",{name:"นำรูป A ออก"});
+  try {
+    await snap.evaluate(el=>{(el as HTMLButtonElement).click();(el as HTMLButtonElement).click();});
+    await expect.poll(()=>snapCalls).toBe(1);
+    await expect(snap).toBeDisabled();
+    await expect(save).toBeDisabled();
+    await expect(section.getByRole("button",{name:"ปักจุด A"})).toBeDisabled();
+    await expect(section.getByRole("button",{name:"ย่อฟอร์ม"})).toBeDisabled();
+    await expect(removePhoto).toBeDisabled();
+  } finally {releaseSnap();}
   await expect(section.getByText("แสดงแนวจากระบบแล้ว",{exact:false})).toBeVisible();
+  await expect(removePhoto).toBeEnabled();
+  expect(snapCalls).toBe(1);
   await section.getByLabel("เริ่มปิด (วันและเวลาไทย)").fill("2026-11-24T08:10");
   await section.getByLabel("เหตุผลที่ปิด").fill("ระดับน้ำสูง");
   await section.getByLabel("รายละเอียดเพิ่มเติม").fill("ข้อสังเกตจากพื้นที่");
   await section.getByRole("checkbox",{name:"ทางเลี่ยงประกอบข้อมูล"}).check();
-  await section.getByLabel("แนบรูปจุด A").setInputFiles({name:"local.png",mimeType:"image/png",buffer:goodPhoto});
-  await expect(section.getByRole("img",{name:"รูปจุดปิด A"})).toBeVisible();
   await save.click();
   await expect(section.getByRole("status")).toContainText("บันทึกข้อมูลในเบราว์เซอร์นี้แล้ว");
   await expect(section.getByRole("link",{name:"ดูบนแผนที่หน้าประชาชน"})).toHaveCount(0);
