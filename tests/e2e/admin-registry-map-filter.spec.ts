@@ -178,3 +178,46 @@ test("admin narrows modern event links in one hop and ignores nearby or withdraw
   await search.fill("ไม่พบรายการ");
   await expectRoutes(page, isMobile, [], []);
 });
+
+test("smart registry chips combine OR within category and AND across categories with map parity", async ({ page, isMobile }) => {
+  await open(page, { ...testData, floodRoutes: floods.map((row, index) => ({
+    ...row, district: index === 0 ? "หนองจิก" : "เมืองปัตตานี",
+  })) });
+  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+  const filter = page.getByRole("group", { name: "ตัวกรองเหตุการณ์น้ำท่วม" });
+  const search = filter.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" });
+  const results = filter.getByRole("status");
+  const select = async (term: string, label: string) => {
+    await search.fill(term);
+    await filter.getByRole("group", { name: "คำแนะนำตัวกรอง" }).getByRole("button", { name: label, exact: true }).click();
+    await expect(search).toHaveValue("");
+  };
+  await select("๔๒", "ทางหลวง: ทล.42");
+  await expect(results).toHaveText("พบ 1 เหตุการณ์ (1 ช่วง)");
+  await expectRoutes(page, isMobile, ["F-NORTH"], ["D-2065"]);
+  await select("43", "ทางหลวง: ทล.43");
+  await expect(results).toHaveText("พบ 2 เหตุการณ์ (2 ช่วง)");
+  await expectRoutes(page, isMobile, ["F-NORTH", "F-SOUTH"], ["D-2065", "D-2016"]);
+  await select("หนองจิก", "อำเภอ: หนองจิก");
+  await expect(results).toHaveText("พบ 1 เหตุการณ์ (1 ช่วง)");
+  await expectRoutes(page, isMobile, ["F-NORTH"], ["D-2065"]);
+  await filter.getByRole("button", { name: "ลบตัวกรอง ทางหลวง ทล.42", exact: true }).click();
+  await expect(results).toHaveText("พบ 0 เหตุการณ์ (0 ช่วง)");
+  await expectRoutes(page, isMobile, [], []);
+  await filter.getByRole("button", { name: "ลบตัวกรอง อำเภอ หนองจิก", exact: true }).click();
+  await expect(results).toHaveText("พบ 1 เหตุการณ์ (1 ช่วง)");
+  await expectRoutes(page, isMobile, ["F-SOUTH"], ["D-2016"]);
+  await filter.getByRole("button", { name: "ล้างทั้งหมด", exact: true }).click();
+  await expect(filter.getByRole("group", { name: "ตัวกรองที่เลือก" })).toHaveCount(0);
+  await expect(results).toHaveText("พบ 3 เหตุการณ์ (3 ช่วง)");
+});
+
+test("smart detour chips select explicit local route codes without conflating highways", async ({ page, isMobile }) => {
+  await open(page);
+  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).click();
+  const filter = page.getByRole("group", { name: "ตัวกรองเส้นทางเลี่ยง" });
+  await filter.getByRole("textbox", { name: "ค้นหาเส้นทางเลี่ยง" }).fill("ปน.2065");
+  await filter.getByRole("group", { name: "คำแนะนำตัวกรอง" }).getByRole("button", { name: "ทางหลวง: ปน.2065", exact: true }).click();
+  await expect(filter.getByRole("status")).toHaveText("พบ 1 จากทั้งหมด 3 เส้นทาง");
+  await expectRoutes(page, isMobile, ["F-NORTH"], ["D-2065"]);
+});

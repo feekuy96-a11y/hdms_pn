@@ -247,6 +247,18 @@ function AdminWorkspace() {
     scheduleMapResize();
   }, [desktopMapHidden, scheduleMapResize]);
 
+  const revealDesktopMapThen = useCallback((action: () => void) => {
+    if (!desktopMapHidden || window.innerWidth < 1024) { action(); return; }
+    setDesktopMapHidden(false);
+    requestAnimationFrame(() => {
+      scheduleMapResize();
+      requestAnimationFrame(() => {
+        const pane = mapContainerRef.current;
+        if (pane && pane.clientWidth > 0 && pane.clientHeight > 0) action();
+      });
+    });
+  }, [desktopMapHidden, scheduleMapResize]);
+
   // Phase 2.1: Single initial bootstrap (1 RTT via getSystemDataAction) hydrates both split caches:
   // ["dohAdminStaticGis"] (10m staleTime) and ["dohAdminOperational"] (live). Subsequent saves
   // refetch only the affected tier, avoiding ~293 KB (-63.9%) of unchanged full-res highway GeoJSON.
@@ -648,10 +660,10 @@ function AdminWorkspace() {
                     showTurn();
                   }, 120);
                 } else {
-                  showTurn();
+                  revealDesktopMapThen(showTurn);
                 }
               }}
-              onFocusCoordinates={(coords) => { setDesktopMapHidden(false); setFocusCoordinates(coords); }}
+              onFocusCoordinates={(coords) => revealDesktopMapThen(() => setFocusCoordinates(coords))}
               onToast={showToast}
               setIncomingGisLines={setIncomingGisLines}
               setDraftPickMarkers={setDraftPickMarkers}
@@ -666,6 +678,7 @@ function AdminWorkspace() {
               }}
               mobileMapActive={mobileActivePane === "map"}
               desktopMapHidden={desktopMapHidden}
+              onRevealMap={() => setDesktopMapHidden(false)}
               dataPaneRef={workspacePaneRef}
               onWorkspaceResize={scheduleMapResize}
               mapPane={

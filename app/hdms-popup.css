@@ -526,6 +526,12 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
       overflow-y: auto;
       overscroll-behavior: contain;
     }
+    .hdms-popup-map .leaflet-popup-content > .doh-detour-popup .doh-detour-actions {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 2;
+      background: var(--bg-card);
+    }
     .leaflet-popup.hdms-popup-map .leaflet-popup-content > .hdms-endpoint-card {
       max-block-size: min(29rem, max(1px, calc(65cqh - 24px)));
     }

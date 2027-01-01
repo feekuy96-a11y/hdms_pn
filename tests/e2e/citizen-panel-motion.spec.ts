@@ -222,3 +222,46 @@ test("admin adaptive workspace keeps one map and restores desktop data height", 
   await expect.poll(async () => Math.abs((await pane.boundingBox())!.height - resizedHeight)).toBeLessThanOrEqual(2);
   expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
 });
+
+test("registry-launched adaptive editor keeps map and table mounted", async ({ page, isMobile }) => {
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  await page.goto(base + "/admin/");
+  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).click();
+  const registry = page.getByRole("region", { name: "งานติดตามเหตุการณ์น้ำท่วม" });
+  const tableNode = (await registry.elementHandle())!;
+  const map = page.locator("[data-hdms-map]");
+  const mapNode = (await map.elementHandle())!;
+  const search = registry.getByRole("textbox", { name: "ค้นหาเหตุการณ์น้ำท่วม" });
+  await search.fill("0042");
+  const add = registry.getByRole("button", { name: "เพิ่มเหตุการณ์", exact: true });
+  await add.click();
+  const editor = page.getByRole("region", { name: "แบบฟอร์มจัดการข้อมูล" });
+  await expect(editor).toBeVisible();
+  await expect(registry).toBeVisible();
+  await expect(search).toHaveValue("0042");
+  expect(await registry.evaluate((element, original) => element === original && original.isConnected, tableNode)).toBe(true);
+  expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
+  if (!isMobile) {
+    const mapPane = page.locator("#admin-gis-map-pane");
+    const [formBounds, mapBounds, registryBounds] = (await Promise.all([editor.boundingBox(), mapPane.boundingBox(), registry.boundingBox()]))!;
+    expect(Math.abs(formBounds!.y - mapBounds!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(formBounds!.width - mapBounds!.width)).toBeLessThanOrEqual(2);
+    expect(formBounds!.x + formBounds!.width).toBeLessThanOrEqual(mapBounds!.x);
+    expect(registryBounds!.y).toBeGreaterThanOrEqual(formBounds!.y + formBounds!.height);
+    const split = page.getByRole("separator", { name: "ปรับความกว้างฟอร์มและแผนที่" });
+    await split.press("ArrowRight");
+    await expect.poll(async () => (await editor.boundingBox())!.width).toBeGreaterThan(formBounds!.width + 10);
+  } else {
+    await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+    await expect(map).toBeVisible();
+    await expect(editor).toBeHidden();
+    await page.getByRole("button", { name: "กลับไปส่วนกรอกฟอร์ม", exact: true }).click();
+    await expect(editor).toBeVisible();
+  }
+  await editor.getByRole("button", { name: "กลับไปที่รายการ", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(search).toHaveValue("0042");
+  await expect(add).toBeFocused();
+  expect(await registry.evaluate((element, original) => element === original && original.isConnected, tableNode)).toBe(true);
+  expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
+});

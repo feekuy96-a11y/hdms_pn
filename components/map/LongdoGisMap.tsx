@@ -1465,6 +1465,34 @@ export function LongdoGisMap({
     };
   }, [mapReady, systemData.highwayLayers, drawnDetourRoutes, drawnFloodRoutes, detourDisplayMode, floodDisplayMode, mapStyles, effectiveShowMainHwy, effectiveShowSecHwy, effectiveShowDetourLayer, effectiveShowFloodLayer, showSecondaryAtCurrentZoom, currentZoom, draftCoordinates, draftReverseCoordinates, draftDirectionMeta, draftMode, vertexEditable, routeFilteringEnabled, isFilterActive, searchQuery, activeCardFocus, activePopupEntity, highlightDetourIds, highlightHighwayRouteNos]);
 
+  const activeVertexDirectionRef = useRef<string | null>(null);
+  // Fit the selected direction only on entry and only when its handles would
+  // otherwise be clipped by the adaptive map. Keep the user's view during drag.
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    if (!mapReady || !map || !vertexEditable || publicMode) {
+      activeVertexDirectionRef.current = null;
+      return;
+    }
+    const geometry = vertexEditCoordinates ?? draftCoordinates;
+    if (geometry.length < 2) return;
+    const direction = vertexEditCoordinates === draftReverseCoordinates ? "REVERSE"
+      : !vertexEditCoordinates || vertexEditCoordinates === draftCoordinates ? "FORWARD" : "CUSTOM";
+    if (activeVertexDirectionRef.current === direction) return;
+    const size = map.getSize();
+    if (size.x < 180 || size.y < 180) return;
+    activeVertexDirectionRef.current = direction;
+    const latLngs = geometry.map(toLeafletLatLng);
+    const tooClose = latLngs.some(coord => {
+      const point = map.latLngToContainerPoint(coord);
+      return point.x < 24 || point.x > size.x - 64 || point.y < 82 || point.y > size.y - 28;
+    });
+    if (tooClose) {
+      map.stop();
+      map.fitBounds(latLngs, { paddingTopLeft: [30, 88], paddingBottomRight: [68, 32], maxZoom: map.getZoom(), animate: false });
+    }
+  }, [mapReady, vertexEditable, vertexEditCoordinates, draftCoordinates, draftReverseCoordinates, publicMode]);
+
   // 4h. Freeform vertex editor: draggable handle on every vertex + "+" handle on every segment middle.
   // Only vertices inside the viewport are drawn (at most MAX_VERTEX_HANDLES), so long lines stay fast.
   useEffect(() => {

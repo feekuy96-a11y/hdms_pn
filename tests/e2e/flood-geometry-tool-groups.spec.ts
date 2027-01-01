@@ -61,7 +61,7 @@ for (const mode of ["flood", "detour"] as const) {
     const [saveBox, clearBox] = (await Promise.all([save.boundingBox(), clear.boundingBox()]))!;
     expect(saveBox && clearBox && Math.abs(saveBox.y - clearBox.y)).toBeLessThanOrEqual(3);
     await expect(footer).toHaveCSS("position", isMobile ? "fixed" : "sticky");
-    expect(await footer.evaluate(el => {
+    const footerEvidence = await footer.evaluate(el => {
       const bg = getComputedStyle(el).backgroundColor;
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
@@ -69,9 +69,19 @@ for (const mode of ["flood", "detour"] as const) {
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, 1, 1);
       const box = el.getBoundingClientRect();
-      return ctx.getImageData(0, 0, 1, 1).data[3] === 255 &&
-        el.contains(document.elementFromPoint(box.x + box.width - 3, box.y + box.height - 3));
-    })).toBe(true);
+      const hit = document.elementFromPoint(box.x + box.width - 3, box.y + box.height - 3);
+      return {
+        alpha: ctx.getImageData(0, 0, 1, 1).data[3],
+        hit: el.contains(hit),
+        hitTag: hit?.tagName,
+        hitClass: hit?.getAttribute("class"),
+        bounds: {x: box.x, y: box.y, width: box.width, height: box.height},
+        viewport: {width: innerWidth, height: innerHeight},
+        background: bg,
+      };
+    });
+    expect(footerEvidence.alpha, JSON.stringify(footerEvidence)).toBe(255);
+    expect(footerEvidence.hit, JSON.stringify(footerEvidence)).toBe(true);
     const pinned = (await footer.boundingBox())!.y;
     await frame.scrollIntoViewIfNeeded();
     expect(Math.abs((await footer.boundingBox())!.y - pinned)).toBeLessThanOrEqual(3);

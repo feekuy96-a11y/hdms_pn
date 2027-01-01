@@ -6,12 +6,12 @@ import type { AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 
 import React from "react";
 import workspace from "../AdminWorkspace.module.css";
+import { SmartRegistryFilter } from "../SmartRegistryFilter";
 import { SystemDataPayload } from "@/db/default-data";
 import {
   Signpost,
   Plus,
   FileText,
-  Search,
   Link2,
 } from "lucide-react";
 import { EventDetourLinkModal } from "@/components/admin/EventDetourLinkModal";
@@ -53,6 +53,7 @@ export function DetourManagementTab({
     setFloodFilter,
     searchQuery,
     setSearchQuery,
+    smartChips, setSmartChips, smartIndices,
     viewingDetour,
     setViewingDetour,
     viewingDetourDir,
@@ -125,7 +126,7 @@ export function DetourManagementTab({
   });
 
   const searchField = React.useRef<HTMLInputElement>(null);
-  const isMapRegistryNarrowed = detourFilter !== "ALL" || floodFilter !== "ALL" || searchQuery.trim() !== "";
+  const isMapRegistryNarrowed = detourFilter !== "ALL" || floodFilter !== "ALL" || searchQuery.trim() !== "" || smartChips.length > 0;
   React.useEffect(() => {
     if (!onMapRouteIdsChange) return;
     onMapRouteIdsChange({ matchedIds: new Set(filteredDetours.map((route) => route.id)), isNarrowed: isMapRegistryNarrowed });
@@ -159,19 +160,9 @@ export function DetourManagementTab({
       <div data-picker-frame className="space-y-2.5 bg-surface-panel p-3.5 rounded-2xl border border-surface">
         <div role="group" aria-label="ตัวกรองเส้นทางเลี่ยง" className="space-y-2">
           <div className={workspace.registryFilter}>
-            {/* Search Input */}
-            <div className="relative min-w-0 sm:min-w-48 sm:flex-1 sm:basis-48 sm:max-w-xs">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-              <input
-                ref={searchField}
-                type="text"
-                aria-label="ค้นหาเส้นทางเลี่ยง"
-                placeholder="ค้นหาเส้นทางเลี่ยง, ทล., ตอนควบคุม..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="min-h-10 w-full bg-surface-card border border-surface rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400 transition"
-              />
-            </div>
+          <SmartRegistryFilter label="ค้นหาเส้นทางเลี่ยง" placeholder="ค้นหาเส้นทางเลี่ยง, ทล., ตอนควบคุม..." query={searchQuery}
+            onQueryChange={setSearchQuery} chips={smartChips} onChipsChange={setSmartChips}
+            indices={smartIndices} inputRef={searchField} />
 
             {/* Linked Flood Filter */}
             <SearchableSelect
@@ -207,24 +198,8 @@ export function DetourManagementTab({
               พบ <strong className="text-white">{filteredDetours.length}</strong>
               {isMapRegistryNarrowed && <> จากทั้งหมด {totalCount}</>} เส้นทาง
             </p>
-            <button
-              type="button"
-              disabled={!isMapRegistryNarrowed}
-              onClick={() => {
-                setDetourFilter("ALL");
-                setFloodFilter("ALL");
-                setSearchQuery("");
-                searchField.current?.focus();
-              }}
-              className="min-h-10 rounded-xl border border-surface bg-surface-card px-3 text-xs text-slate-300 transition enabled:cursor-pointer enabled:hover:bg-slate-800 enabled:hover:text-white disabled:opacity-50"
-            >
-              ล้างทั้งหมด
-            </button>
-          </div>
-        </div>
-
         {/* Primary Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2 max-w-full">
+            <div className="flex flex-wrap items-center gap-2 max-w-full lg:ml-auto">
           <button
             type="button"
             onClick={() => setLinkModalState({ mode: "BY_DETOUR" })}
@@ -245,6 +220,24 @@ export function DetourManagementTab({
           </div>
 
         </div>
+            <button
+              type="button"
+              disabled={!isMapRegistryNarrowed}
+              onClick={() => {
+                setDetourFilter("ALL");
+                setFloodFilter("ALL");
+                setSearchQuery("");
+                setSmartChips([]);
+                searchField.current?.focus();
+              }}
+              className="min-h-10 rounded-xl border border-surface bg-surface-card px-3 text-xs text-slate-300 transition enabled:cursor-pointer enabled:hover:bg-slate-800 enabled:hover:text-white disabled:opacity-50"
+            >
+              ล้างทั้งหมด
+            </button>
+          </div>
+        </div>
+
+
       </div>
 
       {/* 3. Detour Routes Data Table */}

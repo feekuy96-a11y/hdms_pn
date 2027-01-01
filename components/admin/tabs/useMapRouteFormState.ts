@@ -53,6 +53,7 @@ function parseValidCoordNumber(lat: number | string, lon: number | string): { la
 }
 
 interface UseMapRouteFormStateParams {
+  initialRouteMode?: "FLOOD" | "DETOUR";
   systemData: SystemDataPayload;
   onDraftModeChange?: (mode: "FLOOD" | "DETOUR") => void;
   setDraftCoordinates: (coords: [number, number][]) => void;
@@ -71,6 +72,7 @@ interface UseMapRouteFormStateParams {
  * detour point photos, and base form reset logic for MapManagementTab.
  */
 export function useMapRouteFormState({
+  initialRouteMode = "FLOOD",
   systemData,
   onDraftModeChange,
   setDraftCoordinates,
@@ -84,7 +86,7 @@ export function useMapRouteFormState({
   onToast,
 }: UseMapRouteFormStateParams) {
   // Mode: Flood vs Detour
-  const [routeMode, setRouteMode] = useState<"FLOOD" | "DETOUR">("FLOOD");
+  const [routeMode, setRouteMode] = useState<"FLOOD" | "DETOUR">(initialRouteMode);
   useEffect(() => {
     onDraftModeChange?.(routeMode);
   }, [routeMode, onDraftModeChange]);

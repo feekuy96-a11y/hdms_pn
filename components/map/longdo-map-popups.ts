@@ -230,19 +230,23 @@ export function bindSharedMapPopup(
 ) {
   const options = resolveMapPopupOptions(L, kind, publicMode);
   layer.bindPopup(() => {
-    if (!publicMode && window.innerWidth >= 1024 &&
+    if (!publicMode &&
         (kind === "flood" || kind === "detour" || kind === "endpoint" || kind === "focused-endpoint")) {
       const container = map.getContainer() as HTMLElement;
       const popup = layer.getPopup?.();
+      const currentOptions = resolveMapPopupOptions(L, kind, publicMode);
+      // Reapply responsive baseline so a previous desktop-open never leaves
+      // compact options behind when the window switches to mobile.
+      if (popup) Object.assign(popup.options, currentOptions);
       // The desktop map can be a half-width or shallow pane. Measure on each
       // open, not at bind time, because workspace splitters change its size.
-      if (popup && container.clientWidth > 0 && container.clientHeight > 0) {
+      if (window.innerWidth >= 1024 && popup && container.clientWidth > 0 && container.clientHeight > 0) {
         const compact = container.clientHeight < 560;
-        popup.options.autoPanPaddingTopLeft = compact ? L.point(12, 16) : options.autoPanPaddingTopLeft;
-        popup.options.autoPanPaddingBottomRight = compact ? L.point(12, 16) : options.autoPanPaddingBottomRight;
-        const maxWidth = Math.max(1, Math.min(options.maxWidth ?? 440, container.clientWidth - 32));
+        popup.options.autoPanPaddingTopLeft = compact ? L.point(12, 16) : currentOptions.autoPanPaddingTopLeft;
+        popup.options.autoPanPaddingBottomRight = compact ? L.point(12, 16) : currentOptions.autoPanPaddingBottomRight;
+        const maxWidth = Math.max(1, Math.min(currentOptions.maxWidth ?? 440, container.clientWidth - 32));
         popup.options.maxWidth = maxWidth;
-        popup.options.minWidth = Math.min(options.minWidth ?? 0, maxWidth);
+        popup.options.minWidth = Math.min(currentOptions.minWidth ?? 0, maxWidth);
       }
     }
     return render();

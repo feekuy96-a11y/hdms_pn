@@ -23,6 +23,8 @@ import {
   getTrafficPresentation,
   deriveTrafficStatusFromWaterLevel,
 } from "@/lib/traffic-presentation";
+import { getEventIdForFloodRoute } from "@/lib/event-detour-links";
+import { matchRegistryIndex, registryChip, registryChips, registryRoadCode, type RegistryChip, type RegistryIndex } from "@/lib/admin-registry-smart-filter";
 import { useModalAccessibility } from "@/components/ui/use-modal-accessibility";
 
 export interface UseIncidentRegistryParams {
@@ -45,6 +47,7 @@ export function useIncidentRegistry({
   const [trafficStatusFilter, setTrafficStatusFilter] = useState<string>("ALL");
   const [subdivisionFilter, setSubdivisionFilter] = useState("ALL");
   const [incidentSearch, setIncidentSearch] = useState("");
+  const [smartChips, setSmartChips] = useState<RegistryChip[]>([]);
   const [deleted, setDeleted] = useState<{ id: string; route_no: string; section_name: string }[] | null>(null);
   const [updateModalIncident, setUpdateModalIncident] = useState<FloodRoute | null>(null);
   const [viewingIncident, setViewingIncident] = useState<FloodRoute | null>(null);
@@ -96,6 +99,22 @@ export function useIncidentRegistry({
     .map((office) => normalizeOfficeName(office.name))
     .filter(Boolean))).sort((a, b) => a.localeCompare(b, "th")), [systemData.offices]);
 
+  const smartIndices = React.useMemo(() => {
+    const indices = new Map<string, RegistryIndex>();
+    for (const route of systemData.floodRoutes || []) {
+      const meta = parseFloodDirectionMeta(route.direction_meta, route);
+      const event = registryChip("event", getEventIdForFloodRoute(route, systemData.eventSegments),
+        [meta.eventTitle || route.section_name, registryRoadCode(route.route_no), route.section_name !== meta.eventTitle ? route.section_name : "", `${route.km_start}–${route.km_end}`].filter(Boolean).join(" · "));
+      indices.set(route.id, {
+        facets: { road: registryChips("road", [route.route_no]), name: registryChips("name", [route.section_name]),
+          district: registryChips("district", [route.district]), event: event ? [event] : [] },
+        search: [route.route_no, registryRoadCode(route.route_no), route.section_name, route.district,
+          route.subdistrict, route.km_start, route.km_end, meta.eventTitle],
+      });
+    }
+    return indices;
+  }, [systemData.floodRoutes, systemData.eventSegments]);
+
   const filteredIncidents = React.useMemo(() => {
     const verifiedSubdivisionNames = new Set(subdivisionOptions);
     return (systemData.floodRoutes || []).filter((r) => {
@@ -110,19 +129,10 @@ export function useIncidentRegistry({
         const matched = verifiedSubdivisionNames.has(stored) ? `office:${stored}` : "UNASSIGNED";
         if (matched !== subdivisionFilter) return false;
       }
-      if (incidentSearch.trim()) {
-        const q = incidentSearch.toLowerCase().trim();
-        return (
-          r.route_no.toLowerCase().includes(q) ||
-          r.section_name.toLowerCase().includes(q) ||
-          (r.district || "").toLowerCase().includes(q) ||
-          (r.subdistrict || "").toLowerCase().includes(q) ||
-          r.km_start.includes(q)
-        );
-      }
-      return true;
+      const index = smartIndices.get(r.id);
+      return Boolean(index && matchRegistryIndex(index, smartChips, incidentSearch));
     });
-  }, [systemData.floodRoutes, incidentFilter, routeNoFilter, trafficStatusFilter, subdivisionFilter, subdivisionOptions, incidentSearch]);
+  }, [systemData.floodRoutes, incidentFilter, routeNoFilter, trafficStatusFilter, subdivisionFilter, subdivisionOptions, incidentSearch, smartIndices, smartChips]);
 
   // Group filtered incidents by Parent Flood Event
   const parentEvents = React.useMemo(() => {
@@ -584,6 +594,7 @@ export function useIncidentRegistry({
     setSubdivisionFilter,
     incidentSearch,
     setIncidentSearch,
+    smartChips, setSmartChips, smartIndices,
     deleted,
     setDeleted,
     updateModalIncident,

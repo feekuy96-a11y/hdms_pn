@@ -6,6 +6,7 @@ import type { AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 
 import React from "react";
 import workspace from "../AdminWorkspace.module.css";
+import { SmartRegistryFilter } from "../SmartRegistryFilter";
 import { RegistryUpdateTime } from "../RegistryUpdateTime";
 import { FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
@@ -14,7 +15,6 @@ import {
   Waves,
   Plus,
   FileText,
-  Search,
   Trash2,
   Edit,
   Split,
@@ -75,6 +75,7 @@ export function IncidentRegistryTab({
     setSubdivisionFilter,
     incidentSearch,
     setIncidentSearch,
+    smartChips, setSmartChips, smartIndices,
     deleted,
     setDeleted,
     updateModalIncident,
@@ -143,8 +144,8 @@ export function IncidentRegistryTab({
 
   const searchField = React.useRef<HTMLInputElement>(null);
   const hasFilters = incidentFilter !== "ALL" || routeNoFilter !== "ALL" ||
-    trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL" || Boolean(incidentSearch.trim());
-  const isMapRegistryNarrowed = Boolean(incidentSearch.trim()) || incidentFilter === "RESOLVED" ||
+    trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL" || Boolean(incidentSearch.trim()) || smartChips.length > 0;
+  const isMapRegistryNarrowed = Boolean(incidentSearch.trim()) || smartChips.length > 0 || incidentFilter === "RESOLVED" ||
     routeNoFilter !== "ALL" || trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL";
   React.useEffect(() => {
     if (!onMapRouteIdsChange) return;
@@ -231,18 +232,9 @@ export function IncidentRegistryTab({
         </div>
 
         <div className={workspace.registryFilter}>
-          <div className="relative min-w-0 sm:min-w-48">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              ref={searchField}
-              type="text"
-              aria-label="ค้นหาเหตุการณ์น้ำท่วม"
-              value={incidentSearch}
-              onChange={(e) => setIncidentSearch(e.target.value)}
-              placeholder="ค้นหาสายทาง 42, 43, หนองจิก..."
-              className="min-h-10 w-full bg-surface-card border border-surface rounded-xl pl-9 pr-3 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
-            />
-          </div>
+          <SmartRegistryFilter label="ค้นหาเหตุการณ์น้ำท่วม" placeholder="ค้นหาสายทาง 42, 43, หนองจิก..." query={incidentSearch}
+            onQueryChange={setIncidentSearch} chips={smartChips} onChipsChange={setSmartChips}
+            indices={smartIndices} inputRef={searchField} />
 
           <SearchableSelect
             aria-label="กรองตามสายทางหลวง"
@@ -290,6 +282,7 @@ export function IncidentRegistryTab({
               setTrafficStatusFilter("ALL");
               setSubdivisionFilter("ALL");
               setIncidentSearch("");
+              setSmartChips([]);
               searchField.current?.focus();
             }}
             className="min-h-10 rounded-xl border border-surface bg-surface-card px-3 text-xs text-slate-300 transition enabled:cursor-pointer enabled:hover:bg-slate-800 enabled:hover:text-white disabled:opacity-50"
