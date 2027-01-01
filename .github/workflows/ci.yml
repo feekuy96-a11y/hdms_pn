@@ -104,6 +104,15 @@ jobs:
           PLAYWRIGHT_SHARD: ${{ matrix.shard }}/2
           PLAYWRIGHT_STATIC: "1"
           BASE_PATH: /hdms_pn
+      - name: Preserve synthetic CityPulse visual review evidence
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: citypulse-review-shard-${{ matrix.shard }}
+          path: test-results/**/citypulse-review-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build and test public offline opt-in and rollback
         if: matrix.shard == 1
         env:

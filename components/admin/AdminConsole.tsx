@@ -239,7 +239,7 @@ export function AdminConsole({
     ? Math.max(0, Math.min(65, Math.floor(100 * (columnHeight - 232) / columnHeight)))
     : 65;
   const minDataPercent = Math.min(25, maxDataPercent);
-  const defaultDataPercent = hasUpperPanel ? 35 : activeTab === "detours" ? 65 : activeTab === "incidents" ? 50 : 42;
+  const defaultDataPercent = hasUpperPanel ? (columnHeight >= 760 ? 42 : 35) : activeTab === "detours" ? 65 : activeTab === "incidents" ? 50 : 42;
   const renderedDataPercent = Math.max(minDataPercent, Math.min(dataPercent ?? defaultDataPercent, maxDataPercent));
   const [prefsReady, setPrefsReady] = useState(false);
   useEffect(() => {

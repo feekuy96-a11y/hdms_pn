@@ -452,27 +452,50 @@
   --city-nav: #0f5745;
   --city-nav-active: #d3efe5;
   --city-nav-active-ink: #0c4435;
-  --city-nav-muted: #c5e1d5;
+  --city-nav-muted: #d8eee5;
+  --city-nav-ink: #f1faf5;
 }
-.citySidebar { background: linear-gradient(155deg, #0e5845, #08755d); border-color: rgb(255 255 255 / 20%); }
-.citySidebar :is(p, svg) { color: inherit; }
-.citySidebar nav button { color: #f1faf5; }
-.citySidebar nav button[aria-current="page"] { background: var(--city-nav-active); color: var(--city-nav-active-ink); }
-.citySidebar nav button:not([aria-current="page"]):hover { background: rgb(255 255 255 / 12%); }
-.citySidebar nav > div > p { color: var(--city-nav-muted); }
-.citySidebar :is(button, [role="separator"]):focus-visible { outline: 2px solid #a7f3d0; outline-offset: -2px; }
+/* The green navigation is dark in both themes: do not inherit light-page ink. */
+.theme .citySidebar {
+  --workspace-ink: var(--city-nav-ink);
+  --workspace-copy: var(--city-nav-ink);
+  --workspace-muted: var(--city-nav-muted);
+  --workspace-amber: var(--city-nav-ink);
+  color: var(--city-nav-ink);
+  background: linear-gradient(155deg, #0e5845, #08755d);
+  border-color: rgb(255 255 255 / 20%);
+}
+.theme .citySidebar > div:first-child p { color: var(--city-nav-ink); }
+.theme .citySidebar nav > div > p { color: var(--city-nav-muted); }
+.theme .citySidebar nav button { color: var(--city-nav-ink); }
+.theme .citySidebar nav button :is(p, svg) { color: inherit; }
+.theme .citySidebar nav button p[class~="text-slate-400"] { color: var(--city-nav-muted); }
+.theme .citySidebar nav button:not([aria-current="page"]):hover { background: rgb(0 0 0 / 12%); color: var(--city-nav-ink); }
+.theme .citySidebar nav button[aria-current="page"] {
+  --workspace-ink: var(--city-nav-active-ink);
+  --workspace-copy: var(--city-nav-active-ink);
+  --workspace-muted: #315b4b;
+  --workspace-sky: var(--city-nav-active-ink);
+  color: var(--city-nav-active-ink);
+  background: var(--city-nav-active);
+  box-shadow: none;
+}
+.theme .citySidebar nav button[aria-current="page"] :is(p, svg) { color: inherit; }
+.theme .citySidebar .navCount { background: var(--city-nav-active); color: var(--city-nav-active-ink); }
+.theme .citySidebar nav button[aria-current="page"] .navCount { background: var(--city-nav-active-ink); color: var(--city-nav-ink); }
+.theme .citySidebar :is(button, [role="separator"]):focus-visible { outline: 2px solid #a7f3d0; outline-offset: -2px; }
 .cityColumn { min-inline-size: 0; }
 .cityMapToggle { display: none; }
- .cityUpper { min-width: 0; min-height: 0; }
+.cityUpper { min-width: 0; min-height: 0; }
 .cityEditorPane { padding: var(--workspace-pane-gutter); background: var(--workspace-canvas); }
 .cityEditorSplitter { background: var(--workspace-panel); color: var(--workspace-muted); }
 .cityEditorSplitter span { width: 3px; height: 2.5rem; border-radius: 999px; background: currentColor; }
 .cityEditorSplitter:focus-visible { outline: 2px solid var(--workspace-primary); }
-@container admin-form (max-width: 31.99rem) {
+@container admin-form (max-width: 28.99rem) {
   .cityEditorPane :global(.sm\:grid-cols-2), .cityEditorPane :global(.sm\:grid-cols-3) { grid-template-columns: minmax(0, 1fr); }
   .cityEditorPane :global(.sm\:grid-cols-5) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@container admin-form (min-width: 32rem) {
+@container admin-form (min-width: 29rem) {
   .cityEditorPane :global(.sm\:grid-cols-3) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -516,4 +539,25 @@
   .incidentSmartTable thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .incidentSmartTable :global(.doh-incident-header) { display: block; }
   .incidentSmartTable :global(.doh-incident-header) > td { padding: .45rem .8rem; }
+}
+
+/* Keep wide registries compact so rows stay visible beside the map and editor. */
+@media (min-width: 1280px) {
+  .theme .cityColumn .cityDataPane .canvas { padding: .5rem .75rem; }
+  .theme .cityColumn .cityDataPane .registry { display: grid; gap: .5rem; }
+  .theme .cityColumn .cityDataPane .registry > :where(:not([hidden])) { margin-block: 0; }
+  .theme .cityColumn .cityDataPane .registryHeading { padding: .5rem .75rem; gap: .5rem; align-items: center; }
+  .theme .cityColumn .cityDataPane .registryHeading > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+  .theme .cityColumn .cityDataPane .registryHeading > div:first-child > p { margin-block: 0; }
+  .theme .cityColumn .cityDataPane .registryFacts { gap: .25rem .5rem; }
+  .theme .cityColumn .cityDataPane .registry > [data-picker-frame] { padding: .5rem .75rem; gap: .5rem; }
+  .theme .cityColumn .cityDataPane .registry > [data-picker-frame][role="group"] {
+    display: grid; grid-template-columns: auto minmax(0,1fr);
+  }
+  .theme .cityColumn .cityDataPane .registry > [data-picker-frame][role="group"] > .registryFilter {
+    grid-column: 1 / -1; grid-row: 2;
+  }
+  .theme .cityColumn .cityDataPane .registry > [data-picker-frame][role="group"] > :last-child {
+    grid-column: 2; grid-row: 1; justify-content: flex-end; border-top: 0; padding-top: 0;
+  }
 }

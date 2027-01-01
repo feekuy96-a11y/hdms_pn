@@ -221,3 +221,85 @@ test("smart detour chips select explicit local route codes without conflating hi
   await expect(filter.getByRole("status")).toHaveText("พบ 1 จากทั้งหมด 3 เส้นทาง");
   await expectRoutes(page, isMobile, ["F-NORTH"], ["D-2065"]);
 });
+
+test("CityPulse desktop navigation contrast and registry rows remain readable during 50:50 editing", async ({ page, isMobile }, testInfo) => {
+  test.skip(isMobile, "Separate mobile workspace does not use the desktop green sidebar.");
+  await page.setViewportSize({ width: 1363, height: 936 });
+  await open(page);
+  const nav = page.getByRole("navigation", { name: "เมนูระบบจัดการ" });
+  const sidebar = page.getByRole("complementary").filter({ has: nav });
+  const current = nav.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true });
+  const inactive = nav.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true });
+  const chooser = page.getByRole("button", { name: "รูปแบบสีพื้นที่จัดการ" });
+  for (const [mode, name] of [["light", "ธีมสว่าง"], ["dark", "ธีมมืด"]] as const) {
+    await chooser.click();
+    await page.getByRole("group", { name: "เลือกธีมพื้นที่จัดการ" }).getByRole("button", { name, exact: true }).click();
+    await expect(page.locator("[data-admin-theme]")).toHaveAttribute("data-admin-theme", mode);
+    await expect(current).toHaveAttribute("aria-current", "page");
+    const ratio = await sidebar.evaluate(el => {
+      const rgb = (value: string) => (value.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+      const luminance = (color: number[]) => color.map(v => v / 255)
+        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const contrast = (a: number[], b: number[]) => {
+        const x = luminance(a), y = luminance(b);
+        return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+      };
+      const gradient = getComputedStyle(el).backgroundImage.match(/rgb\([^)]+\)/g);
+      if (!gradient || gradient.length < 2) throw new Error("Missing actual sidebar gradient");
+      const activeButton = el.querySelector("nav button[aria-current='page']")!;
+      const onGradient = [...el.querySelectorAll("nav > div > p, nav button:not([aria-current='page']) p, nav button:not([aria-current='page']) svg"), el.querySelector("div:first-child p")!];
+      const selected = [...activeButton.querySelectorAll("p,svg")];
+      const badges = [...el.querySelectorAll("nav button span[aria-hidden='true']:not(.sr-only)")];
+      if (!onGradient.length || !selected.length || !badges.length) throw new Error("Missing sidebar contrast subjects");
+      return {
+        normal: Math.min(...onGradient.flatMap(node => gradient.map(bg => contrast(rgb(getComputedStyle(node).color), rgb(bg))))),
+        selected: Math.min(...selected.map(node => contrast(rgb(getComputedStyle(node).color), rgb(getComputedStyle(activeButton).backgroundColor)))),
+        badges: Math.min(...badges.map(node => contrast(rgb(getComputedStyle(node).color), rgb(getComputedStyle(node).backgroundColor)))),
+      };
+    });
+    expect(ratio.normal).toBeGreaterThanOrEqual(4.5);
+    expect(ratio.selected).toBeGreaterThanOrEqual(4.5);
+    expect(ratio.badges).toBeGreaterThanOrEqual(4.5);
+    await expect(inactive).toBeVisible();
+  }
+  await chooser.click();
+  await page.getByRole("group", { name: "เลือกธีมพื้นที่จัดการ" }).getByRole("button", { name: "ธีมสว่าง", exact: true }).click();
+  const registry = page.getByRole("region", { name: "งานติดตามเหตุการณ์น้ำท่วม" });
+  const firstRow = registry.getByRole("table", { name: "ตารางรายงานภัยพิบัติ" }).getByRole("row").nth(1);
+  await expect(firstRow).toBeInViewport({ ratio: .5 });
+  await expectRoutes(page, false, ["F-NORTH", "F-SOUTH"], ["D-2065", "D-2016"]);
+  await page.screenshot({ path: testInfo.outputPath("citypulse-review-desktop-explore.png"), animations: "disabled" });
+  await registry.getByRole("button", { name: "เพิ่มเหตุการณ์", exact: true }).click();
+  const editor = page.getByRole("region", { name: "แบบฟอร์มจัดการข้อมูล" });
+  await expect(editor.getByRole("heading", { name: "รายงานสถานการณ์น้ำท่วม" })).toBeVisible();
+  await expect(firstRow).toBeInViewport({ ratio: .5 });
+  const [formBox, mapBox] = await Promise.all([editor.boundingBox(), page.locator("#admin-gis-map-pane").boundingBox()]);
+  expect(Math.abs(formBox!.width - mapBox!.width)).toBeLessThanOrEqual(2);
+  await expect(editor.getByRole("button", { name: "บันทึกเหตุการณ์", exact: true })).toBeInViewport();
+  await editor.getByRole("button", { name: "สายทางและหลักกิโลเมตร", exact: true }).click();
+  await page.screenshot({ path: testInfo.outputPath("citypulse-review-desktop-edit.png"), animations: "disabled" });
+  await editor.getByRole("button", { name: "กลับไปที่รายการ", exact: true }).click();
+  await registry.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด ทล\.42/ }).click();
+  await registry.getByRole("button", { name: "รายละเอียด", exact: true }).click();
+  await expect(page.getByRole("region", { name: "แผงรายละเอียด" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("citypulse-review-desktop-detail.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "ปิดรายละเอียด", exact: true }).click();
+  await page.getByRole("button", { name: "ซ่อนแผนที่", exact: true }).click();
+  await expect(page.locator("#admin-gis-map-pane")).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("citypulse-review-desktop-table.png"), animations: "disabled" });
+});
+
+test("CityPulse mobile review captures registry and shared map on synthetic data", async ({ page, isMobile }, testInfo) => {
+  test.skip(!isMobile, "Mobile viewport evidence.");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page);
+  await expect(page.getByRole("table", { name: "ตารางรายงานภัยพิบัติ" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /ทล\.42 ตอนทดสอบฝั่งเหนือ/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("citypulse-review-mobile-registry.png"), animations: "disabled" });
+  await showPane(page, true, "แผนที่ GIS");
+  const canvas = page.locator(".hdms-map-canvas");
+  await expect(canvas).toBeVisible();
+  await expect.poll(async () => Object.keys(JSON.parse(await canvas.getAttribute("data-public-layer-opacities") || "{}").floods ?? {}).sort()).toEqual(["F-NORTH", "F-SOUTH"]);
+  await page.screenshot({ path: testInfo.outputPath("citypulse-review-mobile-map.png"), animations: "disabled" });
+});
