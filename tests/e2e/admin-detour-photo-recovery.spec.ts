@@ -54,7 +54,7 @@ test("save a replacement, recover a relocated photo after reload, and retry a mi
 
   const openEditor = async () => {
     await page.goto(base + "/admin/");
-    const list = page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true });
+    const list = page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true });
     if (isMobile && !await list.isVisible()) await page.getByRole("button", { name: "เมนู", exact: true }).click();
     await list.click();
     await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();
@@ -112,7 +112,7 @@ test("optional manual navigation edits reject a new short link and save clearing
   });
   const openEditor = async () => {
     await page.goto(base + "/admin/");
-    const entry = page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true });
+    const entry = page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true });
     if (isMobile && !await entry.isVisible()) await page.getByRole("button", { name: "เมนู", exact: true }).click();
     await entry.click();
     await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();

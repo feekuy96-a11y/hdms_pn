@@ -46,7 +46,7 @@ test("test link bypasses the legacy shell and shares only synthetic sandbox data
     const route=(process.env.BASE_PATH||"")+"/admin/?workspace=test";
     await Promise.all([one.goto(route),two.goto(route)]);
     await expect(one.getByRole("heading",{name:"บันทึกการปิดจราจร",exact:true})).toBeVisible();
-    await expect(one.getByRole("button",{name:"รายการเหตุการณ์",exact:true})).toHaveCount(0);
+    await expect(one.getByRole("button",{name:"รายงานภัยพิบัติ",exact:true})).toHaveCount(0);
     await expect(one.locator("main").getByText(/โหมดทดลอง|ข้อมูลตัวอย่าง|ร่าง|ทดสอบ/)).toHaveCount(0);
     const map=one.getByTestId("closure-test-map");
     await expect(map.locator("line,g")).toHaveCount(0);

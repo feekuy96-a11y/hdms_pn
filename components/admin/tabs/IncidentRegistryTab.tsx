@@ -5,7 +5,10 @@ import { SearchableSelect } from "@/components/ui/SearchableSelect";
 import type { AdminRegistryMapFilter } from "@/lib/admin-registry-map-filter";
 
 import React from "react";
+import { createPortal } from "react-dom";
 import workspace from "../AdminWorkspace.module.css";
+import { SmartRegistryFilter } from "../SmartRegistryFilter";
+import { SmartRegistryTable } from "../SmartRegistryTable";
 import { RegistryUpdateTime } from "../RegistryUpdateTime";
 import { FloodRoute, SystemDataPayload } from "@/db/default-data";
 import { LAYER_CONFIG } from "@/lib/constants";
@@ -14,7 +17,6 @@ import {
   Waves,
   Plus,
   FileText,
-  Search,
   Trash2,
   Edit,
   Split,
@@ -43,6 +45,10 @@ import { IncidentActionModals } from "./IncidentActionModals";
 import { IncidentDetailModal } from "./IncidentDetailModal";
 
 interface IncidentRegistryTabProps {
+  viewingId: string | null;
+  onViewingChange: (id: string | null) => void;
+  detailHost: HTMLElement | null;
+  docked: boolean;
   systemData: SystemDataPayload;
   onMapRouteIdsChange?: (filter: AdminRegistryMapFilter | null) => void;
   onDataRefresh: (data?: any) => Promise<any> | void;
@@ -54,6 +60,7 @@ interface IncidentRegistryTabProps {
 }
 
 export function IncidentRegistryTab({
+  viewingId, onViewingChange, detailHost, docked,
   systemData,
   onMapRouteIdsChange,
   onDataRefresh,
@@ -75,6 +82,7 @@ export function IncidentRegistryTab({
     setSubdivisionFilter,
     incidentSearch,
     setIncidentSearch,
+    smartChips, setSmartChips, smartIndices,
     deleted,
     setDeleted,
     updateModalIncident,
@@ -134,6 +142,7 @@ export function IncidentRegistryTab({
     handleDeleteRoute,
     handleExport,
   } = useIncidentRegistry({
+    viewingId, onViewingChange, docked,
     systemData,
     onDataRefresh,
     onToast,
@@ -141,10 +150,21 @@ export function IncidentRegistryTab({
     showSuccessModal,
   });
 
+  const lastExpandedSelection = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!viewingId) { lastExpandedSelection.current = null; return; }
+    if (lastExpandedSelection.current === viewingId) return;
+    const event = parentEvents.find(group => group.segments.some(segment => segment.id === viewingId));
+    if (event) lastExpandedSelection.current = viewingId;
+    if (event && !expandedEvents.has(event.eventId)) {
+      setExpandedEvents(previous => new Set([...previous, event.eventId]));
+    }
+  }, [viewingId, parentEvents, expandedEvents, setExpandedEvents]);
   const searchField = React.useRef<HTMLInputElement>(null);
+  const clearRegistryFilters = () => { setIncidentFilter("ALL"); setRouteNoFilter("ALL"); setTrafficStatusFilter("ALL"); setSubdivisionFilter("ALL"); setIncidentSearch(""); setSmartChips([]); };
   const hasFilters = incidentFilter !== "ALL" || routeNoFilter !== "ALL" ||
-    trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL" || Boolean(incidentSearch.trim());
-  const isMapRegistryNarrowed = Boolean(incidentSearch.trim()) || incidentFilter === "RESOLVED" ||
+    trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL" || Boolean(incidentSearch.trim()) || smartChips.length > 0;
+  const isMapRegistryNarrowed = Boolean(incidentSearch.trim()) || smartChips.length > 0 || incidentFilter === "RESOLVED" ||
     routeNoFilter !== "ALL" || trafficStatusFilter !== "ALL" || subdivisionFilter !== "ALL";
   React.useEffect(() => {
     if (!onMapRouteIdsChange) return;
@@ -152,6 +172,16 @@ export function IncidentRegistryTab({
     return () => onMapRouteIdsChange(null);
   }, [filteredIncidents, isMapRegistryNarrowed, onMapRouteIdsChange]);
 
+
+  const detail = (<IncidentDetailModal docked={docked}
+        viewingIncident={viewingIncident}
+        systemData={systemData}
+        dialog={viewingDialog}
+        onClose={() => setViewingIncident(null)}
+        onManageDetourLinks={(eventId) => setLinkingEventId(eventId)}
+        onEditOnMap={onEditFlood}
+        onDelete={handleDeleteRoute}
+      />);
 
   return (
     <div className="w-full">
@@ -231,18 +261,9 @@ export function IncidentRegistryTab({
         </div>
 
         <div className={workspace.registryFilter}>
-          <div className="relative min-w-0 sm:min-w-48">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              ref={searchField}
-              type="text"
-              aria-label="ค้นหาเหตุการณ์น้ำท่วม"
-              value={incidentSearch}
-              onChange={(e) => setIncidentSearch(e.target.value)}
-              placeholder="ค้นหาสายทาง 42, 43, หนองจิก..."
-              className="min-h-10 w-full bg-surface-card border border-surface rounded-xl pl-9 pr-3 py-1.5 text-sm text-white placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
-            />
-          </div>
+          <SmartRegistryFilter label="ค้นหาเหตุการณ์น้ำท่วม" placeholder="ค้นหาสายทาง 42, 43, หนองจิก..." query={incidentSearch}
+            onQueryChange={setIncidentSearch} chips={smartChips} onChipsChange={setSmartChips}
+            indices={smartIndices} inputRef={searchField} />
 
           <SearchableSelect
             aria-label="กรองตามสายทางหลวง"
@@ -285,11 +306,7 @@ export function IncidentRegistryTab({
             type="button"
             disabled={!hasFilters}
             onClick={() => {
-              setIncidentFilter("ALL");
-              setRouteNoFilter("ALL");
-              setTrafficStatusFilter("ALL");
-              setSubdivisionFilter("ALL");
-              setIncidentSearch("");
+              clearRegistryFilters();
               searchField.current?.focus();
             }}
             className="min-h-10 rounded-xl border border-surface bg-surface-card px-3 text-xs text-slate-300 transition enabled:cursor-pointer enabled:hover:bg-slate-800 enabled:hover:text-white disabled:opacity-50"
@@ -306,7 +323,12 @@ export function IncidentRegistryTab({
             ไม่พบรายการเหตุการณ์ตามเงื่อนไขที่เลือก
           </div>
         ) : (
-          parentEvents.map((ev) => {
+          <SmartRegistryTable label="ตารางรายงานภัยพิบัติ" tableClassName={workspace.incidentSmartTable}>
+            <thead role="rowgroup" className="bg-surface-card text-slate-300 font-heading">
+              <tr role="row"><th scope="col">สายทาง / เหตุการณ์</th><th scope="col">สถานะ / การอัปเดต</th><th scope="col">การจัดการ</th></tr>
+            </thead>
+            <tbody role="rowgroup">
+              {parentEvents.map((ev) => {
             const isCollapsed = !expandedEvents.has(ev.eventId);
             const statusConfig = getDetailedTrafficPresentation(ev.mostSevereStatus, ev.maxWaterLevelCm);
             const incompleteCount = ev.segments.filter(
@@ -323,13 +345,10 @@ export function IncidentRegistryTab({
             const floodBadgeColor = systemData.mapStyles?.flood?.color || LAYER_CONFIG.FLOOD_RED_LINE.color;
 
             return (
-              <div
-                key={ev.eventId}
-                className={`${workspace.registryCard} overflow-hidden rounded-2xl border border-surface bg-surface-panel`}
-              >
-                {/* Parent Event Header Card */}
-                <div className="doh-incident-header p-4 bg-surface-card border-b border-surface">
-                  <div className="space-y-1.5 min-w-0">
+              <React.Fragment key={ev.eventId}>
+                {/* Parent event row. Expanded segments retain their existing controls. */}
+                <tr role="row" className="doh-incident-header bg-surface-card border-b border-surface">
+                  <td role="cell" className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Waves className="size-4 shrink-0 text-sky-300" aria-hidden="true" />
                       <span className="font-heading font-black text-xs text-sky-400 bg-sky-950/80 border border-sky-800 px-2 py-0.5 rounded-lg shrink-0">
@@ -339,6 +358,8 @@ export function IncidentRegistryTab({
                         {ev.eventTitle || `ตอน${ev.sectionName}`}
                       </h3>
                     </div>
+                  </td>
+                  <td role="cell">
                     <div className={`${workspace.registryFacts} text-xs text-slate-400`}>
                       <span style={{ borderInlineStartColor: statusConfig.hex, borderInlineStartWidth: 3 }} className={`text-[11px] font-heading font-bold px-2.5 py-0.5 rounded-full whitespace-nowrap ${statusConfig.badgeClass}`}>
                         {statusConfig.icon} {statusConfig.label}
@@ -362,9 +383,9 @@ export function IncidentRegistryTab({
                       {ev.villageOrLandmark && <span>{ev.villageOrLandmark}</span>}
                       <RegistryUpdateTime updatedAt={latestRecordedAt} />
                     </div>
-                  </div>
+                  </td>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-auto">
+                  <td role="cell"><div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-auto">
                     <button
                       type="button"
                       onClick={() => setLinkingEventId(ev.eventId)}
@@ -400,12 +421,12 @@ export function IncidentRegistryTab({
                       <span className="text-[11px] font-semibold whitespace-nowrap">{ev.segments.length} ช่วง</span>
                       {isCollapsed ? <ChevronDown className="w-4 h-4" aria-hidden="true" /> : <ChevronUp className="w-4 h-4" aria-hidden="true" />}
                     </button>
-                  </div>
-                </div>
+                  </div></td>
+                </tr>
 
                 {/* Child Segments Container */}
                 {!isCollapsed && (
-                  <div className="p-2 sm:p-3 space-y-2">
+                  <tr role="row"><td role="cell" colSpan={3}><div className="p-2 sm:p-3 space-y-2">
                     {ev.segments.map((r) => {
                       const meta = r._meta || parseFloodDirectionMeta(r.direction_meta, r);
                       const segStatusConfig = getTrafficPresentation(
@@ -421,7 +442,9 @@ export function IncidentRegistryTab({
                       return (
                         <div
                           key={r.id}
-                          className="doh-incident-segment p-3 rounded-xl border border-surface bg-surface-canvas/70 hover:bg-surface-card/70 transition min-w-0"
+                          data-registry-route-id={r.id}
+                          data-registry-selected={viewingId === r.id ? "true" : undefined}
+                          className={`doh-incident-segment p-3 rounded-xl border border-surface bg-surface-canvas/70 hover:bg-surface-card/70 transition min-w-0 ${viewingId === r.id ? "ring-2 ring-emerald-500" : ""}`}
                         >
                           <div className="space-y-2 min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
@@ -670,24 +693,18 @@ export function IncidentRegistryTab({
                         </div>
                       );
                     })}
-                  </div>
+                  </div></td></tr>
                 )}
-              </div>
+              </React.Fragment>
             );
-          })
+          })}
+            </tbody>
+          </SmartRegistryTable>
         )}
       </div>
 
       </section>
-      <IncidentDetailModal
-        viewingIncident={viewingIncident}
-        systemData={systemData}
-        dialog={viewingDialog}
-        onClose={() => setViewingIncident(null)}
-        onManageDetourLinks={(eventId) => setLinkingEventId(eventId)}
-        onEditOnMap={onEditFlood}
-        onDelete={handleDeleteRoute}
-      />
+      {docked ? (detailHost && viewingIncident ? createPortal(<>{viewingId && !filteredIncidents.some(route => route.id === viewingId) && <div role="status" className="mb-2 rounded-lg border border-amber-500/50 bg-surface-panel p-2 text-xs">รายการนี้อยู่นอกตัวกรองปัจจุบัน <button type="button" className="min-h-9 underline font-bold" onClick={clearRegistryFilters}>แสดงจากทุกตัวกรอง</button></div>}{detail}</>, detailHost) : null) : detail}
 
       {/* Quick Water Level Update, Split Segment & Merge Segments Modals */}
       <IncidentActionModals

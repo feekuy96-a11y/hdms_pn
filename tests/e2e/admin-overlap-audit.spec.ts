@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { writeFile } from "node:fs/promises";
 import { expect, test, type Locator } from "@playwright/test";
 
@@ -58,7 +59,7 @@ for (const v of views) test(`admin overlap audit ${v.name}`, async ({ page, isMo
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(v.width);
   if (v.width === 320) {
     const fieldNav = page.getByRole("group", { name: "งานภาคสนาม", exact: true });
-    for (const label of ["รายงานสถานการณ์", "รายการเหตุการณ์", "รายการทางเลี่ยง"]) {
+    for (const label of ["รายงานภัยพิบัติ", "รายงานทางเลี่ยง"]) {
       const text = fieldNav.getByText(label, { exact: true });
       await expect(text).toBeVisible();
       expect(await text.evaluate(el => {
@@ -73,6 +74,7 @@ for (const v of views) test(`admin overlap audit ${v.name}`, async ({ page, isMo
       }), label).toBeTruthy();
     }
   }
+  await openAdminEditor(page, "flood", isMobile);
   const fieldSave = page.getByRole("button", { name: "บันทึกเหตุการณ์", exact: true });
   await hit(fieldSave, "field save initial");
   const heading = page.getByRole("heading", { name: "รายงานสถานการณ์น้ำท่วม", exact: true });
@@ -118,8 +120,11 @@ for (const v of views) test(`admin overlap audit ${v.name}`, async ({ page, isMo
   }
   await page.screenshot({ path: testInfo.outputPath(`form-${v.name}.png`) });
 
-  const incidents = page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first();
+  const incidents = page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first();
   await incidents.click({ timeout: 5000 });
+  const discard = page.getByRole("button", { name: "ละทิ้งการเปลี่ยนแปลง", exact: true });
+  await expect(discard).toBeVisible();
+  await discard.click();
   const eventHeader = page.locator(".doh-incident-header").filter({ hasText: thai });
   const launch = eventHeader.getByRole("button", { name: /จัดการทางเลี่ยงเชื่อมโยง/ });
   await launch.scrollIntoViewIfNeeded();

@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 import { parseIncidentWallTime, serializeIncidentWallTime } from "../../components/admin/ThaiIncidentDateTimePicker";
@@ -23,6 +24,7 @@ test("new flood form displays Thai Buddhist dates and keeps canceled calendar ed
     return route.fulfill({ json: { floodRoutes: [], detourRoutes: [], highwayLayers: [], offices: [], mitigationProjects: [], mapStyles: null } });
   });
   await page.goto(`${base}/admin/`);
+  await openAdminEditor(page, "flood", isMobile);
   const form = page.getByRole("button", { name: /วันและเวลาเริ่มเกิดเหตุ/ });
   await expect(form).toContainText("27 พ.ย. 2569");
   await form.click();

@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 
@@ -196,7 +197,7 @@ test("admin links multiple detours to one event using two-way defaults, KM range
   });
 
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
 
   const openModalBtn = page.getByRole("button", { name: /จัดการทางเลี่ยงเชื่อมโยง ทล\.42 ตอนคลองแงะ/ });
   await openModalBtn.focus();
@@ -342,7 +343,7 @@ test("admin links one detour to multiple events with KM ranges and recovers from
   });
 
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
 
   const linkDetourBtn = page
     .getByRole("button", { name: "ผูกหลายเหตุการณ์ ทางเลี่ยงสาย 418" })
@@ -499,22 +500,25 @@ test("admin and citizen detail views render all linked detours and linked flood 
 
   // 1. Admin Incident & Detour detail modals
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
 
   await page.getByRole("button", { name: "รายละเอียด" }).first().click();
-  const incidentModal = page.getByRole("dialog", { name: "รายละเอียดเหตุการณ์" });
+  const incidentModal = page.getByRole("region", { name: "รายละเอียดเหตุการณ์" });
   await expect(incidentModal).toBeVisible();
+  await expect(page.getByRole("table", { name: "ตารางรายงานภัยพิบัติ" })).toBeVisible();
+  await expect(page.locator("[data-registry-selected=true]").filter({ visible: true })).toHaveCount(1);
   await expect(incidentModal.getByText("ทางเลี่ยงที่เชื่อมโยง (2 สาย)")).toBeVisible();
   await expect(incidentModal.getByText(/ทางเลี่ยงสาย 418/)).toBeVisible();
   await expect(incidentModal.getByText(/ทางเลี่ยงสาย 4092/)).toBeVisible();
   await expect(incidentModal.getByText(/ทางเลี่ยงสายสำรอง 2003/)).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
-  await page.getByText("ทางเลี่ยงสาย 418").first().click();
-  const detourModal = page.getByRole("dialog", { name: "รายละเอียดเส้นทางเลี่ยง" });
+  await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("region", { name: "งานจัดการเส้นทางเลี่ยง" }).getByText("ทางเลี่ยงสาย 418", { exact: true }).filter({ visible: true }).first().click();
+  const detourModal = page.getByRole("region", { name: "รายละเอียดเส้นทางเลี่ยง" });
   await expect(detourModal).toBeVisible();
+  await expect(page.locator("[data-registry-selected=true]").filter({ visible: true })).toHaveCount(1);
   await expect(detourModal.getByText(/ทล\.42 คลองแงะ/)).toBeVisible();
   await expect(detourModal.getByText(/ทล\.43 หนองจิก/)).toBeVisible();
   await page.keyboard.press("Escape");
@@ -633,6 +637,7 @@ test("responsive Admin flood editor and ranked detour dialog retain reachable ac
     await expect(themeChooser).toBeFocused();
     await expect(themeChooser).toHaveAttribute("aria-expanded", "false");
     await expect(workspace).toHaveAttribute("data-admin-theme", "system");
+    await openAdminEditor(page, "flood");
     const editorHeading = page.getByRole("heading", { name: "รายงานสถานการณ์น้ำท่วม" });
     await expect(editorHeading).toHaveCSS("color", "rgb(23, 53, 74)");
     await page.emulateMedia({ colorScheme: "dark" });
@@ -641,18 +646,19 @@ test("responsive Admin flood editor and ranked detour dialog retain reachable ac
     await chooseTheme("dark");
     await page.reload();
     await expect(workspace).toHaveAttribute("data-admin-theme", "dark");
+    await openAdminEditor(page, "flood");
     await expect(editorHeading).toHaveCSS("color", "rgb(244, 248, 250)");
     await chooseTheme("light");
     await expect(editorHeading).toHaveCSS("color", "rgb(23, 53, 74)");
     await page.screenshot({ path: testInfo.outputPath(`admin-initial-${view.name}.png`), animations: "disabled" });
-    const incidents = page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first();
+    const incidents = page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first();
     if (view.width < 1024) {
       const mobileNav = page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" });
       const daily = mobileNav.getByRole("group", { name: "งานภาคสนาม" });
-      await expect(daily.getByRole("button")).toHaveCount(3);
-      await expect(daily.getByRole("button").nth(0)).toHaveAccessibleName("รายการเหตุการณ์");
-      await expect(daily.getByRole("button").nth(1)).toHaveAttribute("aria-current", "page");
-      await expect(daily.getByRole("button").nth(2)).toHaveAccessibleName("รายการทางเลี่ยง");
+      await expect(daily.getByRole("button")).toHaveCount(2);
+      await expect(daily.getByRole("button").nth(0)).toHaveAccessibleName("รายงานภัยพิบัติ");
+      await expect(daily.getByRole("button").nth(0)).toHaveAttribute("aria-current", "page");
+      await expect(daily.getByRole("button").nth(1)).toHaveAccessibleName("รายงานทางเลี่ยง");
       const tools = mobileNav.locator("summary");
       const highwayWorkspace = mobileNav.getByRole("button", { name: "โครงข่ายสายทาง" });
       await expect(highwayWorkspace).toBeHidden();
@@ -769,7 +775,7 @@ test("Admin registries surface location and update time while keeping filters an
   await page.goto(`${base}/admin/`);
   const openMenu = (name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
 
-  await openMenu("รายการเหตุการณ์");
+  await openMenu("รายงานภัยพิบัติ");
   const incidents = page.getByRole("region", { name: "งานติดตามเหตุการณ์น้ำท่วม" });
   const event = incidents.locator(".doh-incident-header").filter({ hasText: "คลองแงะ" });
   await expect(event.locator("time")).toHaveAttribute("datetime", "2026-11-18T00:00:00.000Z");
@@ -784,7 +790,7 @@ test("Admin registries surface location and update time while keeping filters an
   await expect(event).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("incident-registry.png"), animations: "disabled" });
 
-  await openMenu("รายการทางเลี่ยง");
+  await openMenu("รายงานทางเลี่ยง");
   const detours = page.getByRole("region", { name: "งานจัดการเส้นทางเลี่ยง" });
   await expect(detours.getByRole("button", { name: "วาดทางเลี่ยงใหม่บนแผนที่" })).toBeVisible();
   await expect(detours.getByRole("button", { name: "จัดการความสัมพันธ์ (หลายจุด)" })).toBeVisible();
@@ -816,7 +822,7 @@ test("existing flood edit cancels cleanly or discards only unsaved changes", asy
     return route.fulfill({ json: systemData });
   });
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด.*คลองแงะ/ }).click();
   const row = page.locator(".doh-incident-segment").filter({ hasText: "10+000" });
   const selected = row.getByRole("checkbox");
@@ -841,7 +847,7 @@ test("existing flood edit cancels cleanly or discards only unsaved changes", asy
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "แก้ไขต่อ", exact: true }).click();
   await expect(landmark).toHaveValue("จุดชั่วคราวที่ยังไม่ได้บันทึก");
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
   await confirm.getByRole("button", { name: "ละทิ้งการเปลี่ยนแปลง" }).click();
   await expect(edit).toBeFocused();
   await expect(selected).toBeChecked();
@@ -871,7 +877,7 @@ test("incident subdivision filter combines verified office, road and traffic sta
   ];
   await page.route("**/functions/v1/hdms-api*", (route) => route.fulfill({ json: { ...systemData, offices, floodRoutes } }));
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
   const area = selectValue(page, { name: "กรองตามหมวดทางหลวง" });
   const road = selectValue(page, { name: "กรองตามสายทางหลวง" });
   const traffic = selectValue(page, { name: "กรองตามสถานะจราจร" });
@@ -919,7 +925,7 @@ test("Admin theme and ranked dialog motion supports fast reopen, focus and reduc
     await expect(choices).toBeHidden();
     await expect(theme).toBeFocused();
 
-    await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
     const launch = page.getByRole("button", { name: /จัดการทางเลี่ยงเชื่อมโยง.*คลองแงะ/ });
     const ranked = page.getByRole("dialog", { name: "จัดการความสัมพันธ์เหตุการณ์และทางเลี่ยง" });
     await launch.click();
@@ -935,4 +941,35 @@ test("Admin theme and ranked dialog motion supports fast reopen, focus and reduc
     await expect(ranked).toHaveCount(0);
     await expect(launch).toBeFocused();
   }
+});
+
+test("admin map details open the matching registry row and preserve detour direction", async ({ page, isMobile }) => {
+  const data = createSystemData();
+  const snapshot = { ...data, detourRoutes: [data.detourRoutes[0]] };
+  const writes: string[] = [];
+  await page.route("**/functions/v1/hdms-api*", async route => {
+    const action = route.request().postDataJSON()?.action;
+    if (action && /^(upsert|delete|setIncident|toggle|save|replace)/i.test(action)) writes.push(action);
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto(base + "/admin/");
+  if (isMobile) await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+  const floodPin = page.locator(".doh-map-capsule-pin").first();
+  await floodPin.press("Enter");
+  await page.locator(".doh-flood-leaflet-popup").getByRole("button", { name: "ดูรายละเอียด", exact: true }).click();
+  const flood = page.getByRole("region", { name: "รายละเอียดเหตุการณ์" });
+  await expect(flood).toBeVisible();
+  await expect(page.locator("[data-registry-selected=true]").filter({ visible: true })).toHaveCount(1);
+  await flood.getByRole("button", { name: "ปิดรายละเอียด", exact: true }).click();
+  await expect(flood).toHaveCount(0);
+  if (isMobile) await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+  await page.locator(".doh-detour-symbol").first().press("Enter");
+  const popup = page.locator(".doh-detour-leaflet-popup");
+  await popup.locator('button[id^="detour-btn-rev-"]').click();
+  await popup.getByRole("button", { name: "ดูรายละเอียดทางเลี่ยง", exact: true }).click();
+  const detour = page.getByRole("region", { name: "รายละเอียดเส้นทางเลี่ยง" });
+  await expect(detour).toBeVisible();
+  await expect(detour.getByRole("button", { name: "ขากลับ B → A", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-registry-selected=true]").filter({ visible: true })).toHaveCount(1);
+  expect(writes).toEqual([]);
 });

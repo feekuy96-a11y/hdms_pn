@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { test, expect, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
@@ -459,7 +460,7 @@ test("admin keeps A and B independent and ignores a stale pin lookup or unverifi
     return route.fulfill({ json: baseHighwayNetwork });
   });
   await page.goto(`${process.env.BASE_PATH || ""}/admin/`);
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour");
   const a = page.getByLabel("พิกัดจุด A", { exact: true });
   const b = page.getByLabel("พิกัดจุด B", { exact: true });
   const set = async (input: Locator, value: string) => { await input.fill(value); await input.blur(); };

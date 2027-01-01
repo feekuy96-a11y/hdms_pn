@@ -59,6 +59,7 @@ export interface UseMapRouteSubmitParams {
   showErrorModal?: (title: string, message: string) => void;
   onNavigateToIncidents?: () => void;
   onClearEditingRoute?: () => void;
+  onEditorComplete?: () => void;
   editingRoute?: any;
   routeMode: "FLOOD" | "DETOUR";
   routeEditId: string;
@@ -134,7 +135,7 @@ export interface UseMapRouteSubmitParams {
 export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
   const {
     systemData, onDataRefresh, onToast, showSuccessModal, showErrorModal,
-    onNavigateToIncidents, onClearEditingRoute, editingRoute,
+    onNavigateToIncidents, onClearEditingRoute, onEditorComplete, editingRoute,
     routeMode, routeEditId, setRouteEditId, saveAsDraft, setIsSubmitting,
     startLat, startLon, endLat, endLon,
     draftCoordinates, draftReverseCoordinates, draftReverseWaypoints,
@@ -242,6 +243,7 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
     setFieldImages([]);
     handleClearRoute();
     if (onClearEditingRoute) onClearEditingRoute();
+    onEditorComplete?.();
   };
 
   const [floodValidation, setFloodValidation] = useState<FloodSaveValidation | null>(null);
@@ -851,6 +853,7 @@ export function useMapRouteSubmit(params: UseMapRouteSubmitParams) {
         handleClearRoute();
         if (onClearEditingRoute) onClearEditingRoute();
         if (routeMode === "FLOOD" && onNavigateToIncidents) onNavigateToIncidents();
+        else onEditorComplete?.();
       }
     } catch (err: any) {
       if (!mediaPersisted && uploadedMediaIds.length > 0) {

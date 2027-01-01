@@ -44,7 +44,7 @@ async function openDetails(page: Page, admin: boolean) {
   const width = page.viewportSize()?.width ?? 1280;
   await page.goto(`${base}/${admin ? "admin/" : ""}`);
   if (admin) {
-    await page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
+    await page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).filter({ visible: true }).first().click();
     if (width < 768) await page.getByRole("button", { name: "รายละเอียด", exact: true }).first().click();
     else await page.getByText(name, { exact: true }).filter({ visible: true }).first().click();
   } else {
@@ -55,7 +55,7 @@ async function openDetails(page: Page, admin: boolean) {
     const routeList = width < 1024 ? page.getByRole("region", { name: "รายการทางเลี่ยง" }) : page;
     await routeList.getByRole("button", { name: new RegExp(name + ".*ดูเส้นทาง") }).filter({ visible: true }).first().click();
   }
-  return page.getByRole("dialog", { name: admin ? "รายละเอียดเส้นทางเลี่ยง" : /คำแนะนำเส้นทางเลี่ยง/ });
+  return admin ? page.getByRole("region", { name: "รายละเอียดเส้นทางเลี่ยง" }) : page.getByRole("dialog", { name: /คำแนะนำเส้นทางเลี่ยง/ });
 }
 
 for (const endpointAreas of ["shared", "distinct"] as const) {
@@ -297,8 +297,16 @@ test("both portals use one detour map popup layout and keep directions and actio
     const focus = popup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" });
     await expect(maps).toBeInViewport();
     await expect(focus).toBeInViewport();
-    const [a,b] = await Promise.all([maps.boundingBox(), focus.boundingBox()]);
-    expect(Math.abs(a!.y - b!.y)).toBeLessThan(1);
+    await expect.poll(async () => {
+      const [a, b] = await Promise.all([maps.boundingBox(), focus.boundingBox()]);
+      return a && b ? Math.abs(a.y - b.y) : Number.POSITIVE_INFINITY;
+    }).toBeLessThan(1);
+    for (const action of [maps, focus]) {
+      await expect.poll(() => action.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+    }
     await popup.screenshot({ path: testInfo.outputPath(`detour-map-popup-${portal}.png`), animations: "disabled" });
     await directions.locator("button").last().click();
     await expect(guidance).not.toBeVisible();

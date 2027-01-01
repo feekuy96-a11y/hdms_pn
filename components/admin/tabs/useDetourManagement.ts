@@ -36,9 +36,15 @@ import { readDetourManualNavigationLink, validateChangedDetourManualNavigationLi
 import { parseFloodDirectionMeta } from "@/lib/flood-event-schema";
 import { getLinkedEventsForDetour, type LinkedFloodEventEntry } from "@/lib/event-detour-links";
 import { exportLineFeatures, GisExportFormat, parseLineCoordinates } from "@/lib/gis-export";
+import { matchRegistryIndex, registryChip, registryChips, registryRoadCode, registryNormalize, type RegistryChip, type RegistryIndex } from "@/lib/admin-registry-smart-filter";
 import { useModalAccessibility } from "@/components/ui/use-modal-accessibility";
 
 export interface UseDetourManagementParams {
+  viewingId: string | null;
+  viewingDirection?: "FORWARD" | "REVERSE";
+  viewingSerial?: number;
+  onViewingChange: (id: string | null) => void;
+  docked: boolean;
   systemData: SystemDataPayload;
   onDataRefresh: (data?: any) => Promise<any> | void;
   onToast: (msg: string) => void;
@@ -48,6 +54,7 @@ export interface UseDetourManagementParams {
 }
 
 export function useDetourManagement({
+  viewingId, viewingDirection, viewingSerial, onViewingChange, docked,
   systemData,
   onDataRefresh,
   onToast,
@@ -58,15 +65,22 @@ export function useDetourManagement({
   const [detourFilter, setDetourFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL");
   const [floodFilter, setFloodFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [viewingDetourId, setViewingDetourId] = useState<string | null>(null);
+  const [smartChips, setSmartChips] = useState<RegistryChip[]>([]);
+  const viewingDetourId = viewingId;
   const [requestedViewingDirection, setViewingDetourDir] = useState<"FORWARD" | "REVERSE">("FORWARD");
   const viewingDetour = viewingDetourId ? systemData.detourRoutes.find((detour) => detour.id === viewingDetourId) ?? null : null;
-  if (viewingDetourId && !viewingDetour) setViewingDetourId(null);
   const viewingDetourDir = viewingDetour && !isDetourDirectionAllowed(viewingDetour.direction_mode, requestedViewingDirection)
     ? defaultDetourDirection(viewingDetour.direction_mode) ?? "FORWARD"
     : requestedViewingDirection;
+  const previousViewingSerial = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!viewingDetour || previousViewingSerial.current === viewingSerial) return;
+    previousViewingSerial.current = viewingSerial;
+    setViewingDetourDir(viewingDirection && isDetourDirectionAllowed(viewingDetour.direction_mode, viewingDirection)
+      ? viewingDirection : defaultDetourDirection(viewingDetour.direction_mode) ?? "FORWARD");
+  }, [viewingDetour, viewingDirection, viewingSerial]);
   const setViewingDetour = (detour: DetourRoute | null) => {
-    setViewingDetourId(detour?.id ?? null);
+    onViewingChange(detour?.id ?? null);
     if (detour) setViewingDetourDir(defaultDetourDirection(detour.direction_mode) ?? "FORWARD");
   };
 
@@ -100,7 +114,7 @@ export function useDetourManagement({
     detourId?: string;
     eventId?: string;
   } | null>(null);
-  const viewingDialog = useModalAccessibility(Boolean(viewingDetour), () => setViewingDetour(null));
+  const viewingDialog = useModalAccessibility(Boolean(viewingDetour) && !docked, () => setViewingDetour(null));
   const editingDialog = useModalAccessibility(Boolean(editingDetour), () => setEditingDetour(null));
   const autoTableRef = useRef<HTMLDivElement | null>(null);
   const [tableLayoutMode, setTableLayoutMode] = useState<"cards" | "table" | null>(null);
@@ -120,6 +134,31 @@ export function useDetourManagement({
     return map;
   }, [detourList, systemData]);
 
+  const smartIndices = React.useMemo(() => {
+    const indices = new Map<string, RegistryIndex>();
+    for (const detour of detourList) {
+      const links = linkedEventsByDetourId.get(detour.id) || [];
+      const floods = links.flatMap(event => event.floodRoutes);
+      // Only explicitly labelled route numbers, never infer a road from location.
+      const labelledRoads = [...registryNormalize(`${detour.route_name} ${detour.description || ""}`)
+        .matchAll(/(?:ทล\.?|ปน\.?(?:ถ\.?)?)\s*\d{1,5}(?!\d)/gu)].map(match => registryRoadCode(match[0]));
+      const events = links.flatMap(event => {
+        const chip = registryChip("event", event.eventId,
+          [event.eventTitle || event.sectionName, registryRoadCode(event.routeNo), event.sectionName !== event.eventTitle ? event.sectionName : "", event.kmRangeLabel].filter(Boolean).join(" · "));
+        return chip ? [chip] : [];
+      });
+      indices.set(detour.id, {
+        facets: { road: registryChips("road", [...labelledRoads, ...floods.map(flood => flood.route_no)]),
+          name: registryChips("name", [detour.route_name, ...links.map(event => event.sectionName)]),
+          district: registryChips("district", [detour.district, ...floods.map(flood => flood.district)]), event: events },
+        search: [detour.route_name, detour.description, detour.district, detour.subdistrict, ...labelledRoads,
+          ...links.flatMap(event => [event.routeNo, registryRoadCode(event.routeNo), event.sectionName, event.kmRangeLabel, event.eventTitle]),
+          ...floods.flatMap(flood => [flood.district, flood.subdistrict])],
+      });
+    }
+    return indices;
+  }, [detourList, linkedEventsByDetourId]);
+
   // Filtered Detours sorted by explicit Admin order
   const filteredDetours = React.useMemo(() => {
     const matched = detourList.filter((d) => {
@@ -133,23 +172,11 @@ export function useDetourManagement({
         if (!matchesFlood) return false;
       }
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchName = d.route_name.toLowerCase().includes(q);
-        const matchDesc = (d.description || "").toLowerCase().includes(q);
-        const matchFlood = linkedEvents.some(
-          (ev) =>
-            ev.routeNo.toLowerCase().includes(q) ||
-            ev.sectionName.toLowerCase().includes(q) ||
-            ev.kmRangeLabel.toLowerCase().includes(q) ||
-            ev.eventTitle.toLowerCase().includes(q)
-        );
-        return matchName || matchDesc || matchFlood;
-      }
-      return true;
+      const index = smartIndices.get(d.id);
+      return Boolean(index && matchRegistryIndex(index, smartChips, searchQuery));
     });
     return sortDetoursByOrder(matched, floodFilter !== "ALL" ? floodFilter : undefined);
-  }, [detourList, linkedEventsByDetourId, detourFilter, floodFilter, searchQuery]);
+  }, [detourList, linkedEventsByDetourId, detourFilter, floodFilter, searchQuery, smartIndices, smartChips]);
 
   useEffect(() => {
     const el = autoTableRef.current;
@@ -785,6 +812,7 @@ export function useDetourManagement({
     setFloodFilter,
     searchQuery,
     setSearchQuery,
+    smartChips, setSmartChips, smartIndices,
     viewingDetour,
     setViewingDetour,
     viewingDetourDir,

@@ -10,13 +10,13 @@ import { SystemDataPayload } from "@/db/default-data";
 import { DEFAULT_MAP_STYLES } from "@/lib/constants";
 import {
   Settings,
-  MapPinned,
   ClipboardList,
   Signpost,
   FileSpreadsheet,
   Palette,
   Briefcase,
-  ChevronLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   ChevronRight,
   ShieldCheck,
   FileText,
@@ -93,6 +93,8 @@ interface AdminConsoleProps {
   onInspectDetourTurn?: (coordinate: [number, number]) => void;
   onDetourTurnMarkersChange?: (points: import("@/lib/detour-turn-preview").DetourTurnPoint[]) => void;
   onFocusCoordinates?: (coords: [number, number]) => void;
+  mapDetailRequest?: { kind: "FLOOD" | "DETOUR"; id: string; token: number; direction?: "FORWARD" | "REVERSE" } | null;
+  onDetailSelected?: (kind: "FLOOD" | "DETOUR" | null, id: string | null, fromMap?: boolean) => void;
   onToast: (msg: string) => void;
   setIncomingGisLines?: (lines: [number, number][][], referenceOnly?: boolean) => void;
   setDraftPickMarkers?: React.Dispatch<React.SetStateAction<Array<{ lat: number; lon: number; label: string; mode: string }>>>;
@@ -103,6 +105,12 @@ interface AdminConsoleProps {
   isPaneCollapsed?: boolean;
   onTogglePaneCollapse?: () => void;
   onRequestFullGeometry?: () => void;
+  mapPane: React.ReactNode;
+  mobileMapActive: boolean;
+  desktopMapHidden: boolean;
+  onRevealMap: () => void;
+  dataPaneRef: React.RefObject<HTMLElement | null>;
+  onWorkspaceResize: () => void;
 }
 
 export function AdminConsole({
@@ -131,6 +139,7 @@ export function AdminConsole({
   onInspectDetourTurn,
   onDetourTurnMarkersChange,
   onFocusCoordinates,
+  mapDetailRequest, onDetailSelected,
   onToast,
   setIncomingGisLines,
   setDraftPickMarkers,
@@ -141,34 +150,150 @@ export function AdminConsole({
   isPaneCollapsed,
   onTogglePaneCollapse,
   onRequestFullGeometry,
+  mapPane,
+  mobileMapActive,
+  desktopMapHidden,
+  onRevealMap,
+  dataPaneRef,
+  onWorkspaceResize,
 }: AdminConsoleProps) {
   // Navigation & View
   const [activeTab, setActiveTab] = useState<
-    "system" | "map" | "incidents" | "detours" | "routes" | "style" | "projects" | "jobs"
-  >("map");
+    "system" | "incidents" | "detours" | "routes" | "style" | "projects" | "jobs"
+  >("incidents");
+  const [visitedRegistries, setVisitedRegistries] = useState<ReadonlySet<"incidents" | "detours">>(() => new Set());
+  const registryScroll = useRef<Partial<Record<"incidents" | "detours", number>>>({});
+  useEffect(() => {
+    if (activeTab === "incidents" || activeTab === "detours") {
+      setVisitedRegistries(previous => previous.has(activeTab) ? previous : new Set([...previous, activeTab]));
+    }
+  }, [activeTab]);
+  const editorSerial = useRef(0);
+  const [editorSession, setEditorSession] = useState<{
+    key: number; initialMode: "FLOOD" | "DETOUR";
+    preset?: { routeNo?: string; sectionName?: string; eventId?: string };
+  } | null>(null);
+  const [detailSelection, setDetailSelection] = useState<{ kind: "FLOOD" | "DETOUR"; id: string; direction?: "FORWARD" | "REVERSE"; serial: number } | null>(null);
+  const detailSerial = useRef(0);
+  const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
+  const hasUpperPanel = Boolean(editorSession || detailSelection);
+  const upperRef = useRef<HTMLDivElement>(null);
+  const editorPaneRef = useRef<HTMLElement>(null);
+  const registryPaneRef = useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    dataPaneRef.current = hasUpperPanel ? editorPaneRef.current : registryPaneRef.current;
+    return () => { dataPaneRef.current = null; };
+  }, [dataPaneRef, hasUpperPanel]);
+  useEffect(() => {
+    if (editorSession) editorPaneRef.current?.focus({ preventScroll: true });
+  }, [editorSession]);
+  const lastMobilePanelShown = useRef<string | null>(null);
+  useEffect(() => {
+    const token = editorSession ? `editor:${editorSession.key}` : detailSelection ? `detail:${detailSelection.serial}` : null;
+    if (!token) { lastMobilePanelShown.current = null; return; }
+    if (mobileMapActive || window.innerWidth >= 1024 || (!editorSession && !detailHost) || lastMobilePanelShown.current === token) return;
+    // The mobile detail/editor is above the persistent registry. Reveal it once,
+    // without resetting scroll when the operator merely switches map/form.
+    const frame = requestAnimationFrame(() => {
+      const pane = editorPaneRef.current;
+      if (!pane?.getClientRects().length) return;
+      lastMobilePanelShown.current = token;
+      pane.scrollIntoView({ block: "start", behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editorSession, detailSelection, detailHost, mobileMapActive]);
+  const [editorWidth, setEditorWidth] = useState(50);
+  const editorDrag = useRef<{ startX: number; width: number; startPercent: number } | null>(null);
+  const resizeEditor = (percent: number) => {
+    setEditorWidth(Math.max(35, Math.min(65, percent)));
+    onWorkspaceResize();
+  };
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [wideSidebarPreference, setWideSidebarPreference] = useState<boolean | null>(null);
   const navDescriptionId = useId();
   // Desktop workspace width: drag the divider without changing the map's flex layout.
   const [sidebarWidth, setSidebarWidth] = useState(280);
   const resizeState = useRef<{ startX: number; startWidth: number } | null>(null);
   const startSidebarResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (isSidebarCollapsed || isPaneCollapsed) return;
+    if (isSidebarCollapsed) return;
     event.preventDefault();
     resizeState.current = { startX: event.clientX, startWidth: sidebarWidth };
     event.currentTarget.setPointerCapture(event.pointerId);
-  }, [isSidebarCollapsed, isPaneCollapsed, sidebarWidth]);
+  }, [isSidebarCollapsed, sidebarWidth]);
   const moveSidebarResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     const drag = resizeState.current;
     if (!drag) return;
     setSidebarWidth(Math.min(440, Math.max(220, drag.startWidth + event.clientX - drag.startX)));
-  }, []);
+    onWorkspaceResize();
+  }, [onWorkspaceResize, setSidebarWidth]);
   const stopSidebarResize = useCallback(() => { resizeState.current = null; }, []);
 
   // On laptop-width screens the menu starts as an icon rail so the forms get the room.
   // It runs once after mount (not during render) to stay hydration safe; the user can still toggle it.
   useEffect(() => {
-    if (window.matchMedia("(max-width: 1535px)").matches) setIsSidebarCollapsed(true);
+    const media = window.matchMedia("(max-width: 1279px)");
+    const update = () => setIsSidebarCollapsed(media.matches ? true : wideSidebarPreference ?? false);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [wideSidebarPreference]);
+  const [dataPercent, setDataPercent] = useState<number | null>(null);
+  const columnRef = useRef<HTMLElement>(null);
+  const [columnHeight, setColumnHeight] = useState(0);
+  useEffect(() => {
+    const element = columnRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      setColumnHeight(element.clientHeight);
+      onWorkspaceResize();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [onWorkspaceResize]);
+  const maxDataPercent = columnHeight > 0
+    ? Math.max(0, Math.min(65, Math.floor(100 * (columnHeight - 232) / columnHeight)))
+    : 65;
+  const minDataPercent = Math.min(25, maxDataPercent);
+  const defaultDataPercent = hasUpperPanel ? (columnHeight >= 760 ? 42 : 35) : activeTab === "detours" ? 65 : activeTab === "incidents" ? 50 : 42;
+  const renderedDataPercent = Math.max(minDataPercent, Math.min(dataPercent ?? defaultDataPercent, maxDataPercent));
+  const [prefsReady, setPrefsReady] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("hdms-admin-layout-v1");
+      const prefs = raw ? JSON.parse(raw) : null;
+      if (prefs?.version === 1) {
+        if (Number.isFinite(prefs.sidebarWidth)) setSidebarWidth(Math.max(220, Math.min(440, prefs.sidebarWidth)));
+        if (Number.isFinite(prefs.dataPercent)) setDataPercent(Math.max(25, Math.min(65, prefs.dataPercent)));
+        if (Number.isFinite(prefs.editorWidth)) setEditorWidth(Math.max(35, Math.min(65, prefs.editorWidth)));
+        if (typeof prefs.collapsed === "boolean") setWideSidebarPreference(prefs.collapsed);
+      }
+    } catch { /* Storage can be disabled or outdated; use defaults. */ }
+    setPrefsReady(true);
   }, []);
+  useEffect(() => {
+    if (!prefsReady) return;
+    try {
+      window.localStorage.setItem("hdms-admin-layout-v1", JSON.stringify({
+        version: 1, sidebarWidth, dataPercent, editorWidth, collapsed: wideSidebarPreference,
+      }));
+    } catch { /* UI remains functional without persistence. */ }
+  }, [prefsReady, sidebarWidth, dataPercent, editorWidth, wideSidebarPreference]);
+  const dataDrag = useRef<{ startY: number; startPercent: number; height: number } | null>(null);
+  const clampDataPercent = (value: number) => Math.min(maxDataPercent, Math.max(minDataPercent, value));
+  const startDataResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const height = columnRef.current?.clientHeight ?? 0;
+    if (!height) return;
+    event.preventDefault();
+    dataDrag.current = { startY: event.clientY, startPercent: renderedDataPercent, height };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDataResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dataDrag.current;
+    if (!drag) return;
+    setDataPercent(clampDataPercent(drag.startPercent - 100 * (event.clientY - drag.startY) / drag.height));
+    onWorkspaceResize();
+  };
+  const stopDataResize = () => { dataDrag.current = null; onWorkspaceResize(); };
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
 
   // Cross-tab route editing
@@ -186,6 +311,8 @@ export function AdminConsole({
     const source = floodEditReturn.current;
     floodEditReturn.current = null;
     setEditingRoute(null);
+    setEditorSession(null);
+    setDetailSelection(null);
     setActiveTab("incidents");
     if (!source) return;
     requestAnimationFrame(() => {
@@ -199,6 +326,97 @@ export function AdminConsole({
     });
   }, []);
 
+
+  const clearWorkspaceDraft = useCallback(() => {
+    setAdminPickMode(null);
+    setDraftCoordinates([]);
+    setDraftReverseCoordinates?.([]);
+    setDraftWaypoints([]);
+    setDraftReverseWaypoints?.([]);
+    setDraftPickMarkers?.([]);
+    setDraftConflictPoints?.([]);
+    onVertexEditChange?.(false);
+    onDetourTurnMarkersChange?.([]);
+  }, [setAdminPickMode, setDraftCoordinates, setDraftReverseCoordinates, setDraftWaypoints,
+      setDraftReverseWaypoints, setDraftPickMarkers, setDraftConflictPoints, onVertexEditChange, onDetourTurnMarkersChange]);
+  const restoreRegistryFocus = useCallback(() => {
+    const source = floodEditReturn.current;
+    floodEditReturn.current = null;
+    clearWorkspaceDraft();
+    setEditingRoute(null);
+    setEditorSession(null);
+    setDetailSelection(null);
+    onDetailSelected?.(null, null);
+    if (!source) return;
+    requestAnimationFrame(() => {
+      if (adminTabBody.current) adminTabBody.current.scrollTop = source.paneTop;
+      window.scrollTo({ top: source.pageTop, behavior: "instant" });
+      const fallback = Array.from(adminTabBody.current?.querySelectorAll<HTMLElement>("[data-registry-route-id]") ?? [])
+        .find(element => element.dataset.registryRouteId === source.id && element.getClientRects().length)
+        ?.querySelector<HTMLElement>("button, input, [tabindex]");
+      const trigger = source.trigger?.isConnected && source.trigger.getClientRects().length ? source.trigger : fallback;
+      trigger?.focus({ preventScroll: true });
+    });
+  }, [clearWorkspaceDraft, onDetailSelected]);
+  const openRegistryEditor = (kind: "FLOOD" | "DETOUR", id?: string, preset?: { routeNo?: string; sectionName?: string; eventId?: string }) => {
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const paneTop = adminTabBody.current?.scrollTop ?? 0;
+    const pageTop = window.scrollY;
+    const open = () => {
+      clearWorkspaceDraft();
+      if (!(detailSelection?.kind === kind && detailSelection.id === id && floodEditReturn.current)) {
+        floodEditReturn.current = { id: id ?? "", trigger, paneTop, pageTop };
+      }
+      setActiveTab(kind === "FLOOD" ? "incidents" : "detours");
+      setDetailSelection(null);
+      onDetailSelected?.(null, null);
+      setEditingRoute(id ? { type: kind, id } : null);
+      setEditorSession({ key: ++editorSerial.current, initialMode: kind, preset });
+      onRevealMap();
+      if (isPaneCollapsed) onTogglePaneCollapse?.();
+    };
+    if (editorSession && floodExitGuard.current) floodExitGuard.current(open);
+    else open();
+  };
+  const openRegistryDetail = (kind: "FLOOD" | "DETOUR", id: string, fromMap = false, direction?: "FORWARD" | "REVERSE") => {
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const paneTop = adminTabBody.current?.scrollTop ?? 0;
+    const pageTop = window.scrollY;
+    const open = () => {
+      clearWorkspaceDraft();
+      floodEditReturn.current = { id, trigger, paneTop, pageTop };
+      if (activeTab === "incidents" || activeTab === "detours") registryScroll.current[activeTab] = paneTop;
+      setActiveTab(kind === "FLOOD" ? "incidents" : "detours");
+      setEditingRoute(null);
+      setEditorSession(null);
+      setDetailSelection({ kind, id, direction, serial: ++detailSerial.current });
+      onDetailSelected?.(kind, id, fromMap);
+      onRevealMap();
+      if (isPaneCollapsed) onTogglePaneCollapse?.();
+      const selected = kind === "FLOOD" ? systemData.floodRoutes.find(route => route.id === id)
+        : systemData.detourRoutes.find(route => route.id === id);
+      if (selected) {
+        const lon = direction === "REVERSE" ? selected.lon_end : selected.lon_start;
+        const lat = direction === "REVERSE" ? selected.lat_end : selected.lat_start;
+        if (Number.isFinite(lon) && Number.isFinite(lat)) onFocusCoordinates?.([lon, lat]);
+      }
+      if (fromMap && window.innerWidth >= 1024) requestAnimationFrame(() => requestAnimationFrame(() => {
+        const row = Array.from(adminTabBody.current?.querySelectorAll<HTMLElement>("[data-registry-route-id]") ?? [])
+          .find(element => element.dataset.registryRouteId === id && element.getClientRects().length);
+        row?.scrollIntoView({ block: "nearest" });
+      }));
+    };
+    if (editorSession && floodExitGuard.current) floodExitGuard.current(open);
+    else open();
+  };
+
+
+  const handledMapRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!mapDetailRequest || handledMapRequest.current === mapDetailRequest.token) return;
+    handledMapRequest.current = mapDetailRequest.token;
+    openRegistryDetail(mapDetailRequest.kind, mapDetailRequest.id, true, mapDetailRequest.direction);
+  }); // Request tokens ensure every explicit map detail action is processed exactly once.
 
   // Stable callback: an inline arrow here changed identity on every render and re-fired the
   // MapManagementTab effect that depends on it. It also skips the state update when nothing changed.
@@ -263,7 +481,7 @@ export function AdminConsole({
     });
   };
 
-  // One navigation inventory feeds both layouts. Visibility is unchanged.
+  // One navigation inventory feeds the two workspaces on desktop and mobile.
   const NAV_ITEMS = [
     {
       id: "system" as const,
@@ -272,22 +490,16 @@ export function AdminConsole({
       icon: Settings,
     },
     {
-      id: "map" as const,
-      label: "รายงานสถานการณ์น้ำท่วม",
-      subLabel: "บันทึกเหตุการณ์หรือวาดทางเลี่ยง",
-      icon: MapPinned,
-    },
-    {
       id: "incidents" as const,
-      label: "รายการเหตุการณ์",
-      subLabel: "ติดตามน้ำและอัปเดตสถานะ",
+      label: "รายงานภัยพิบัติ",
+      subLabel: "เพิ่ม ติดตาม และแก้ไขเหตุการณ์",
       icon: ClipboardList,
       badge: systemData.floodRoutes?.filter((r) => r.is_active).length || 0,
     },
     {
       id: "detours" as const,
-      label: "รายการทางเลี่ยง",
-      subLabel: "จัดอันดับและเชื่อมกับเหตุการณ์",
+      label: "รายงานทางเลี่ยง",
+      subLabel: "วาด จัดการ และเชื่อมกับเหตุการณ์",
       icon: Signpost,
       badge: systemData.detourRoutes?.filter((r) => r.is_active).length || 0,
     },
@@ -323,7 +535,7 @@ export function AdminConsole({
   type WorkspaceId = (typeof NAV_ITEMS)[number]["id"];
   type NavItem = (typeof NAV_ITEMS)[number];
   const getNavItem = (id: WorkspaceId): NavItem => NAV_ITEMS.find((item) => item.id === id)!;
-  const primaryIds: WorkspaceId[] = ["incidents", "map", "detours"];
+  const primaryIds: WorkspaceId[] = ["incidents", "detours"];
   const toolGroups: Array<{ title: string; ids: WorkspaceId[] }> = [
     { title: "ข้อมูลแผนที่", ids: ["routes", "style"] },
     ...(!HIDE_GOVERNOR_EXECUTIVE_UI ? [{ title: "รายงานและโครงการ", ids: ["projects"] as WorkspaceId[] }] : []),
@@ -335,7 +547,7 @@ export function AdminConsole({
   const openWorkspace = (id: WorkspaceId, expandPane: boolean) => {
     const open = () => {
       // Leaving the route form discards only its transient map working layers.
-      if (id !== "map" && activeTab === "map") {
+      if (editorSession) {
         setAdminPickMode(null);
         setDraftCoordinates([]);
         setDraftReverseCoordinates?.([]);
@@ -346,17 +558,23 @@ export function AdminConsole({
         onVertexEditChange?.(false);
         onDetourTurnMarkersChange?.([]);
       }
+      if (activeTab === "incidents" || activeTab === "detours") registryScroll.current[activeTab] = adminTabBody.current?.scrollTop ?? 0;
       setActiveTab(id);
+      if (id === "incidents" || id === "detours") requestAnimationFrame(() => {
+        if (adminTabBody.current) adminTabBody.current.scrollTop = registryScroll.current[id] ?? 0;
+      });
+      setDetailSelection(null);
+      onDetailSelected?.(null, null);
+      if (id === "routes" || id === "style") onRevealMap();
       if (id === "routes") onRequestFullGeometry?.();
-      if (id !== "map") {
-        setEditingRoute(null);
-        floodEditReturn.current = null;
-      }
+      setEditorSession(null);
+      setEditingRoute(null);
+      floodEditReturn.current = null;
       if (id !== "system") onOfficeEditModeChange?.(null);
       if (expandPane && isPaneCollapsed) onTogglePaneCollapse?.();
     };
-    if (id !== "map" && editingRoute?.type === "FLOOD" && floodExitGuard.current) {
-      floodExitGuard.current(id === "incidents" ? resumeIncidentRegistry : open);
+    if (editorSession && floodExitGuard.current) {
+      floodExitGuard.current(id === "incidents" && editingRoute?.type === "FLOOD" ? resumeIncidentRegistry : open);
     } else {
       open();
     }
@@ -380,47 +598,127 @@ export function AdminConsole({
           <Icon className="size-3.5 shrink-0" />
           {!!item.badge && <span className={workspace.navCount}>{item.badge > 99 ? "99+" : item.badge}</span>}
         </span>
-        <span className={workspace.mobileNavLabel}>{id === "map" ? "รายงานสถานการณ์" : item.label}</span>
+        <span className={workspace.mobileNavLabel}>{item.label}</span>
         {!!item.badge && <span id={countId("mobile", id)} className="sr-only">{describeCount(item)}</span>}
       </button>
     );
   };
 
+  const editorPanel = (<MapManagementTab
+              key={editorSession?.key}
+              initialRouteMode={editorSession?.initialMode}
+              presetFloodContext={editorSession?.preset}
+              guardAllExits={Boolean(editorSession)}
+              onEditorComplete={editorSession ? restoreRegistryFocus : undefined}
+              systemData={systemData}
+              onDataRefresh={onDataRefresh}
+              onToast={onToast}
+              showConfirmModal={showConfirmModal}
+              showSuccessModal={showSuccessModal}
+              showErrorModal={showErrorModal}
+              onNavigateToIncidents={resumeIncidentRegistry}
+              adminPickMode={adminPickMode}
+              setAdminPickMode={setAdminPickMode}
+              pickedCoordinate={pickedCoordinate}
+              draftCoordinates={draftCoordinates}
+              setDraftCoordinates={setDraftCoordinates}
+              draftWaypoints={draftWaypoints}
+              setDraftWaypoints={setDraftWaypoints}
+              draftReverseCoordinates={draftReverseCoordinates}
+              setDraftReverseCoordinates={setDraftReverseCoordinates}
+              draftReverseWaypoints={draftReverseWaypoints}
+              setDraftReverseWaypoints={setDraftReverseWaypoints}
+              draftDirectionMeta={draftDirectionMeta}
+              setDraftDirectionMeta={setDraftDirectionMeta}
+              draftConflictPoints={draftConflictPoints}
+              setDraftConflictPoints={setDraftConflictPoints}
+              onDraftModeChange={onDraftModeChange}
+              onDraftPickMarkersChange={handleDraftPickMarkersChange}
+              onDetourTurnMarkersChange={onDetourTurnMarkersChange}
+              onInspectDetourTurn={onInspectDetourTurn}
+              vertexEvent={vertexEvent}
+              onVertexEditChange={onVertexEditChange}
+              onVertexEditTargetChange={onVertexEditTargetChange}
+              onRouteDraftViewChange={onRouteDraftViewChange}
+              onSavedEditReferenceChange={onSavedEditReferenceChange}
+              editingRoute={editingRoute}
+              onClearEditingRoute={() => setEditingRoute(null)}
+              onCancelFloodEdit={resumeIncidentRegistry}
+              registerFloodExitGuard={registerFloodExitGuard}
+            />);
+  const mobileNavPanel = (        <nav aria-label="เมนูจัดการแอดมินมือถือ"
+          className={`${workspace.chrome} ${workspace.mobileNav} lg:hidden shrink-0 border-b px-2.5 py-2`}>
+          <div role="group" aria-label="งานภาคสนาม" className="grid grid-cols-2 gap-1">
+            {primaryIds.map((id) => renderMobileItem(id, true))}
+          </div>
+          <details className={workspace.mobileTools}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !event.currentTarget.open) return;
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+            }}>
+            <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-1.5 text-xs font-semibold">
+              <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>เครื่องมือและตั้งค่า</span>
+              <span className={`${workspace.toolsHint} ml-auto text-[11px] text-slate-400`}>{openToolsHint}</span>
+              <ChevronRight className={`${workspace.disclosureArrow} size-3 shrink-0`} aria-hidden="true" />
+            </summary>
+            <div className="grid gap-2 pb-0.5 pt-1 sm:grid-cols-2">
+              {toolGroups.map(({ title, ids }) => (
+                <div key={title} role="group" aria-label={title} className="min-w-0">
+                  <p aria-hidden="true" className="px-2.5 text-[11px] font-semibold text-slate-400">{title}</p>
+                  <div className="grid grid-cols-2 gap-0.5 sm:grid-cols-1">
+                    {ids.map((id) => renderMobileItem(id, false))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        </nav>);
+
   return (
-    <div className="doh-readable flex h-full w-full bg-surface-canvas text-slate-100 font-body overflow-hidden select-none">
+    <div className={`${workspace.cityShell} flex lg:h-full w-full bg-surface-canvas text-slate-100 font-body lg:overflow-hidden min-h-0`}>
       {/* ===================================================================== */}
       {/* 1. LEFT AUTHENTIC SIDEBAR (Matching reference site)                   */}
       {/* ===================================================================== */}
       <aside
-        className={`${workspace.chrome} relative hidden shrink-0 flex-col bg-surface-panel border-r border-surface text-white lg:flex ${isPaneCollapsed || isSidebarCollapsed ? "w-[4.5rem] transition-[width] duration-200" : ""}`}
-        style={{ width: isPaneCollapsed || isSidebarCollapsed ? "4.5rem" : sidebarWidth }}
+        className={`${workspace.chrome} ${workspace.citySidebar} doh-readable select-none relative hidden shrink-0 flex-col bg-surface-panel border-r border-surface text-white lg:flex ${isSidebarCollapsed ? "w-[4.5rem] transition-[width] duration-200" : ""}`}
+        style={{ width: isSidebarCollapsed ? "4.5rem" : sidebarWidth }}
       >
-        {/* Sidebar Header Brand */}
-        <div className="flex h-16 items-center border-b border-surface gap-3 px-4">
-          {systemData.systemSettings?.logoUrl ? (
-            <img
-              src={systemData.systemSettings.logoUrl}
-              alt="Logo"
-              className="h-10 w-10 shrink-0 rounded-xl object-contain shadow bg-white/10 p-0.5"
-            />
-          ) : (
-            <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/10 ring-1 ring-white/20 shadow">
-              <ShieldCheck className="h-5 w-5 text-amber-300" />
-            </span>
+        {/* Sidebar Header: persistent icon-only disclosure, even in icon-rail mode. */}
+        <div className={`flex h-16 items-center border-b border-surface gap-2 ${isSidebarCollapsed ? "justify-center px-2" : "px-3"}`}>
+          {!isSidebarCollapsed && (
+            <>
+              {systemData.systemSettings?.logoUrl ? (
+                <img src={systemData.systemSettings.logoUrl} alt="Logo" className="h-8 w-8 shrink-0 rounded-lg object-contain" />
+              ) : (
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/10">
+                  <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold leading-snug text-white">แขวงทางหลวงปัตตานี</p>
+                <p className="truncate text-xs">พื้นที่จัดการเหตุการณ์</p>
+              </div>
+            </>
           )}
-          {!isPaneCollapsed && !isSidebarCollapsed && (
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold leading-snug tracking-normal text-white">แขวงทางหลวงปัตตานี</p>
-              <p className="font-mono text-[0.75rem] text-amber-300">พื้นที่จัดการเหตุการณ์</p>
-            </div>
-          )}
+          <button type="button"
+            onClick={() => { const collapsed = !isSidebarCollapsed; setIsSidebarCollapsed(collapsed); if (window.innerWidth >= 1280) setWideSidebarPreference(collapsed); onWorkspaceResize(); }}
+            className="hdms-map-control min-h-11 min-w-11 shrink-0 flex items-center justify-center rounded-lg transition cursor-pointer"
+            title={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
+            aria-label={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
+            aria-expanded={!isSidebarCollapsed} aria-controls="admin-workspace-navigation">
+            {isSidebarCollapsed
+              ? <PanelLeftOpen className="w-5 h-5" aria-hidden="true" />
+              : <PanelLeftClose className="w-5 h-5" aria-hidden="true" />}
+          </button>
         </div>
 
         {/* Sidebar Nav Items */}
-        <nav aria-label="เมนูระบบจัดการ" className="flex-1 overflow-y-auto p-3">
+        <nav id="admin-workspace-navigation" aria-label="เมนูระบบจัดการ" className="flex-1 overflow-y-auto p-3">
           {navGroups.map((group, groupIndex) => (
             <div key={group.title} className={groupIndex === 0 ? "" : "mt-4"}>
-              {isPaneCollapsed || isSidebarCollapsed ? (
+              {isSidebarCollapsed ? (
                 groupIndex > 0 && <div aria-hidden="true" className="mx-3 mb-3 border-t border-surface" />
               ) : (
                 <p className="px-2.5 pb-1.5 text-xs font-semibold tracking-normal leading-snug text-slate-400">{group.title}</p>
@@ -445,7 +743,7 @@ export function AdminConsole({
                     >
                       <Icon className={`w-5 h-5 shrink-0 ${isActive ? "text-slate-950" : "text-amber-400"}`} aria-hidden="true" />
                       {!!item.badge && <span id={countId("desktop", item.id)} className="sr-only">{describeCount(item)}</span>}
-                      {!isPaneCollapsed && !isSidebarCollapsed && (
+                      {!isSidebarCollapsed && (
                         <div className="ml-3 min-w-0 flex-1">
                           <div className="flex items-center justify-between">
                             <p className="truncate text-xs font-heading font-bold tracking-normal leading-snug">{item.label}</p>
@@ -481,24 +779,12 @@ export function AdminConsole({
               title="ออกรายงานเสนอผู้ว่าฯ (ด่วนที่สุด)"
             >
               <FileText className="w-4 h-4 shrink-0" />
-              {!isPaneCollapsed && !isSidebarCollapsed && <span>รายงานผู้ว่าฯ ด่วน</span>}
+              {!isSidebarCollapsed && <span>รายงานผู้ว่าฯ ด่วน</span>}
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-            className="hdms-map-control w-full min-h-11 flex items-center justify-center p-2 rounded-xl transition cursor-pointer"
-            title={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
-            aria-label={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
-            aria-expanded={!isSidebarCollapsed}
-          >
-            {isSidebarCollapsed
-              ? <ChevronRight className="w-4 h-4" aria-hidden="true" />
-              : <ChevronLeft className="w-4 h-4" aria-hidden="true" />}
-          </button>
         </div>
-        {!isPaneCollapsed && !isSidebarCollapsed && (
+        {!isSidebarCollapsed && (
           <div
             role="separator"
             aria-label="ปรับความกว้างแถบเมนู"
@@ -517,6 +803,7 @@ export function AdminConsole({
               if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                 event.preventDefault();
                 setSidebarWidth((width) => Math.min(440, Math.max(220, width + (event.key === "ArrowRight" ? 16 : -16))));
+                onWorkspaceResize();
               }
             }}
             className="absolute right-0 top-0 z-30 h-full w-2 translate-x-1/2 cursor-col-resize touch-none bg-transparent hover:bg-amber-400/40 focus-visible:bg-amber-400/40 focus-visible:outline-none"
@@ -527,39 +814,67 @@ export function AdminConsole({
       {/* ===================================================================== */}
       {/* 2. MAIN WORKING PANE                                                  */}
       {/* ===================================================================== */}
-      <main className={`flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-surface-canvas ${isPaneCollapsed ? "hidden lg:hidden" : ""}`}>
-        <nav aria-label="เมนูจัดการแอดมินมือถือ"
-          className={`${workspace.chrome} ${workspace.mobileNav} lg:hidden shrink-0 border-b px-2.5 py-2`}>
-          <div role="group" aria-label="งานภาคสนาม" className="grid grid-cols-3 gap-1">
-            {primaryIds.map((id) => renderMobileItem(id, true))}
-          </div>
-          <details className={workspace.mobileTools}
+      <section ref={columnRef} data-collapsed={isPaneCollapsed ? "true" : "false"} data-map-hidden={desktopMapHidden ? "true" : "false"} data-editor={hasUpperPanel ? "true" : "false"}
+        style={{ "--hdms-data-height": renderedDataPercent + "%", "--hdms-editor-width": editorWidth + "%" } as React.CSSProperties}
+        className={`${workspace.cityColumn} flex flex-col flex-1 min-w-0 min-h-0 lg:h-full`}>
+        {hasUpperPanel && !mobileMapActive && mobileNavPanel}
+        <div ref={upperRef} className={workspace.cityUpper}>
+          {mapPane}
+          {hasUpperPanel && <>
+            <section ref={editorPaneRef} tabIndex={-1} aria-label={editorSession ? "แบบฟอร์มจัดการข้อมูล" : "แผงรายละเอียด"}
+              className={`${workspace.cityEditorPane} doh-form min-w-0 lg:min-h-0 ${mobileMapActive ? "hidden lg:block" : "block"}`}>
+              {editorSession ? <>
+                <button type="button" className="mb-2 min-h-11 rounded-lg border border-surface bg-surface-panel px-3 text-xs font-bold"
+                  onClick={() => { if (floodExitGuard.current) floodExitGuard.current(restoreRegistryFocus); else restoreRegistryFocus(); }}>
+                  กลับไปที่รายการ
+                </button>
+                {editorPanel}
+              </> : <div ref={setDetailHost}>
+                {detailSelection && !(detailSelection.kind === "FLOOD" ? systemData.floodRoutes : systemData.detourRoutes).some(route => route.id === detailSelection.id) &&
+                  <div role="status"><p>ไม่พบข้อมูลรายการนี้</p><button type="button" onClick={restoreRegistryFocus}>กลับไปที่รายการ</button></div>}
+              </div>}
+            </section>
+            {!desktopMapHidden && <div role="separator" aria-label="ปรับความกว้างฟอร์มและแผนที่"
+              aria-orientation="vertical" aria-valuemin={35} aria-valuemax={65} aria-valuenow={Math.round(editorWidth)}
+              tabIndex={0} className={`${workspace.cityEditorSplitter} hidden lg:flex items-center justify-center touch-none cursor-col-resize`}
+              onPointerDown={event => {
+                const width = upperRef.current?.clientWidth ?? 0;
+                if (!width) return;
+                event.preventDefault(); editorDrag.current = { startX: event.clientX, width, startPercent: editorWidth };
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={event => { const drag = editorDrag.current; if (drag) resizeEditor(drag.startPercent + 100 * (event.clientX - drag.startX) / drag.width); }}
+              onPointerUp={() => { editorDrag.current = null; onWorkspaceResize(); }}
+              onPointerCancel={() => { editorDrag.current = null; onWorkspaceResize(); }}
+              onLostPointerCapture={() => { editorDrag.current = null; }}
+              onKeyDown={event => {
+                if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                event.preventDefault(); resizeEditor(editorWidth + (event.key === "ArrowRight" ? 5 : -5));
+              }}><span aria-hidden="true" /></div>}
+          </>}
+        </div>
+        {!isPaneCollapsed && (!desktopMapHidden || hasUpperPanel) && (
+          <div role="separator" aria-orientation="horizontal" aria-controls="admin-map-workspace-pane"
+            aria-label="ลากเพื่อปรับความสูงแผงข้อมูลและแผนที่"
+            aria-valuemin={minDataPercent} aria-valuemax={maxDataPercent} aria-valuenow={Math.round(renderedDataPercent)}
+            tabIndex={0} onPointerDown={startDataResize} onPointerMove={moveDataResize}
+            onPointerUp={stopDataResize} onPointerCancel={stopDataResize} onLostPointerCapture={stopDataResize}
             onKeyDown={(event) => {
-              if (event.key !== "Escape" || !event.currentTarget.open) return;
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector("summary")?.focus();
-            }}>
-            <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-1.5 text-xs font-semibold">
-              <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
-              <span>เครื่องมือและตั้งค่า</span>
-              <span className={`${workspace.toolsHint} ml-auto text-[11px] text-slate-400`}>{openToolsHint}</span>
-              <ChevronRight className={`${workspace.disclosureArrow} size-3 shrink-0`} aria-hidden="true" />
-            </summary>
-            <div className="grid gap-2 pb-0.5 pt-1 sm:grid-cols-2">
-              {toolGroups.map(({ title, ids }) => (
-                <div key={title} role="group" aria-label={title} className="min-w-0">
-                  <p aria-hidden="true" className="px-2.5 text-[11px] font-semibold text-slate-400">{title}</p>
-                  <div className="grid grid-cols-2 gap-0.5 sm:grid-cols-1">
-                    {ids.map((id) => renderMobileItem(id, false))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </details>
-        </nav>
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              setDataPercent(clampDataPercent(renderedDataPercent + (event.key === "ArrowUp" ? 5 : -5)));
+              onWorkspaceResize();
+            }}
+            className={`${workspace.citySplitter} hidden lg:flex cursor-row-resize touch-none items-center justify-center`}>
+            <span aria-hidden="true" />
+          </div>
+        )}
+      <main id="admin-map-workspace-pane" ref={registryPaneRef}
+        className={`${workspace.cityDataPane} doh-readable select-none flex-1 flex-col min-w-0 min-h-[72dvh] lg:min-h-0 overflow-hidden bg-surface-canvas ${mobileMapActive ? "hidden" : "flex"} ${isPaneCollapsed ? "lg:hidden" : "lg:flex"}`}>
+        {!hasUpperPanel && mobileNavPanel}
 
         {/* Scrollable Tab Workspace (do not use layout/paint containment so fixed modals stay viewport-centered) */}
-        <div ref={adminTabBody} className={`doh-form flex-1 min-w-0 overflow-y-auto p-3 sm:p-5 lg:p-6 ${activeTab !== "projects" ? workspace.canvas : ""}`}>
+        <div ref={adminTabBody} className={`doh-form flex-1 min-w-0 lg:min-h-0 overflow-y-auto p-3 sm:p-5 lg:p-6 ${activeTab !== "projects" ? workspace.canvas : ""}`}>
           {/* TAB 1: System Settings */}
           {activeTab === "system" && (
             <SystemSettingsTab
@@ -575,102 +890,44 @@ export function AdminConsole({
             />
           )}
 
-          {/* TAB 2: Map & Incident Management */}
-          {activeTab === "map" && (
-            <MapManagementTab
-              systemData={systemData}
-              onDataRefresh={onDataRefresh}
-              onToast={onToast}
-              showConfirmModal={showConfirmModal}
-              showSuccessModal={showSuccessModal}
-              showErrorModal={showErrorModal}
-              onNavigateToIncidents={resumeIncidentRegistry}
-              adminPickMode={adminPickMode}
-              setAdminPickMode={setAdminPickMode}
-              pickedCoordinate={pickedCoordinate}
-              draftCoordinates={draftCoordinates}
-              setDraftCoordinates={setDraftCoordinates}
-              draftWaypoints={draftWaypoints}
-              setDraftWaypoints={setDraftWaypoints}
-              draftReverseCoordinates={draftReverseCoordinates}
-              setDraftReverseCoordinates={setDraftReverseCoordinates}
-              draftReverseWaypoints={draftReverseWaypoints}
-              setDraftReverseWaypoints={setDraftReverseWaypoints}
-              draftDirectionMeta={draftDirectionMeta}
-              setDraftDirectionMeta={setDraftDirectionMeta}
-              draftConflictPoints={draftConflictPoints}
-              setDraftConflictPoints={setDraftConflictPoints}
-              onDraftModeChange={onDraftModeChange}
-              onDraftPickMarkersChange={handleDraftPickMarkersChange}
-              onDetourTurnMarkersChange={onDetourTurnMarkersChange}
-              onInspectDetourTurn={onInspectDetourTurn}
-              vertexEvent={vertexEvent}
-              onVertexEditChange={onVertexEditChange}
-              onVertexEditTargetChange={onVertexEditTargetChange}
-              onRouteDraftViewChange={onRouteDraftViewChange}
-              onSavedEditReferenceChange={onSavedEditReferenceChange}
-              editingRoute={editingRoute}
-              onClearEditingRoute={() => setEditingRoute(null)}
-              onCancelFloodEdit={resumeIncidentRegistry}
-              onAbandonFloodReturn={() => { floodEditReturn.current = null; }}
-              registerFloodExitGuard={registerFloodExitGuard}
-            />
-          )}
-
           {/* TAB 3: Incident Registry & CSV */}
-          {(activeTab === "incidents" || (activeTab === "map" && editingRoute?.type === "FLOOD")) && (
+          {(activeTab === "incidents" || visitedRegistries.has("incidents")) && (
             <div hidden={activeTab !== "incidents"} inert={activeTab !== "incidents"}>
             <IncidentRegistryTab
+              docked detailHost={detailHost} viewingId={detailSelection?.kind === "FLOOD" ? detailSelection.id : null}
+              onViewingChange={id => { if (id) openRegistryDetail("FLOOD", id); else if (detailSelection?.kind === "FLOOD") restoreRegistryFocus(); }}
               onMapRouteIdsChange={activeTab === "incidents" ? onFloodMapIdsChange : undefined}
               systemData={systemData}
               onDataRefresh={onDataRefresh}
               onToast={onToast}
               showConfirmModal={showConfirmModal}
               showSuccessModal={showSuccessModal}
-              onEditFlood={(floodId) => {
-                floodEditReturn.current = {
-                  id: floodId,
-                  trigger: document.activeElement instanceof HTMLElement ? document.activeElement : null,
-                  paneTop: adminTabBody.current?.scrollTop ?? 0,
-                  pageTop: window.scrollY,
-                };
-                setEditingRoute({ type: "FLOOD", id: floodId });
-                setActiveTab("map");
-              }}
-              onAddFlood={(ctx) => {
-                setEditingRoute(null);
-                setActiveTab("map");
-                if (ctx?.routeNo) {
-                  // ส่ง event ให้ MapManagementTab เลือกสายทางและกรอกข้อมูลเหตุการณ์แม่อัตโนมัติ
-                  setTimeout(() => {
-                    window.dispatchEvent(new CustomEvent("doh:preset-flood-context", { detail: ctx }));
-                  }, 150);
-                }
-              }}
+              onEditFlood={id => openRegistryEditor("FLOOD", id)}
+              onAddFlood={ctx => openRegistryEditor("FLOOD", undefined, ctx)}
             />
             </div>
           )}
 
           {/* TAB 4: Detour Routes Management */}
-          {activeTab === "detours" && (
+          {(activeTab === "detours" || visitedRegistries.has("detours")) && (
+            <div hidden={activeTab !== "detours"} inert={activeTab !== "detours"}>
             <DetourManagementTab
-              onMapRouteIdsChange={onDetourMapIdsChange}
+              docked detailHost={detailHost} viewingId={detailSelection?.kind === "DETOUR" ? detailSelection.id : null}
+              viewingDirection={detailSelection?.kind === "DETOUR" ? detailSelection.direction : undefined}
+              viewingSerial={detailSelection?.kind === "DETOUR" ? detailSelection.serial : undefined}
+              onViewingChange={id => { if (id) openRegistryDetail("DETOUR", id); else if (detailSelection?.kind === "DETOUR") restoreRegistryFocus(); }}
+              onMapRouteIdsChange={activeTab === "detours" ? onDetourMapIdsChange : undefined}
               systemData={systemData}
               onDataRefresh={onDataRefresh}
               onToast={onToast}
               showConfirmModal={showConfirmModal}
               showSuccessModal={showSuccessModal}
               showErrorModal={showErrorModal}
-              onEditDetourOnMap={(detourId) => {
-                setEditingRoute({ type: "DETOUR", id: detourId });
-                setActiveTab("map");
-              }}
-              onAddDetour={() => {
-                setEditingRoute({ type: "DETOUR", id: "" });
-                setActiveTab("map");
-              }}
+              onEditDetourOnMap={id => openRegistryEditor("DETOUR", id)}
+              onAddDetour={() => openRegistryEditor("DETOUR")}
               onFocusCoordinates={onFocusCoordinates}
             />
+            </div>
           )}
 
           {/* TAB 5: GIS Data Import & Highway Layers */}
@@ -729,6 +986,7 @@ export function AdminConsole({
           {activeTab === "jobs" && <ExternalJobsTab onToast={onToast} />}
         </div>
       </main>
+      </section>
 
       {/* Official Governor Dispatch Modal */}
       <OfficialReportDispatchModal

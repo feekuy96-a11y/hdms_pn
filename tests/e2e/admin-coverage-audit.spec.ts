@@ -48,7 +48,7 @@ async function setup(page: Page, baseURL?: string) {
 
 test("audit: actual filtered CSV and deleted incident restoration", async ({ page, baseURL }) => {
   const calls = await setup(page, baseURL);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     selectValue(page, { name: "รูปแบบส่งออกเหตุการณ์" }).selectOption("csv"),
@@ -157,7 +157,7 @@ test("audit: split segments and merge them back without changing the event ident
     return url.origin === allowed.origin && ["localhost", "127.0.0.1"].includes(allowed.hostname) ? route.continue() : route.abort();
   });
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด.*เหตุการณ์ทดสอบแบ่งรวม/ }).click();
   const original = page.locator(".doh-incident-segment").filter({ hasText: /กม\.10\+000/ });
   await original.getByRole("button", { name: "แบ่งช่วง", exact: true }).click();

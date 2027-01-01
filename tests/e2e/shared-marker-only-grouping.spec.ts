@@ -108,10 +108,32 @@ for (const admin of [false, true]) {
     // Press the route itself, not its group marker or arrow ornament; the
     // decorative westbound arrow is pointer-transparent and identifies the line.
     await expectLines();
-    const linePoint = await map.locator('.doh-dir-arrow-icon > div[style*="rotate(180.0deg)"]').first().boundingBox();
-    expect(linePoint).not.toBeNull();
-    const x = linePoint!.x + linePoint!.width / 2;
-    const y = linePoint!.y + linePoint!.height / 2;
+    await expect(map.locator(".leaflet-popup")).toHaveCount(0);
+    await expect(map.locator(".leaflet-map-pane.leaflet-pan-anim, .leaflet-map-pane.leaflet-zoom-anim")).toHaveCount(0);
+    const visibleWestPoint = () => map.evaluate(root => {
+      const leaf = root.querySelector(".leaflet-container");
+      const canvas = leaf?.querySelector<HTMLCanvasElement>(".leaflet-overlay-pane canvas");
+      const context = canvas?.getContext("2d");
+      if (!leaf || !canvas || !context) return null;
+      const mr = leaf.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
+      if (!cr.width || !cr.height) return null;
+      for (const arrow of root.querySelectorAll('.doh-dir-arrow-icon > div[style*="rotate(180.0deg)"]')) {
+        const r = arrow.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (x <= Math.max(0, mr.left) || x >= Math.min(innerWidth, mr.right) ||
+            y <= Math.max(0, mr.top) || y >= Math.min(innerHeight, mr.bottom) || document.elementFromPoint(x, y) !== canvas) continue;
+        const cx = Math.round((x - cr.left) * canvas.width / cr.width), cy = Math.round((y - cr.top) * canvas.height / cr.height);
+        if (cx < 2 || cy < 2 || cx >= canvas.width - 2 || cy >= canvas.height - 2) continue;
+        const pixels = context.getImageData(cx - 2, cy - 2, 5, 5).data;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 0 && Math.abs(pixels[i] - 107) < 15 && Math.abs(pixels[i + 1] - 33) < 15 && Math.abs(pixels[i + 2] - 168) < 15) return { x, y };
+        }
+      }
+      return null;
+    });
+    await expect.poll(visibleWestPoint, { message: "visible unobstructed reverse detour stroke" }).not.toBeNull();
+    const point = await visibleWestPoint();
+    expect(point).not.toBeNull();
+    const { x, y } = point!;
     if (isMobile) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
     await expect(reverse).toHaveAttribute("aria-pressed", "true");

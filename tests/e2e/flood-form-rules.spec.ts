@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 import {
@@ -316,8 +317,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
     });
 
     await page.goto(`${base}/admin/`);
-    const menu = isMobile ? page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }) : page.getByRole("complementary");
-    await menu.getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
+    await openAdminEditor(page, "flood", isMobile);
     const sidePicker = page.getByRole("group", { name: "เลือกฝั่งถนน" });
     await expect(sidePicker).toHaveCount(1);
     const allLanes = page.getByRole("button", { name: "ทุกช่องจราจร", exact: true });
@@ -428,7 +428,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
         directionMeta: { affectedParts: ["LEFT_FRONTAGE"], frontageShoulderSides: ["LEFT"], waterLevelKnown: true, directionCode: "BOTH", arrow_direction: "TWO_WAY", carriageway_type: "SINGLE_CENTERLINE" },
       });
       await page.getByRole("dialog", { name: "บันทึกเหตุการณ์น้ำท่วมสำเร็จ" }).getByRole("button", { name: "ปิดหน้าต่าง" }).click();
-      await menu.getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
+      await openAdminEditor(page, "flood", isMobile);
       await expect(allLanes).toHaveAttribute("aria-pressed", "true");
       return;
     }
@@ -573,7 +573,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       }));
       publishedRows = [persisted(fwdPayload)];
       await page.goto(`${base}/admin/`);
-      await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+      await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
       await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
       await page.locator(".doh-incident-segment").getByRole("button", { name: "แก้ไข", exact: true }).click();
       const reopened = page.getByRole("group", { name: "ส่วนที่ได้รับผลกระทบ ฝั่งซ้ายทาง", exact: true });
@@ -608,7 +608,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
       publishedRows = [legacy];
       const savesBeforeLegacyEdit = savedCalls.length;
       await page.goto(`${base}/admin/`);
-      await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+      await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
       await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด/ }).first().click();
       await page.locator(".doh-incident-segment").getByRole("button", { name: "แก้ไข", exact: true }).click();
       await expect(page.getByRole("button", { name: "ไม่ระบุ", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -653,7 +653,7 @@ test.describe("Flood traffic status rules and highway selector deduplication", (
 
     test.skip((page.viewportSize()?.width ?? 1280) < 800, "Desktop admin form workflow");
     await page.goto(`${base}/admin/`);
-    await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
+    await openAdminEditor(page, "flood");
 
     const quickDirGroup = page.getByRole("group", { name: "เลือกฝั่งถนน" });
     await expect(quickDirGroup).toBeVisible();

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openAdminEditor } from "./helpers/admin-editor";
 
 test("GIS import persists independent layers, deduplicates the report picker, and confirms deletion", async ({ page, baseURL, isMobile }, testInfo) => {
   const local = new URL(baseURL ?? "");
@@ -95,12 +96,19 @@ test("GIS import persists independent layers, deduplicates the report picker, an
   }
 
   await page.reload();
+  await openAdminEditor(page, "flood", isMobile);
   await page.getByRole("button", { name: "หมายเลขทางหลวง" }).click();
   const picker = page.getByRole("listbox", { name: "รายการทางหลวง" });
   await expect(picker.getByText(sectionLabel, { exact: true })).toHaveCount(1);
   await picker.getByText(sectionLabel, { exact: true }).click();
   await expect(page.getByLabel("กม. เริ่มต้น", { exact: true })).toHaveValue("1+100");
+  await page.getByRole("button", { name: "กลับไปที่รายการ", exact: true }).click();
+  const abandon = page.getByRole("dialog", { name: "ออกจากการแก้ไขโดยไม่บันทึก?" });
+  await expect(abandon).toBeVisible();
+  await abandon.getByRole("button", { name: "ละทิ้งการเปลี่ยนแปลง", exact: true }).click();
   await network();
+  expect(writes).toHaveLength(2);
+  expect(deletions).toEqual([]);
   const remove = registry.getByRole("button", { name: "ลบเลเยอร์โครงข่าย GIS-สำเนา" });
   await remove.click();
   const confirm = page.getByRole("dialog", { name: "ยืนยันการลบเลเยอร์โครงข่าย?" });

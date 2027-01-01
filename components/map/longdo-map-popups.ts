@@ -228,7 +228,29 @@ export function bindSharedMapPopup(
   L: any, map: any, layer: any, kind: Exclude<MapPopupKind, "highway">,
   publicMode: boolean, render: () => string | HTMLElement
 ) {
-  layer.bindPopup(render, resolveMapPopupOptions(L, kind, publicMode));
+  const options = resolveMapPopupOptions(L, kind, publicMode);
+  layer.bindPopup(() => {
+    if (!publicMode &&
+        (kind === "flood" || kind === "detour" || kind === "endpoint" || kind === "focused-endpoint")) {
+      const container = map.getContainer() as HTMLElement;
+      const popup = layer.getPopup?.();
+      const currentOptions = resolveMapPopupOptions(L, kind, publicMode);
+      // Reapply responsive baseline so a previous desktop-open never leaves
+      // compact options behind when the window switches to mobile.
+      if (popup) Object.assign(popup.options, currentOptions);
+      // The desktop map can be a half-width or shallow pane. Measure on each
+      // open, not at bind time, because workspace splitters change its size.
+      if (window.innerWidth >= 1024 && popup && container.clientWidth > 0 && container.clientHeight > 0) {
+        const compact = container.clientHeight < 560;
+        popup.options.autoPanPaddingTopLeft = compact ? L.point(12, 16) : currentOptions.autoPanPaddingTopLeft;
+        popup.options.autoPanPaddingBottomRight = compact ? L.point(12, 16) : currentOptions.autoPanPaddingBottomRight;
+        const maxWidth = Math.max(1, Math.min(currentOptions.maxWidth ?? 440, container.clientWidth - 32));
+        popup.options.maxWidth = maxWidth;
+        popup.options.minWidth = Math.min(currentOptions.minWidth ?? 0, maxWidth);
+      }
+    }
+    return render();
+  }, options);
   if (kind !== "office" && kind !== "highway-shield") bindMapPopupInitialReveal(map, layer);
 }
 
@@ -624,6 +646,7 @@ function bindMapPopupInitialReveal(map: any, layer: any) {
       if (!popupElement.isConnected) { cancelReveal(); return; }
       if (publicMobileEndpoint) map.stop();
       const bounds = mapContainer.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0) { cancelReveal(); return; }
       const inset = 12;
       const left = Math.max(0, bounds.left) + inset;
       const right = Math.min(document.documentElement.clientWidth, bounds.right) - inset;

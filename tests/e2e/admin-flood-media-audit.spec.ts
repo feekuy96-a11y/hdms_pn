@@ -29,7 +29,7 @@ test("flood photo is staged before save and only cleaned up if its record save f
     return url.origin === local.origin && ["localhost", "127.0.0.1"].includes(local.hostname) ? route.continue() : route.abort();
   });
   await page.goto(`${base}/admin/`);
-  await page.getByRole("button", { name: "รายการเหตุการณ์", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("button", { name: "รายงานภัยพิบัติ", exact: true }).filter({ visible: true }).first().click();
   await page.getByRole("button", { name: /กางดูช่วงย่อยทั้งหมด.*เหตุการณ์ทดสอบภาพ/ }).click();
   await page.locator(".doh-incident-segment").getByRole("button", { name: "แก้ไข", exact: true }).click();
   await page.locator('input[type=file][aria-label="เลือกรูปภาพหน้างาน"]').setInputFiles({ name: "fixture.png", mimeType: "image/png", buffer: image });

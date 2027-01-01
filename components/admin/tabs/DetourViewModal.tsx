@@ -19,6 +19,7 @@ import { extractDirectionalAdvice, splitDetourAdviceByDirection } from "@/lib/gi
 import { AdminPublishedDetourComparison } from "./AdminPublishedDetourComparison";
 
 export interface DetourViewModalProps {
+  docked?: boolean;
   viewingDetour: DetourRoute | null;
   viewingDetourDir: "FORWARD" | "REVERSE";
   setViewingDetourDir: (dir: "FORWARD" | "REVERSE") => void;
@@ -31,11 +32,13 @@ export interface DetourViewModalProps {
   onClose: () => void;
   onManageLinks: (detourId: string) => void;
   onEdit: (item: DetourRoute) => void;
+  onEditOnMap?: (id: string) => void;
   onDelete: (item: DetourRoute) => void;
 }
 
 /** Modal แสดงรายละเอียดเส้นทางเลี่ยง, แผนที่ย่อตามทิศทาง, คำแนะนำตามทิศทาง และลิงก์ทดสอบ Google Maps */
 export function DetourViewModal({
+  docked = false,
   viewingDetour,
   viewingDetourDir,
   setViewingDetourDir,
@@ -45,8 +48,12 @@ export function DetourViewModal({
   onClose,
   onManageLinks,
   onEdit,
+  onEditOnMap,
   onDelete,
 }: DetourViewModalProps) {
+  React.useLayoutEffect(() => {
+    if (docked && viewingDetour?.id) dialog.dialogRef.current?.focus({ preventScroll: true });
+  }, [docked, viewingDetour?.id, dialog.dialogRef]);
   if (!viewingDetour) return null;
 
   const linkedEvents = linkedEventsByDetourId.get(viewingDetour.id) || [];
@@ -85,20 +92,24 @@ export function DetourViewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[1000] hdms-detail-popup-layout bg-black/75 backdrop-blur-sm p-2 sm:p-4"
-      onClick={onClose}
+      className={docked ? "min-w-0" : "fixed inset-0 z-[1000] hdms-detail-popup-layout bg-black/75 backdrop-blur-sm p-2 sm:p-4"}
+      onClick={docked ? undefined : onClose}
     >
       <div
         ref={dialog.dialogRef}
-        role="dialog"
+        role={docked ? "region" : "dialog"}
         data-hdms-popup="panel"
-        data-hdms-detail-panel="admin-detour"
-        aria-modal="true"
+        data-hdms-detail-panel={docked ? undefined : "admin-detour"}
+        aria-modal={docked ? undefined : true}
         aria-label="รายละเอียดเส้นทางเลี่ยง"
         tabIndex={-1}
-        onKeyDown={dialog.onKeyDown}
-        className="max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl space-y-4"
-        onClick={(event) => event.stopPropagation()}
+        onKeyDown={docked ? event => {
+          if (event.key === "Escape" && !event.defaultPrevented && !(event.target as HTMLElement).closest("[role=dialog]")) {
+            event.stopPropagation(); onClose();
+          }
+        } : dialog.onKeyDown}
+        className={docked ? "rounded-xl border border-slate-700 bg-slate-900 p-3 space-y-4" : "max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 text-slate-100 shadow-2xl space-y-4"}
+        onClick={docked ? undefined : event => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
           <div>
@@ -257,6 +268,9 @@ export function DetourViewModal({
         </div>
 
         <div className="pt-3 border-t border-slate-800 flex flex-wrap justify-end gap-2">
+          {docked && onEditOnMap && <button type="button"
+            className="min-h-10 rounded-xl border border-sky-500/50 bg-sky-500/10 px-4 text-xs font-bold"
+            onClick={() => onEditOnMap(viewingDetour.id)}>แก้ไขข้อมูลบนแผนที่</button>}
           <button
             type="button"
             onClick={() => {

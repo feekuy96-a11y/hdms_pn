@@ -514,3 +514,26 @@ div[data-hdms-popup=photo] { background: var(--hdms-scrim); }
   font-size: .75rem;
 }
 .doh-flood-photo-retry img[hidden] { display: none; }
+
+
+/* Admin workspace can resize independently of the browser. Keep the popup in
+   the actual map and scroll its content rather than panning the map off-view. */
+@media (min-width: 1024px) {
+  [data-admin-theme] .hdms-map-canvas { container: hdms-admin-map / size; }
+  @container hdms-admin-map (0px < height < 560px) {
+    .leaflet-popup.hdms-popup-map .leaflet-popup-content > :is(.doh-flood-popup-card, .doh-detour-popup) {
+      max-block-size: min(34rem, max(1px, calc(65cqh - 24px)));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .hdms-popup-map .leaflet-popup-content > .doh-detour-popup .doh-detour-actions {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 2;
+      background: var(--bg-card);
+    }
+    .leaflet-popup.hdms-popup-map .leaflet-popup-content > .hdms-endpoint-card {
+      max-block-size: min(29rem, max(1px, calc(65cqh - 24px)));
+    }
+  }
+}

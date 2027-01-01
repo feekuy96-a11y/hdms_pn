@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { buildExactPublishedTurnContext } from "../../lib/confirmed-turn-public-context.mjs";
 import { projectPublicConfirmedTurns, type PublishedTurnContext } from "../../lib/public-confirmed-turn-projection";
 import { test, expect } from "@playwright/test";
@@ -1213,7 +1214,7 @@ test.describe("Admin Shared GIS Focus Mode", () => {
     await floodPopup.getByRole("button", { name: "ดูตำแหน่งบนแผนที่" }).click();
     await expect(adminExitBar).toBeVisible();
 
-    await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
+    await openAdminEditor(page, "flood");
     await page.getByRole("button", { name: "เลือกจุด A", exact: true }).click();
 
     await expect(adminExitBar).toHaveCount(0);

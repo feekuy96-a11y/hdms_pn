@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 
@@ -22,7 +23,7 @@ test("detour advice uses the actual A/B boundary and never generates an unverifi
     return url.origin === origin ? route.continue() : route.abort();
   });
   await page.goto((process.env.BASE_PATH || "") + "/admin/");
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour");
   const fieldsInOrder = await page.locator("#detour-route-name-input, #detour-ref-flood-select, #detour-carriageway-structure")
     .evaluateAll((elements) => elements.map((element) => element.id));
   expect(fieldsInOrder).toEqual(["detour-route-name-input", "detour-ref-flood-select", "detour-carriageway-structure"]);
@@ -76,7 +77,7 @@ for (const scenario of ["match", "mismatch", "no turns", "off-route point"] as c
       return route.fulfill({ json: data });
     });
     await page.goto((process.env.BASE_PATH || "") + "/admin/");
-    await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+    await openAdminEditor(page, "detour");
     for (const [label, value] of [["พิกัดจุด A", "6.852110, 101.489043"], ["พิกัดจุด B", "6.854000, 101.493000"]]) {
       const field = page.getByLabel(label, { exact: true });
       await field.fill(value);
@@ -140,10 +141,33 @@ for (const scenario of ["match", "mismatch", "no turns", "off-route point"] as c
       // A neutral map click dismisses; clicking the verified draft line at the
       // actual maneuver coordinate (formerly the numbered icon center) reveals it.
       await page.locator(".leaflet-popup-close-button").click();
-      const mapBounds = await page.locator(".leaflet-container").first().boundingBox();
+      const map = page.locator(".leaflet-container").first();
       const point = await marker.boundingBox();
       const center = { x: point!.x + point!.width / 2, y: point!.y + point!.height / 2 };
-      const dismiss = { x: mapBounds!.x + mapBounds!.width * 0.25, y: mapBounds!.y + mapBounds!.height * 0.68 };
+      // In a resized workspace a fixed fractional point can hit the draft line.
+      const dismiss = await map.evaluate((element, markerCenter) => {
+        const b = element.getBoundingClientRect();
+        const vectors = Array.from(element.querySelectorAll<HTMLCanvasElement>(".leaflet-overlay-pane canvas"));
+        for (const fy of [.65, .4, .8, .25]) for (const fx of [.2, .35, .5, .7, .85]) {
+          const x = b.left + b.width * fx, y = b.top + b.height * fy;
+          const hit = document.elementFromPoint(x, y);
+          if (!hit || !element.contains(hit) || hit.closest(".leaflet-marker-icon,.leaflet-popup,.leaflet-control,button,input,svg path") || Math.hypot(x - markerCenter.x, y - markerCenter.y) < 48) continue;
+          const blank = vectors.every(canvas => {
+            const rect = canvas.getBoundingClientRect(), context = canvas.getContext("2d");
+            if (!context || !rect.width || !rect.height) return true;
+            const scaleX = canvas.width / rect.width, scaleY = canvas.height / rect.height;
+            const cx = (x - rect.left) * scaleX, cy = (y - rect.top) * scaleY;
+            const x0 = Math.max(0, Math.floor(cx - 20 * scaleX)), y0 = Math.max(0, Math.floor(cy - 20 * scaleY));
+            const x1 = Math.min(canvas.width, Math.ceil(cx + 20 * scaleX)), y1 = Math.min(canvas.height, Math.ceil(cy + 20 * scaleY));
+            if (x1 <= x0 || y1 <= y0) return true;
+            const pixels = context.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+            for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) return false;
+            return true;
+          });
+          if (blank) return { x, y };
+        }
+        throw new Error("No verified blank map click target");
+      }, center);
       if (isMobile) await page.touchscreen.tap(dismiss.x, dismiss.y);
       else await page.mouse.click(dismiss.x, dismiss.y);
       await expect(marker).toHaveCount(0);
@@ -204,7 +228,7 @@ test("editing a saved detour uses each stored pin, not route-wide area or a gues
     return route.abort();
   });
   await page.goto((process.env.BASE_PATH || "") + "/admin/");
-  const list = page.getByRole("button", { name: "รายการทางเลี่ยง", exact: true });
+  const list = page.getByRole("button", { name: "รายงานทางเลี่ยง", exact: true });
   if (isMobile && !await list.isVisible()) await page.getByRole("button", { name: "เมนู", exact: true }).click();
   await list.click();
   await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();

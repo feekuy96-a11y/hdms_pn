@@ -42,7 +42,7 @@ import { resolveAdminRegistryMapRoutes, type AdminRegistryMapFilter } from "@/li
 import { computeGisFilterHighlights } from "@/lib/gis-filter-rules";
 import { calculateRoadSnappedRoute } from "@/lib/gis-utils";
 import Link from "next/link";
-import { ArrowLeft, ArrowUp, Search, RotateCw, PieChart, Settings, Sun, Moon, Monitor } from "lucide-react";
+import { ArrowLeft, ArrowUp, Search, RotateCw, PieChart, Settings, Sun, Moon, Monitor, Map, EyeOff } from "lucide-react";
 import { OfficialReportDispatchModal } from "@/components/admin/OfficialReportDispatchModal";
 const ExecutiveDashboard = dynamic(
   () => import("@/components/executive/ExecutiveDashboard").then((mod) => mod.ExecutiveDashboard),
@@ -107,19 +107,19 @@ function AdminWorkspace() {
   const [registryDetourFilter, setRegistryDetourFilter] = useState<AdminRegistryMapFilter | null>(null);
   const isPollingActive = usePollingActivity();
   const [selectedFloodId, setSelectedFloodId] = useState<string>("");
+  const [mapDetailRequest, setMapDetailRequest] = useState<{ kind: "FLOOD" | "DETOUR"; id: string; token: number; direction?: "FORWARD" | "REVERSE" } | null>(null);
+  const mapDetailSerial = useRef(0);
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
   const HIDE_EXECUTIVE_VIEW_SWITCHER = true;
   const [adminViewMode, setAdminViewMode] = useState<"console" | "executive">("console");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [desktopMapHidden, setDesktopMapHidden] = useState(false);
   const [mobileActivePane, setMobileActivePane] = useState<"form" | "map">("form");
-  const [workspacePaneWidth, setWorkspacePaneWidth] = useState<number | null>(null);
-  const workspaceDrag = useRef<{ startX: number; startWidth: number } | null>(null);
   const resizeRafRef = useRef<number | null>(null);
-  const workspacePaneRef = useRef<HTMLDivElement>(null);
+  const workspacePaneRef = useRef<HTMLElement>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const savedMobileScrollYRef = useRef<number | null>(null);
   const prevAdminPickModeRef = useRef<string | null>(null);
-  const clampWorkspaceWidth = (width: number) => Math.max(440, Math.min(width, window.innerWidth - 350));
   const scheduleMapResize = useCallback(() => {
     if (resizeRafRef.current !== null) return;
     resizeRafRef.current = window.requestAnimationFrame(() => {
@@ -127,20 +127,6 @@ function AdminWorkspace() {
       window.dispatchEvent(new Event("resize"));
     });
   }, []);
-  const startWorkspaceDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isSidebarCollapsed) return;
-    workspaceDrag.current = { startX: event.clientX, startWidth: workspacePaneRef.current?.getBoundingClientRect().width || 650 };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const moveWorkspaceDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!workspaceDrag.current) return;
-    setWorkspacePaneWidth(clampWorkspaceWidth(workspaceDrag.current.startWidth + event.clientX - workspaceDrag.current.startX));
-    scheduleMapResize();
-  };
-  const stopWorkspaceDrag = () => {
-    workspaceDrag.current = null;
-    window.dispatchEvent(new Event("resize"));
-  };
   const [adminTheme, setAdminTheme] = useState<AdminTheme>("system");
   const [themeChoicesOpen, setThemeChoicesOpen] = useState(false);
   const themeButton = useRef<HTMLButtonElement>(null);
@@ -232,6 +218,7 @@ function AdminWorkspace() {
   );
 
   const handleBeforeEnterFocus = useCallback(() => {
+    setDesktopMapHidden(false);
     setFocusCoordinates(null);
   }, []);
 
@@ -252,6 +239,27 @@ function AdminWorkspace() {
     onBeforeEnterFocus: handleBeforeEnterFocus,
     onAfterExitFocus: handleAfterExitFocus,
   });
+
+  // Desktop hide is independent of the mobile form/map switch. Never hide an active map editor.
+  const mapInteractionRequired = Boolean(adminPickMode || vertexEditable || localDetourOverlay || editableOfficeId || isFocused);
+  useEffect(() => {
+    if (mapInteractionRequired) setDesktopMapHidden(false);
+  }, [mapInteractionRequired]);
+  useEffect(() => {
+    scheduleMapResize();
+  }, [desktopMapHidden, scheduleMapResize]);
+
+  const revealDesktopMapThen = useCallback((action: () => void) => {
+    if (!desktopMapHidden || window.innerWidth < 1024) { action(); return; }
+    setDesktopMapHidden(false);
+    requestAnimationFrame(() => {
+      scheduleMapResize();
+      requestAnimationFrame(() => {
+        const pane = mapContainerRef.current;
+        if (pane && pane.clientWidth > 0 && pane.clientHeight > 0) action();
+      });
+    });
+  }, [desktopMapHidden, scheduleMapResize]);
 
   // Phase 2.1: Single initial bootstrap (1 RTT via getSystemDataAction) hydrates both split caches:
   // ["dohAdminStaticGis"] (10m staleTime) and ["dohAdminOperational"] (live). Subsequent saves
@@ -493,6 +501,22 @@ function AdminWorkspace() {
         <div className="flex items-center gap-[0.45em] sm:gap-[0.55em] shrink-0">
           {isError && <span role="status" className="rounded-lg border border-red-700/70 bg-red-950/80 px-[0.6em] py-[0.25em] text-[0.75rem] text-red-200">โหลดข้อมูลฐานข้อมูลไม่สำเร็จ</span>}
           {adminViewMode === "console" && (
+            <button type="button"
+              aria-label={desktopMapHidden ? "แสดงแผนที่" : "ซ่อนแผนที่"}
+              aria-expanded={!desktopMapHidden} aria-controls="admin-gis-map-pane"
+              aria-disabled={mapInteractionRequired || undefined}
+              title={mapInteractionRequired ? "แผนที่กำลังใช้ในการแก้ไขหรือดูรายละเอียด" : desktopMapHidden ? "แสดงแผนที่" : "ซ่อนแผนที่"}
+              onClick={() => {
+                if (mapInteractionRequired) return;
+                if (!desktopMapHidden) setIsSidebarCollapsed(false);
+                setDesktopMapHidden((hidden) => !hidden);
+              }}
+              className={`${workspace.themeChooser} ${workspace.cityMapToggle} items-center justify-center gap-2 !w-auto px-2.5 text-xs font-semibold whitespace-nowrap aria-disabled:opacity-50`}>
+              {desktopMapHidden ? <Map size={16} aria-hidden="true" /> : <EyeOff size={16} aria-hidden="true" />}
+              <span>{desktopMapHidden ? "แสดงแผนที่" : "ซ่อนแผนที่"}</span>
+            </button>
+          )}
+          {adminViewMode === "console" && (
             <div className="relative"
               onBlur={(event) => {
                 if (!event.currentTarget.contains(event.relatedTarget)) setThemeChoicesOpen(false);
@@ -592,21 +616,8 @@ function AdminWorkspace() {
           />
         </main>
       ) : (
-        /* Main Split Layout: Admin Console on Left (ฝั่งซ้ายมือ), GIS Map on Right */
-        <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0 overflow-visible lg:overflow-hidden relative">
-          {/* Left: Full Government Administrative Console (ฝั่งซ้ายมือ - รองรับการพับ/เปิด) */}
-          <div
-            id="admin-map-workspace-pane"
-            ref={workspacePaneRef}
-            style={!isSidebarCollapsed && workspacePaneWidth !== null ? { width: `${workspacePaneWidth}px`, maxWidth: "calc(100vw - 22rem)" } : undefined}
-            className={`transition-all duration-300 ease-in-out border-b lg:border-b-0 lg:border-r border-surface shrink-0 flex-col overflow-hidden ${
-              mobileActivePane === "map" ? "hidden lg:flex" : "flex"
-            } ${
-              isSidebarCollapsed
-                ? "w-full lg:w-[4.5rem]"
-                : "w-full lg:w-[56vw] xl:w-[clamp(45rem,50vw,65rem)] min-h-[72dvh] lg:min-h-0"
-            }`}
-          >
+        /* CityPulse shell: one navigation rail, shared map, and adaptive data pane. */
+        <div className="flex-1 flex flex-col lg:min-h-0 overflow-visible lg:overflow-hidden relative">
             <AdminConsole
               systemData={systemData}
               onFloodMapIdsChange={setRegistryFloodFilter}
@@ -635,6 +646,7 @@ function AdminWorkspace() {
               onDetourTurnMarkersChange={setDetourTurnMarkers}
               onInspectDetourTurn={(coordinate) => {
                 if (localDetourOverlay || isFocused || !detourTurnMarkers.length) return;
+                setDesktopMapHidden(false);
                 setInspectedTurnMarkers(detourTurnMarkers);
                 const showTurn = () => {
                   const map = mapViewportApiRef.current;
@@ -650,10 +662,19 @@ function AdminWorkspace() {
                     showTurn();
                   }, 120);
                 } else {
-                  showTurn();
+                  revealDesktopMapThen(showTurn);
                 }
               }}
-              onFocusCoordinates={(coords) => setFocusCoordinates(coords)}
+              onFocusCoordinates={(coords) => {
+                if (window.innerWidth >= 1024) setDesktopMapHidden(false);
+                setFocusCoordinates(coords);
+              }}
+              mapDetailRequest={mapDetailRequest}
+              onDetailSelected={(kind, id, fromMap) => {
+                setSelectedFloodId(kind === "FLOOD" ? id ?? "" : "");
+                if (!kind || !id) setFocusCoordinates(null);
+                if (fromMap && window.innerWidth < 1024) setMobileActivePane("form");
+              }}
               onToast={showToast}
               setIncomingGisLines={setIncomingGisLines}
               setDraftPickMarkers={setDraftPickMarkers}
@@ -666,39 +687,18 @@ function AdminWorkspace() {
                 setIsSidebarCollapsed(false);
                 setTimeout(() => window.dispatchEvent(new Event("resize")), 350);
               }}
-            />
-          </div>
-
-          {/* Accessible resize grip: resize the actual admin workspace, not only the icon menu. */}
-          {!isSidebarCollapsed && <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="ลากเพื่อปรับความกว้างแผงจัดการและแผนที่"
-            aria-valuemin={440}
-            aria-valuemax={1200}
-            aria-valuenow={workspacePaneWidth ?? 720}
-            tabIndex={0}
-            onPointerDown={startWorkspaceDrag}
-            onPointerMove={moveWorkspaceDrag}
-            onPointerUp={stopWorkspaceDrag}
-            onPointerCancel={stopWorkspaceDrag}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                event.preventDefault();
-                setWorkspacePaneWidth(clampWorkspaceWidth((workspacePaneWidth ?? (workspacePaneRef.current?.getBoundingClientRect().width || 720)) + (event.key === "ArrowRight" ? 32 : -32)));
-                window.dispatchEvent(new Event("resize"));
-              }
-            }}
-            title="ลากแบ่งพื้นที่: แผงจัดการ ↔ แผนที่"
-            className="hidden lg:flex w-2 shrink-0 cursor-col-resize touch-none items-center justify-center bg-surface-panel border-x border-surface hover:bg-amber-500 focus-visible:bg-amber-400 focus-visible:outline-none transition-colors"
-          ><span aria-hidden="true" className="h-12 w-0.5 rounded-full bg-slate-500" /></div>}
-
-          {/* Right: Interactive GIS Map */}
+              mobileMapActive={mobileActivePane === "map"}
+              desktopMapHidden={desktopMapHidden}
+              onRevealMap={() => setDesktopMapHidden(false)}
+              dataPaneRef={workspacePaneRef}
+              onWorkspaceResize={scheduleMapResize}
+              mapPane={
           <div
             ref={mapContainerRef}
+            id="admin-gis-map-pane"
             className={`${
               mobileActivePane === "form" ? "hidden lg:flex" : "flex"
-            } hdms-admin-map-pane h-[calc(100dvh-8.5rem)] min-h-[22.5rem] lg:h-auto lg:min-h-0 lg:flex-1 relative isolate flex-col bg-surface-canvas`}
+            } hdms-admin-map-pane min-w-0 h-[calc(100dvh-8.5rem)] min-h-[22.5rem] lg:h-auto lg:min-h-0 lg:flex-1 relative isolate flex-col bg-surface-canvas`}
           >
             {isolateRouteDraft && (
               <div role="group" aria-label="เปรียบเทียบแนวเส้น" className="hdms-map-surface flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1.5 text-xs font-semibold">
@@ -731,16 +731,10 @@ function AdminWorkspace() {
               suspendRouteFiltering={isEditingBlocked}
               selectedFloodId={selectedFloodId}
               onSelectFlood={(id) => {
-                setSelectedFloodId(id);
-                const flood = systemData.floodRoutes.find((r) => r.id === id);
-                if (flood && flood.lat_start && flood.lon_start) {
-                  setFocusCoordinates([flood.lon_start, flood.lat_start]);
-                }
+                setMapDetailRequest({ kind: "FLOOD", id, token: ++mapDetailSerial.current });
               }}
-              onSelectDetour={(detour) => {
-                if (detour.lat_start && detour.lon_start) {
-                  setFocusCoordinates([detour.lon_start, detour.lat_start]);
-                }
+              onSelectDetour={(detour, direction) => {
+                setMapDetailRequest({ kind: "DETOUR", id: detour.id, token: ++mapDetailSerial.current, direction });
               }}
               savedEditReference={isolateRouteDraft ? savedEditReference : null}
               isolateRouteDraft={isolateRouteDraft}
@@ -885,6 +879,8 @@ function AdminWorkspace() {
               </div>
             </div>
           </div>
+              }
+            />
         </div>
       )}
 
@@ -896,7 +892,7 @@ function AdminWorkspace() {
       />
 
       {toastMessage && (
-        <div className={`fixed right-4 z-[9999] bg-slate-950 border-2 border-amber-400 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-heading flex items-center gap-2.5 max-w-[min(24rem,calc(100vw-2rem))] ${adminViewMode === "console" && mobileActivePane === "form" ? "bottom-[calc(7rem+env(safe-area-inset-bottom))] lg:bottom-4" : "bottom-4"}`}>
+        <div role="status" aria-live="polite" className={`fixed right-4 z-[9999] pointer-events-none lg:top-[calc(var(--admin-header-height)+0.75rem)] lg:bottom-auto bg-slate-950 border-2 border-amber-400 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-heading flex items-center gap-2.5 max-w-[min(24rem,calc(100vw-2rem))] ${adminViewMode === "console" && mobileActivePane === "form" ? "bottom-[calc(7rem+env(safe-area-inset-bottom))]" : "bottom-4"}`}>
           <span className="w-2 h-2 rounded-full bg-amber-400" />
           <span>{toastMessage}</span>
         </div>

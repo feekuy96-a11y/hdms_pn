@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 import { selectValue } from "./helpers/select-value";
 
@@ -20,13 +21,7 @@ test("divided preview map/touch edits only active local side and dismiss restore
   await page.goto(`${process.env.BASE_PATH ?? ""}/admin/?preview=divided-detour`);
   const formTab = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
   const mapTab = page.getByRole("button", { name: "แผนที่ GIS", exact: true });
-  if (isMobile) {
-    if (await formTab.isVisible()) await formTab.tap();
-    else await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
-  } else {
-    await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
-  }
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour", isMobile);
   await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("DIVIDED");
   const directions = page.getByRole("group", { name: "ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)" });
   await directions.getByRole("button", { name: /ไป-กลับ/ }).click();
@@ -175,11 +170,7 @@ test("divided local photos and notes remain independent across four endpoint slo
   });
   await page.goto(`${process.env.BASE_PATH ?? ""}/admin/?preview=divided-detour`);
   const formTab = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
-  if (isMobile) {
-    if (await formTab.isVisible()) await formTab.tap();
-    else await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
-  } else await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
-  await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+  await openAdminEditor(page, "detour", isMobile);
   await selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true }).selectOption("DIVIDED");
   await page.getByRole("group", { name: "ทิศทางการเดินรถของทางเลี่ยง (A-B / B-A)" }).getByRole("button", { name: /ไป-กลับ/ }).click();
   const local = page.getByRole("region", { name: "แก้ร่างทางเลี่ยงแยกฝั่ง", exact: true });
@@ -266,13 +257,11 @@ test("ordinary admin discovers compact preview on demand and exit preserves the 
   const go = async (suffix: string) => {
     await page.goto(path + suffix);
     const formTab = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
-    if (isMobile) {
-      if (await formTab.isVisible()) await formTab.tap();
-      else await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" }).getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).tap();
-    } else await page.getByRole("complementary").getByRole("button", { name: /รายงานสถานการณ์น้ำท่วม/ }).click();
+    await openAdminEditor(page, "flood", isMobile);
     await expect(page.getByRole("button", { name: "ทดลองแบบฟอร์มแยกฝั่ง", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "บันทึกเหตุการณ์", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "ทางเลี่ยง", exact: true }).click();
+    await page.getByRole("button", { name: "กลับไปที่รายการ", exact: true }).click();
+    await openAdminEditor(page, "detour", isMobile);
   };
   const select = () => selectValue(page, { name: "รูปแบบเส้นทางเลี่ยง", exact: true });
   const banner = page.getByRole("complementary", { name: "พรีวิวร่างทางเลี่ยง", exact: true });
@@ -329,9 +318,9 @@ test("opt-in URL keeps existing detour map editing in the deployed legacy form",
   await page.goto(`${process.env.BASE_PATH ?? ""}/admin/?preview=divided-detour`);
   if (isMobile) {
     await page.getByRole("navigation", { name: "เมนูจัดการแอดมินมือถือ" })
-      .getByRole("button", { name: "รายการทางเลี่ยง", exact: true }).tap();
+      .getByRole("button", { name: "รายงานทางเลี่ยง", exact: true }).tap();
   } else {
-    await page.getByRole("complementary").getByRole("button", { name: /รายการทางเลี่ยง/ }).click();
+    await page.getByRole("complementary").getByRole("button", { name: /รายงานทางเลี่ยง/ }).click();
   }
   await page.getByRole("button", { name: "แก้ไข", exact: true }).first().click();
   await page.getByRole("button", { name: "เปิดเครื่องมือวาดแผนที่" }).click();

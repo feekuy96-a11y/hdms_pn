@@ -17,10 +17,9 @@ import { FloodSituationSection } from "@/components/admin/tabs/FloodSituationSec
 // ============================================================================
 export interface MapTabHeaderProps {
   routeMode: "FLOOD" | "DETOUR";
-  onSelectRouteMode: (mode: "FLOOD" | "DETOUR") => void;
 }
 
-export function MapTabHeader({ routeMode, onSelectRouteMode }: MapTabHeaderProps) {
+export function MapTabHeader({ routeMode }: MapTabHeaderProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5">
       <div>
@@ -28,33 +27,10 @@ export function MapTabHeader({ routeMode, onSelectRouteMode }: MapTabHeaderProps
           <MapPinned className={`${workspace.formHeadingIcon} shrink-0 text-amber-400`} aria-hidden="true" /> {routeMode === "FLOOD" ? "รายงานสถานการณ์น้ำท่วม" : "วาดและบันทึกทางเลี่ยง"}
         </h2>
         <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-          เลือกประเภทงาน ใช้แผนที่ GIS กำหนดแนวเส้น แล้วบันทึกในแบบฟอร์มนี้
+          ใช้แผนที่ GIS กำหนดแนวเส้น แล้วบันทึกในแบบฟอร์มนี้
         </p>
       </div>
-      {/* Switcher: Flood vs Detour */}
-      <div role="group" aria-label="ประเภทงานภาคสนาม"
-        className="grid w-full grid-cols-2 rounded-xl border border-surface bg-surface-canvas p-1 sm:flex sm:w-auto">
-        <button
-          type="button"
-          onClick={() => onSelectRouteMode("FLOOD")}
-          aria-pressed={routeMode === "FLOOD"}
-          className={`min-h-11 px-[0.9em] py-[0.45em] rounded-lg text-xs font-heading font-bold tracking-normal transition cursor-pointer ${
-            routeMode === "FLOOD" ? "bg-red-600 text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          เส้นน้ำท่วม
-        </button>
-        <button
-          type="button"
-          onClick={() => onSelectRouteMode("DETOUR")}
-          aria-pressed={routeMode === "DETOUR"}
-          className={`min-h-11 px-[0.9em] py-[0.45em] rounded-lg text-xs font-heading font-bold tracking-normal transition cursor-pointer ${
-            routeMode === "DETOUR" ? "bg-amber-500 text-slate-950 shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          ทางเลี่ยง
-        </button>
-      </div>
+
     </div>
   );
 }

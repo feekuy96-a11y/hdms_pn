@@ -494,7 +494,7 @@ export function LongdoGisMap({
             restoreViewport: (vp) => {
               isProgrammaticMoveRef.current = true;
               map.stop();
-              map.setView([vp.center[1], vp.center[0]], vp.zoom, { animate: true });
+              map.setView([vp.center[1], vp.center[0]], vp.zoom, { animate: publicMode });
               window.setTimeout(() => {
                 isProgrammaticMoveRef.current = false;
               }, 350);
@@ -510,7 +510,8 @@ export function LongdoGisMap({
         // Invalidate size multiple times to ensure full canvas coverage across viewports
         [100, 300, 600, 1000].forEach((delay) => {
           initialResizeTimers.push(setTimeout(() => {
-            if (map) map.invalidateSize();
+            const container = mapContainerRef.current;
+            if (container && container.clientWidth > 0 && container.clientHeight > 0) map.invalidateSize();
           }, delay));
         });
 
@@ -585,7 +586,10 @@ export function LongdoGisMap({
     if (!leafletMapRef.current) return;
     const timers = [50, 150, 300, 500].map((delay) =>
       setTimeout(() => {
-        leafletMapRef.current?.invalidateSize();
+        const container = mapContainerRef.current;
+        if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+          leafletMapRef.current?.invalidateSize();
+        }
       }, delay)
     );
     return () => timers.forEach(clearTimeout);
@@ -593,18 +597,15 @@ export function LongdoGisMap({
 
   useEffect(() => {
     if (!mapContainerRef.current || !leafletMapRef.current) return;
-    const ro = new ResizeObserver(() => {
-      if (leafletMapRef.current) {
-        leafletMapRef.current.invalidateSize();
-      }
-    });
-    ro.observe(mapContainerRef.current);
-
     const handleWindowResize = () => {
-      if (leafletMapRef.current) {
-        leafletMapRef.current.invalidateSize();
+      const container = mapContainerRef.current;
+      // Hidden panes stay mounted; avoid caching a zero-size viewport.
+      if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+        leafletMapRef.current?.invalidateSize();
       }
     };
+    const ro = new ResizeObserver(handleWindowResize);
+    ro.observe(mapContainerRef.current);
     window.addEventListener("resize", handleWindowResize);
 
     return () => {
@@ -623,14 +624,29 @@ export function LongdoGisMap({
   // Wait for initialization; a read-only record may have widely separated endpoints.
   useEffect(() => {
     const map = leafletMapRef.current;
-    if (!mapReady || !map) return;
-    if (fitPreviewCoordinates && fitPreviewCoordinates.length >= 2) {
+    const container = mapContainerRef.current;
+    if (!mapReady || !map || !container || (!focusCoordinates && !(fitPreviewCoordinates && fitPreviewCoordinates.length >= 2))) return;
+    let applied = false;
+    const apply = () => {
+      // A mounted but hidden admin map has a zero-size Leaflet viewport.
+      // Never start a flight or compute bounds from it; replay the latest request on reveal.
+      if (applied || container.clientWidth <= 0 || container.clientHeight <= 0) return;
+      applied = true;
+      map.invalidateSize({ pan: false, animate: false });
       map.stop();
-      map.fitBounds(fitPreviewCoordinates.map(toLeafletLatLng) as any, { padding: [28, 28], maxZoom: 14, animate: false });
-    } else if (focusCoordinates) {
-      map.flyTo(toLeafletLatLng(focusCoordinates) as any, 13, { duration: 1.2 });
-    }
-  }, [focusCoordinates, fitPreviewCoordinates, mapReady]);
+      if (fitPreviewCoordinates && fitPreviewCoordinates.length >= 2) {
+        map.fitBounds(fitPreviewCoordinates.map(toLeafletLatLng) as any, { padding: [28, 28], maxZoom: 14, animate: false });
+      } else if (focusCoordinates) {
+        if (publicMode) map.flyTo(toLeafletLatLng(focusCoordinates) as any, 13, { duration: 1.2 });
+        else map.setView(toLeafletLatLng(focusCoordinates) as any, 13, { animate: false });
+      }
+    };
+    apply();
+    if (applied) return;
+    const observer = new ResizeObserver(() => { apply(); if (applied) observer.disconnect(); });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [focusCoordinates, fitPreviewCoordinates, mapReady, publicMode]);
 
   // Coordinate editing has priority over feature inspection. The cursor is also
   // restored reliably when the operator exits the edit command.
@@ -1465,6 +1481,34 @@ export function LongdoGisMap({
     };
   }, [mapReady, systemData.highwayLayers, drawnDetourRoutes, drawnFloodRoutes, detourDisplayMode, floodDisplayMode, mapStyles, effectiveShowMainHwy, effectiveShowSecHwy, effectiveShowDetourLayer, effectiveShowFloodLayer, showSecondaryAtCurrentZoom, currentZoom, draftCoordinates, draftReverseCoordinates, draftDirectionMeta, draftMode, vertexEditable, routeFilteringEnabled, isFilterActive, searchQuery, activeCardFocus, activePopupEntity, highlightDetourIds, highlightHighwayRouteNos]);
 
+  const activeVertexDirectionRef = useRef<string | null>(null);
+  // Fit the selected direction only on entry and only when its handles would
+  // otherwise be clipped by the adaptive map. Keep the user's view during drag.
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    if (!mapReady || !map || !vertexEditable || publicMode) {
+      activeVertexDirectionRef.current = null;
+      return;
+    }
+    const geometry = vertexEditCoordinates ?? draftCoordinates;
+    if (geometry.length < 2) return;
+    const direction = vertexEditCoordinates === draftReverseCoordinates ? "REVERSE"
+      : !vertexEditCoordinates || vertexEditCoordinates === draftCoordinates ? "FORWARD" : "CUSTOM";
+    if (activeVertexDirectionRef.current === direction) return;
+    const size = map.getSize();
+    if (size.x < 180 || size.y < 180) return;
+    activeVertexDirectionRef.current = direction;
+    const latLngs = geometry.map(toLeafletLatLng);
+    const tooClose = latLngs.some(coord => {
+      const point = map.latLngToContainerPoint(coord);
+      return point.x < 24 || point.x > size.x - 64 || point.y < 82 || point.y > size.y - 28;
+    });
+    if (tooClose) {
+      map.stop();
+      map.fitBounds(latLngs, { paddingTopLeft: [30, 88], paddingBottomRight: [68, 32], maxZoom: map.getZoom(), animate: false });
+    }
+  }, [mapReady, vertexEditable, vertexEditCoordinates, draftCoordinates, draftReverseCoordinates, publicMode]);
+
   // 4h. Freeform vertex editor: draggable handle on every vertex + "+" handle on every segment middle.
   // Only vertices inside the viewport are drawn (at most MAX_VERTEX_HANDLES), so long lines stay fast.
   useEffect(() => {
@@ -1477,6 +1521,7 @@ export function LongdoGisMap({
     if (!vertexEditable || geometryToEdit.length < 2) return;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let dragging = false;
     const draw = () =>
       renderVertexEditHandles({
         L,
@@ -1491,10 +1536,14 @@ export function LongdoGisMap({
         onVertexMovedRef,
         onVertexInsertedRef,
         onVertexClickedRef,
+        onDragStateChange: active => {
+          dragging = active;
+          if (active && timer) { clearTimeout(timer); timer = null; }
+        },
       });
     const schedule = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(draw, 150);
+      if (!dragging) timer = setTimeout(() => { if (!dragging) draw(); }, 150);
     };
 
     draw();

@@ -1,3 +1,4 @@
+import { openAdminEditor } from "./helpers/admin-editor";
 import { expect, test } from "@playwright/test";
 
 test("admin A/B area ignores a superseded pin and keeps an explicit area lookup", async ({ page, isMobile, baseURL }) => {
@@ -39,6 +40,7 @@ test("admin A/B area ignores a superseded pin and keeps an explicit area lookup"
     return url.origin === origin ? route.continue() : route.abort();
   });
   await page.goto(base + "/admin/");
+  await openAdminEditor(page, "flood", isMobile);
   const form = page.getByRole("button", { name: "ฟอร์มข้อมูล", exact: true });
   const map = page.locator(".hdms-map-canvas").first();
   const section = page.locator("#flood-section-name-input");
