@@ -103,6 +103,10 @@ interface AdminConsoleProps {
   isPaneCollapsed?: boolean;
   onTogglePaneCollapse?: () => void;
   onRequestFullGeometry?: () => void;
+  mapPane: React.ReactNode;
+  mobileMapActive: boolean;
+  dataPaneRef: React.RefObject<HTMLElement | null>;
+  onWorkspaceResize: () => void;
 }
 
 export function AdminConsole({
@@ -141,6 +145,10 @@ export function AdminConsole({
   isPaneCollapsed,
   onTogglePaneCollapse,
   onRequestFullGeometry,
+  mapPane,
+  mobileMapActive,
+  dataPaneRef,
+  onWorkspaceResize,
 }: AdminConsoleProps) {
   // Navigation & View
   const [activeTab, setActiveTab] = useState<
@@ -152,23 +160,57 @@ export function AdminConsole({
   const [sidebarWidth, setSidebarWidth] = useState(280);
   const resizeState = useRef<{ startX: number; startWidth: number } | null>(null);
   const startSidebarResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (isSidebarCollapsed || isPaneCollapsed) return;
+    if (isSidebarCollapsed) return;
     event.preventDefault();
     resizeState.current = { startX: event.clientX, startWidth: sidebarWidth };
     event.currentTarget.setPointerCapture(event.pointerId);
-  }, [isSidebarCollapsed, isPaneCollapsed, sidebarWidth]);
+  }, [isSidebarCollapsed, sidebarWidth]);
   const moveSidebarResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     const drag = resizeState.current;
     if (!drag) return;
     setSidebarWidth(Math.min(440, Math.max(220, drag.startWidth + event.clientX - drag.startX)));
-  }, []);
+    onWorkspaceResize();
+  }, [onWorkspaceResize]);
   const stopSidebarResize = useCallback(() => { resizeState.current = null; }, []);
 
   // On laptop-width screens the menu starts as an icon rail so the forms get the room.
   // It runs once after mount (not during render) to stay hydration safe; the user can still toggle it.
   useEffect(() => {
-    if (window.matchMedia("(max-width: 1535px)").matches) setIsSidebarCollapsed(true);
+    if (window.matchMedia("(max-width: 1279px)").matches) setIsSidebarCollapsed(true);
   }, []);
+  const [dataPercent, setDataPercent] = useState(42);
+  const columnRef = useRef<HTMLElement>(null);
+  const [columnHeight, setColumnHeight] = useState(0);
+  useEffect(() => {
+    const element = columnRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      setColumnHeight(element.clientHeight);
+      onWorkspaceResize();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [onWorkspaceResize]);
+  const maxDataPercent = columnHeight > 0
+    ? Math.max(25, Math.min(65, Math.floor(100 * (columnHeight - 232) / columnHeight)))
+    : 65;
+  const renderedDataPercent = Math.min(dataPercent, maxDataPercent);
+  const dataDrag = useRef<{ startY: number; startPercent: number; height: number } | null>(null);
+  const clampDataPercent = (value: number) => Math.min(maxDataPercent, Math.max(25, value));
+  const startDataResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const height = columnRef.current?.clientHeight ?? 0;
+    if (!height) return;
+    event.preventDefault();
+    dataDrag.current = { startY: event.clientY, startPercent: renderedDataPercent, height };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveDataResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dataDrag.current;
+    if (!drag) return;
+    setDataPercent(clampDataPercent(drag.startPercent - 100 * (event.clientY - drag.startY) / drag.height));
+    onWorkspaceResize();
+  };
+  const stopDataResize = () => { dataDrag.current = null; onWorkspaceResize(); };
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
 
   // Cross-tab route editing
@@ -387,13 +429,13 @@ export function AdminConsole({
   };
 
   return (
-    <div className="doh-readable flex h-full w-full bg-surface-canvas text-slate-100 font-body overflow-hidden select-none">
+    <div className={`${workspace.cityShell} flex lg:h-full w-full bg-surface-canvas text-slate-100 font-body lg:overflow-hidden min-h-0`}>
       {/* ===================================================================== */}
       {/* 1. LEFT AUTHENTIC SIDEBAR (Matching reference site)                   */}
       {/* ===================================================================== */}
       <aside
-        className={`${workspace.chrome} relative hidden shrink-0 flex-col bg-surface-panel border-r border-surface text-white lg:flex ${isPaneCollapsed || isSidebarCollapsed ? "w-[4.5rem] transition-[width] duration-200" : ""}`}
-        style={{ width: isPaneCollapsed || isSidebarCollapsed ? "4.5rem" : sidebarWidth }}
+        className={`${workspace.chrome} ${workspace.citySidebar} doh-readable select-none relative hidden shrink-0 flex-col bg-surface-panel border-r border-surface text-white lg:flex ${isSidebarCollapsed ? "w-[4.5rem] transition-[width] duration-200" : ""}`}
+        style={{ width: isSidebarCollapsed ? "4.5rem" : sidebarWidth }}
       >
         {/* Sidebar Header Brand */}
         <div className="flex h-16 items-center border-b border-surface gap-3 px-4">
@@ -408,7 +450,7 @@ export function AdminConsole({
               <ShieldCheck className="h-5 w-5 text-amber-300" />
             </span>
           )}
-          {!isPaneCollapsed && !isSidebarCollapsed && (
+          {!isSidebarCollapsed && (
             <div className="min-w-0">
               <p className="truncate text-sm font-bold leading-snug tracking-normal text-white">แขวงทางหลวงปัตตานี</p>
               <p className="font-mono text-[0.75rem] text-amber-300">พื้นที่จัดการเหตุการณ์</p>
@@ -420,7 +462,7 @@ export function AdminConsole({
         <nav aria-label="เมนูระบบจัดการ" className="flex-1 overflow-y-auto p-3">
           {navGroups.map((group, groupIndex) => (
             <div key={group.title} className={groupIndex === 0 ? "" : "mt-4"}>
-              {isPaneCollapsed || isSidebarCollapsed ? (
+              {isSidebarCollapsed ? (
                 groupIndex > 0 && <div aria-hidden="true" className="mx-3 mb-3 border-t border-surface" />
               ) : (
                 <p className="px-2.5 pb-1.5 text-xs font-semibold tracking-normal leading-snug text-slate-400">{group.title}</p>
@@ -445,7 +487,7 @@ export function AdminConsole({
                     >
                       <Icon className={`w-5 h-5 shrink-0 ${isActive ? "text-slate-950" : "text-amber-400"}`} aria-hidden="true" />
                       {!!item.badge && <span id={countId("desktop", item.id)} className="sr-only">{describeCount(item)}</span>}
-                      {!isPaneCollapsed && !isSidebarCollapsed && (
+                      {!isSidebarCollapsed && (
                         <div className="ml-3 min-w-0 flex-1">
                           <div className="flex items-center justify-between">
                             <p className="truncate text-xs font-heading font-bold tracking-normal leading-snug">{item.label}</p>
@@ -481,13 +523,13 @@ export function AdminConsole({
               title="ออกรายงานเสนอผู้ว่าฯ (ด่วนที่สุด)"
             >
               <FileText className="w-4 h-4 shrink-0" />
-              {!isPaneCollapsed && !isSidebarCollapsed && <span>รายงานผู้ว่าฯ ด่วน</span>}
+              {!isSidebarCollapsed && <span>รายงานผู้ว่าฯ ด่วน</span>}
             </button>
           )}
 
           <button
             type="button"
-            onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+            onClick={() => { setIsSidebarCollapsed(!isSidebarCollapsed); onWorkspaceResize(); }}
             className="hdms-map-control w-full min-h-11 flex items-center justify-center p-2 rounded-xl transition cursor-pointer"
             title={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
             aria-label={isSidebarCollapsed ? "ขยายเมนู" : "ย่อเมนู"}
@@ -498,7 +540,7 @@ export function AdminConsole({
               : <ChevronLeft className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
-        {!isPaneCollapsed && !isSidebarCollapsed && (
+        {!isSidebarCollapsed && (
           <div
             role="separator"
             aria-label="ปรับความกว้างแถบเมนู"
@@ -517,6 +559,7 @@ export function AdminConsole({
               if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                 event.preventDefault();
                 setSidebarWidth((width) => Math.min(440, Math.max(220, width + (event.key === "ArrowRight" ? 16 : -16))));
+                onWorkspaceResize();
               }
             }}
             className="absolute right-0 top-0 z-30 h-full w-2 translate-x-1/2 cursor-col-resize touch-none bg-transparent hover:bg-amber-400/40 focus-visible:bg-amber-400/40 focus-visible:outline-none"
@@ -527,7 +570,28 @@ export function AdminConsole({
       {/* ===================================================================== */}
       {/* 2. MAIN WORKING PANE                                                  */}
       {/* ===================================================================== */}
-      <main className={`flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-surface-canvas ${isPaneCollapsed ? "hidden lg:hidden" : ""}`}>
+      <section ref={columnRef} data-collapsed={isPaneCollapsed ? "true" : "false"}
+        style={{ "--hdms-data-height": renderedDataPercent + "%" } as React.CSSProperties}
+        className={`${workspace.cityColumn} flex flex-col flex-1 min-w-0 min-h-0 lg:h-full`}>
+        {mapPane}
+        {!isPaneCollapsed && (
+          <div role="separator" aria-orientation="horizontal" aria-controls="admin-map-workspace-pane"
+            aria-label="ลากเพื่อปรับความสูงแผงข้อมูลและแผนที่"
+            aria-valuemin={25} aria-valuemax={maxDataPercent} aria-valuenow={Math.round(renderedDataPercent)}
+            tabIndex={0} onPointerDown={startDataResize} onPointerMove={moveDataResize}
+            onPointerUp={stopDataResize} onPointerCancel={stopDataResize} onLostPointerCapture={stopDataResize}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              setDataPercent(clampDataPercent(renderedDataPercent + (event.key === "ArrowUp" ? 5 : -5)));
+              onWorkspaceResize();
+            }}
+            className={`${workspace.citySplitter} hidden lg:flex cursor-row-resize touch-none items-center justify-center`}>
+            <span aria-hidden="true" />
+          </div>
+        )}
+      <main id="admin-map-workspace-pane" ref={dataPaneRef}
+        className={`${workspace.cityDataPane} doh-readable select-none flex-1 flex-col min-w-0 min-h-[72dvh] lg:min-h-0 overflow-hidden bg-surface-canvas ${mobileMapActive ? "hidden" : "flex"} ${isPaneCollapsed ? "lg:hidden" : "lg:flex"}`}>
         <nav aria-label="เมนูจัดการแอดมินมือถือ"
           className={`${workspace.chrome} ${workspace.mobileNav} lg:hidden shrink-0 border-b px-2.5 py-2`}>
           <div role="group" aria-label="งานภาคสนาม" className="grid grid-cols-3 gap-1">
@@ -729,6 +793,7 @@ export function AdminConsole({
           {activeTab === "jobs" && <ExternalJobsTab onToast={onToast} />}
         </div>
       </main>
+      </section>
 
       {/* Official Governor Dispatch Modal */}
       <OfficialReportDispatchModal

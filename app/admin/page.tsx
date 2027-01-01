@@ -112,14 +112,11 @@ function AdminWorkspace() {
   const [adminViewMode, setAdminViewMode] = useState<"console" | "executive">("console");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [mobileActivePane, setMobileActivePane] = useState<"form" | "map">("form");
-  const [workspacePaneWidth, setWorkspacePaneWidth] = useState<number | null>(null);
-  const workspaceDrag = useRef<{ startX: number; startWidth: number } | null>(null);
   const resizeRafRef = useRef<number | null>(null);
-  const workspacePaneRef = useRef<HTMLDivElement>(null);
+  const workspacePaneRef = useRef<HTMLElement>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const savedMobileScrollYRef = useRef<number | null>(null);
   const prevAdminPickModeRef = useRef<string | null>(null);
-  const clampWorkspaceWidth = (width: number) => Math.max(440, Math.min(width, window.innerWidth - 350));
   const scheduleMapResize = useCallback(() => {
     if (resizeRafRef.current !== null) return;
     resizeRafRef.current = window.requestAnimationFrame(() => {
@@ -127,20 +124,6 @@ function AdminWorkspace() {
       window.dispatchEvent(new Event("resize"));
     });
   }, []);
-  const startWorkspaceDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (isSidebarCollapsed) return;
-    workspaceDrag.current = { startX: event.clientX, startWidth: workspacePaneRef.current?.getBoundingClientRect().width || 650 };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const moveWorkspaceDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!workspaceDrag.current) return;
-    setWorkspacePaneWidth(clampWorkspaceWidth(workspaceDrag.current.startWidth + event.clientX - workspaceDrag.current.startX));
-    scheduleMapResize();
-  };
-  const stopWorkspaceDrag = () => {
-    workspaceDrag.current = null;
-    window.dispatchEvent(new Event("resize"));
-  };
   const [adminTheme, setAdminTheme] = useState<AdminTheme>("system");
   const [themeChoicesOpen, setThemeChoicesOpen] = useState(false);
   const themeButton = useRef<HTMLButtonElement>(null);
@@ -592,21 +575,8 @@ function AdminWorkspace() {
           />
         </main>
       ) : (
-        /* Main Split Layout: Admin Console on Left (ฝั่งซ้ายมือ), GIS Map on Right */
-        <div className="flex-1 flex flex-col lg:flex-row lg:min-h-0 overflow-visible lg:overflow-hidden relative">
-          {/* Left: Full Government Administrative Console (ฝั่งซ้ายมือ - รองรับการพับ/เปิด) */}
-          <div
-            id="admin-map-workspace-pane"
-            ref={workspacePaneRef}
-            style={workspacePaneWidth !== null ? { "--admin-workspace-pane-width": `${workspacePaneWidth}px` } as React.CSSProperties : undefined}
-            className={`transition-all duration-300 ease-in-out border-b lg:border-b-0 lg:border-r border-surface shrink-0 flex-col overflow-hidden ${
-              mobileActivePane === "map" ? "hidden lg:flex" : "flex"
-            } ${
-              isSidebarCollapsed
-                ? "w-full lg:w-[4.5rem]"
-                : `w-full ${workspacePaneWidth === null ? "lg:w-[56vw] xl:w-[clamp(45rem,50vw,65rem)]" : "lg:w-[var(--admin-workspace-pane-width)] lg:max-w-[calc(100vw_-_22rem)]"} min-h-[72dvh] lg:min-h-0`
-            }`}
-          >
+        /* CityPulse shell: one navigation rail, shared map, and adaptive data pane. */
+        <div className="flex-1 flex flex-col lg:min-h-0 overflow-visible lg:overflow-hidden relative">
             <AdminConsole
               systemData={systemData}
               onFloodMapIdsChange={setRegistryFloodFilter}
@@ -666,39 +636,15 @@ function AdminWorkspace() {
                 setIsSidebarCollapsed(false);
                 setTimeout(() => window.dispatchEvent(new Event("resize")), 350);
               }}
-            />
-          </div>
-
-          {/* Accessible resize grip: resize the actual admin workspace, not only the icon menu. */}
-          {!isSidebarCollapsed && <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="ลากเพื่อปรับความกว้างแผงจัดการและแผนที่"
-            aria-valuemin={440}
-            aria-valuemax={1200}
-            aria-valuenow={workspacePaneWidth ?? 720}
-            tabIndex={0}
-            onPointerDown={startWorkspaceDrag}
-            onPointerMove={moveWorkspaceDrag}
-            onPointerUp={stopWorkspaceDrag}
-            onPointerCancel={stopWorkspaceDrag}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                event.preventDefault();
-                setWorkspacePaneWidth(clampWorkspaceWidth((workspacePaneWidth ?? (workspacePaneRef.current?.getBoundingClientRect().width || 720)) + (event.key === "ArrowRight" ? 32 : -32)));
-                window.dispatchEvent(new Event("resize"));
-              }
-            }}
-            title="ลากแบ่งพื้นที่: แผงจัดการ ↔ แผนที่"
-            className="hidden lg:flex w-2 shrink-0 cursor-col-resize touch-none items-center justify-center bg-surface-panel border-x border-surface hover:bg-amber-500 focus-visible:bg-amber-400 focus-visible:outline-none transition-colors"
-          ><span aria-hidden="true" className="h-12 w-0.5 rounded-full bg-slate-500" /></div>}
-
-          {/* Right: Interactive GIS Map */}
+              mobileMapActive={mobileActivePane === "map"}
+              dataPaneRef={workspacePaneRef}
+              onWorkspaceResize={scheduleMapResize}
+              mapPane={
           <div
             ref={mapContainerRef}
             className={`${
               mobileActivePane === "form" ? "hidden lg:flex" : "flex"
-            } hdms-admin-map-pane h-[calc(100dvh-8.5rem)] min-h-[22.5rem] lg:h-auto lg:min-h-0 lg:flex-1 relative isolate flex-col bg-surface-canvas`}
+            } hdms-admin-map-pane min-w-0 h-[calc(100dvh-8.5rem)] min-h-[22.5rem] lg:h-auto lg:min-h-0 lg:flex-1 relative isolate flex-col bg-surface-canvas`}
           >
             {isolateRouteDraft && (
               <div role="group" aria-label="เปรียบเทียบแนวเส้น" className="hdms-map-surface flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-3 py-1.5 text-xs font-semibold">
@@ -885,6 +831,8 @@ function AdminWorkspace() {
               </div>
             </div>
           </div>
+              }
+            />
         </div>
       )}
 

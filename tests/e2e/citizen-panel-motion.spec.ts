@@ -136,21 +136,46 @@ test("the icon-only side panel toggle precedes the status row in both desktop ma
   expect(glyphs[0]).toEqual(glyphs[1]);
 });
 
-test("admin workspace resize stays desktop-only and restores on return from mobile", async ({ page, isMobile }) => {
+// Replaces the #439 horizontal pane regression with the same mobile/desktop
+// preservation contract for the intentionally vertical CityPulse workspace.
+test("admin adaptive workspace keeps one map and restores desktop data height", async ({ page, isMobile }) => {
   test.skip(isMobile, "Resize starts from the desktop separator.");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(base + "/admin/");
   const pane = page.locator("#admin-map-workspace-pane");
-  const separator = page.getByRole("separator", { name: "ลากเพื่อปรับความกว้างแผงจัดการและแผนที่" });
+  const sidebar = page.getByRole("complementary").filter({ has: page.getByRole("navigation", { name: "เมนูระบบจัดการ" }) });
+  const mapPane = page.locator(".hdms-admin-map-pane");
+  const map = page.locator("[data-hdms-map]");
+  const separator = page.getByRole("separator", { name: "ลากเพื่อปรับความสูงแผงข้อมูลและแผนที่" });
   await expect(separator).toBeVisible();
-  const initialWidth = (await pane.boundingBox())!.width;
-  await separator.press("ArrowLeft");
-  await expect.poll(async () => (await pane.boundingBox())!.width).toBeLessThan(initialWidth - 10);
-  const resizedWidth = (await pane.boundingBox())!.width;
+  await expect(map).toHaveCount(1);
+  const mapNode = (await map.elementHandle())!;
+  const before = (await pane.boundingBox())!;
+  const mapBefore = (await mapPane.boundingBox())!;
+  const navBefore = (await sidebar.boundingBox())!;
+  expect(Math.abs(before.x - mapBefore.x)).toBeLessThanOrEqual(1);
+  expect(before.y).toBeGreaterThanOrEqual(mapBefore.y + mapBefore.height);
+  expect(navBefore.x + navBefore.width).toBeLessThanOrEqual(mapBefore.x + 1);
+  await separator.press("ArrowUp");
+  await expect.poll(async () => (await pane.boundingBox())!.height).toBeGreaterThan(before.height + 10);
+  const afterKeyboard = (await pane.boundingBox())!.height;
+  const grip = (await separator.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 24, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(async () => (await pane.boundingBox())!.height).toBeGreaterThan(afterKeyboard + 5);
+  const resizedHeight = (await pane.boundingBox())!.height;
+  await page.setViewportSize({ width: 1024, height: 540 });
+  await expect(separator).toBeVisible();
+  await expect.poll(() => mapPane.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(220);
+  await map.getByRole("button", { name: "เลเยอร์", exact: true }).click({ trial: true });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow")) <= Number(await separator.getAttribute("aria-valuemax"))).toBe(true);
   await page.setViewportSize({ width: 1024, height: 844 });
   await expect(separator).toBeVisible();
-  await expect.poll(() => pane.evaluate(element => element.getBoundingClientRect().width)).toBeLessThanOrEqual(1024 - 352);
+  await expect.poll(() => mapPane.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(200);
   for (const width of [1023, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(separator).toBeHidden();
@@ -158,14 +183,21 @@ test("admin workspace resize stays desktop-only and restores on return from mobi
     await expect.poll(() => pane.evaluate(element => Math.abs(element.getBoundingClientRect().width - element.parentElement!.clientWidth))).toBeLessThanOrEqual(1);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   }
+  await page.getByRole("button", { name: "แผนที่ GIS", exact: true }).click();
+  await expect(map).toBeVisible();
+  await expect(pane).toBeHidden();
+  expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
+  await page.getByRole("button", { name: "กลับไปส่วนกรอกฟอร์ม", exact: true }).click();
+  await expect(pane).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(separator).toBeVisible();
-  await expect.poll(async () => Math.abs((await pane.boundingBox())!.width - resizedWidth)).toBeLessThanOrEqual(1);
-  const map = page.locator("[data-hdms-map]");
-  await expect(map).toBeVisible();
+  await expect.poll(async () => Math.abs((await pane.boundingBox())!.height - resizedHeight)).toBeLessThanOrEqual(2);
   await map.getByRole("button", { name: "พับแผงควบคุม", exact: true }).click();
   await expect(separator).toBeHidden();
+  await expect(sidebar).toBeVisible();
+  await expect(pane).toBeHidden();
   await map.locator("[data-hdms-map-pane-toggle]").click();
   await expect(separator).toBeVisible();
-  await expect.poll(async () => Math.abs((await pane.boundingBox())!.width - resizedWidth)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs((await pane.boundingBox())!.height - resizedHeight)).toBeLessThanOrEqual(2);
+  expect(await map.evaluate((element, original) => element === original && original.isConnected, mapNode)).toBe(true);
 });

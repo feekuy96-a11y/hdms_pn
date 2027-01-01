@@ -446,3 +446,33 @@
     transform: none !important;
   }
 }
+
+/* CityPulse-inspired shell; existing data, status and map contracts stay unchanged. */
+.cityShell {
+  --city-nav: #0f5745;
+  --city-nav-active: #d3efe5;
+  --city-nav-active-ink: #0c4435;
+  --city-nav-muted: #c5e1d5;
+}
+.citySidebar { background: linear-gradient(155deg, #0e5845, #08755d); border-color: rgb(255 255 255 / 20%); }
+.citySidebar :is(p, svg) { color: inherit; }
+.citySidebar nav button { color: #f1faf5; }
+.citySidebar nav button[aria-current="page"] { background: var(--city-nav-active); color: var(--city-nav-active-ink); }
+.citySidebar nav button:not([aria-current="page"]):hover { background: rgb(255 255 255 / 12%); }
+.citySidebar nav > div > p { color: var(--city-nav-muted); }
+.citySidebar :is(button, [role="separator"]):focus-visible { outline: 2px solid #a7f3d0; outline-offset: -2px; }
+.cityColumn { min-inline-size: 0; }
+.cityDataPane { border-color: var(--workspace-edge); }
+.citySplitter { background: var(--workspace-panel); color: var(--workspace-muted); }
+.citySplitter span { width: 2.5rem; height: 3px; background: currentColor; border-radius: 999px; }
+.citySplitter:hover, .citySplitter:focus-visible { color: var(--workspace-primary); outline: 1px solid var(--workspace-primary); }
+@media (min-width: 1024px) {
+  .cityColumn {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) 8px minmax(0, min(var(--hdms-data-height), calc(100% - 14rem - 8px)));
+    overflow: hidden;
+  }
+  .cityColumn[data-collapsed="true"] { grid-template-rows: minmax(0, 1fr); }
+  .cityColumn > :global(.hdms-admin-map-pane) { min-inline-size: 0; min-block-size: 0; border-radius: 1rem 1rem 0 0; overflow: hidden; }
+  .cityDataPane { border-top: 1px solid var(--workspace-edge); border-radius: 0 0 1rem 1rem; }
+}
