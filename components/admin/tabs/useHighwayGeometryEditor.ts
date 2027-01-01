@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SystemDataPayload } from "@/db/default-data";
 import { updateHighwayLayerAction } from "@/app/actions/doh-actions";
 import type { EditingGeometryState } from "@/components/admin/tabs/GisHighwayModals";
+import { savedHighwayOppositeCoordinates, saveHighwayCarriagewayPair } from "@/lib/highway-schema";
 import { clipHighwayReference } from "@/lib/clip-highway-reference";
 import { lineCoordinates } from "@/components/admin/tabs/gis-import-helpers";
 import { analyzeCarriagewaySeparation, calculateRoadSnappedRoute } from "@/lib/gis-utils";
@@ -19,6 +20,8 @@ import {
   type LonLat,
   type VertexEditEvent,
 } from "@/lib/line-edit";
+
+const EMPTY_REVERSE: [number, number][] = [];
 
 // One undo/redo step of the freeform editor. Split/join results are part of the snapshot so
 // undo also reverts them.
@@ -104,7 +107,20 @@ export function useHighwayGeometryEditor({
     "TWO_WAY" | "FORWARD" | "REVERSE" | "UNKNOWN"
   >("TWO_WAY");
   const [showFeatureArrows, setShowFeatureArrows] = useState<boolean>(true);
-  const [dualReverseCoords, setDualReverseCoords] = useState<[number, number][]>([]);
+  const [storedReverseCoords, setDualReverseCoords] = useState<[number, number][]>([]);
+  const [resolvedDualKey, setResolvedDualKey] = useState("");
+  const snapGeneration = useRef(0);
+  const inputKey = (waypoints: [number, number][]) => JSON.stringify([editingGeometry?.layerId, editingGeometry?.featureIdx, editingGeometry?.start, editingGeometry?.end, waypoints, carriagewayStructure]);
+  const dualInputKey = inputKey(draftWaypoints);
+  const currentDualInputKey = useRef(dualInputKey);
+  currentDualInputKey.current = dualInputKey;
+  const dualReverseCoords = resolvedDualKey === dualInputKey ? storedReverseCoords : EMPTY_REVERSE;
+  const invalidateDualDraft = () => {
+    snapGeneration.current += 1;
+    setIsSnappingGeometry(false);
+    setResolvedDualKey("");
+    setDualReverseCoords([]);
+  };
 
   useEffect(() => {
     if (!editingGeometry) return;
@@ -139,6 +155,7 @@ export function useHighwayGeometryEditor({
     absorbed: absorbedFeatureIdxs,
   });
   const applySnapshot = (snapshot: EditSnapshot) => {
+    invalidateDualDraft();
     setDraftCoordinates(snapshot.coords);
     setSplitRemainder(snapshot.remainder);
     setAbsorbedFeatureIdxs(snapshot.absorbed);
@@ -173,6 +190,7 @@ export function useHighwayGeometryEditor({
   };
 
   const closeGeometryEditor = () => {
+    invalidateDualDraft();
     setEditingGeometry(null);
     setAdminPickMode(null);
     setDraftCoordinates([]);
@@ -353,19 +371,24 @@ export function useHighwayGeometryEditor({
   ]);
 
   const openGeometryEditor = (layerId: string, featureIdx: number) => {
-    const feature = (systemData.highwayLayers || []).find((layer) => layer.layer_id === layerId)?.geojson_data
-      ?.features?.[featureIdx];
+    const features = (systemData.highwayLayers || []).find((layer) => layer.layer_id === layerId)?.geojson_data?.features || [];
+    const feature = features[featureIdx];
     const coords = lineCoordinates(feature?.geometry);
     if (coords.length < 2) {
       onToast("สายทางนี้ไม่มีข้อมูลเส้นที่แก้ไขได้ กรุณานำเข้าไฟล์เส้นทางก่อน");
       return;
     }
+    invalidateDualDraft();
     const start = coords[0];
     const end = coords[coords.length - 1];
     const props = feature?.properties || {};
     setDraftCoordinates(coords);
     setDraftWaypoints([]);
-    setDualReverseCoords([]);
+    const opposite = savedHighwayOppositeCoordinates(features, featureIdx);
+    if (opposite.length >= 2) {
+      setDualReverseCoords(opposite);
+      setResolvedDualKey(JSON.stringify([layerId, featureIdx, start, end, [], "DUAL_CARRIAGEWAY"]));
+    }
     setCarriagewayStructure(
       props.carriageway_type === "DUAL_CARRIAGEWAY"
         ? "DUAL_CARRIAGEWAY"
@@ -423,9 +446,14 @@ export function useHighwayGeometryEditor({
 
   const snapEditedGeometry = async () => {
     if (!editingGeometry) return;
+    const generation = ++snapGeneration.current;
+    const isCurrent = () => generation === snapGeneration.current && dualInputKey === currentDualInputKey.current;
+    setResolvedDualKey("");
+    setDualReverseCoords([]);
     setIsSnappingGeometry(true);
     try {
       const coords = await calculateRoadSnappedRoute(editingGeometry.start, editingGeometry.end, draftWaypoints);
+      if (!isCurrent()) return;
       if (coords.length < 2) throw new Error("ไม่พบแนวถนนสำหรับเชื่อมต่อพิกัดที่เลือก");
       setDraftCoordinates(coords);
 
@@ -437,47 +465,56 @@ export function useHighwayGeometryEditor({
           editingGeometry.start,
           revWaypoints
         ).catch(() => [] as [number, number][]);
+        if (!isCurrent()) return;
         if (revCoords.length >= 2) {
           const sep = analyzeCarriagewaySeparation(coords, revCoords);
           if (!sep.isSymmetricSingleLine) {
             setDualReverseCoords(revCoords);
+            setResolvedDualKey(dualInputKey);
             onToast(
               `สร้างแนวถนน 2 คันทางแยกตามโครงข่ายจริงแล้ว (A→B ${coords.length} จุด, B→A ${revCoords.length} จุด · ห่างเฉลี่ย ${sep.medianSeparationMeters} ม.)`
             );
           } else {
             setDualReverseCoords([]);
             onToast(
-              "โครงข่ายถนนบริเวณนี้เป็นเส้นกึ่งกลางเดี่ยว ระบบใช้เส้นเดี่ยวพร้อมลูกศร 2 ทิศทาง (ไม่ใช้เส้นคู่ขนานปลอม)"
+              "ยังไม่พบแนวถนนแยก 2 คันทางจริง กรุณาตรวจสอบพิกัดหรือเลือกเส้นเดี่ยวหากตรงกับสภาพถนน"
             );
           }
         } else {
           setDualReverseCoords([]);
+          onToast("ไม่พบแนวถนนขากลับ กรุณาคำนวณใหม่ก่อนบันทึกถนนแบบแยก 2 คันทาง");
         }
       } else {
         setDualReverseCoords([]);
         onToast("สร้างแนวเชื่อมต่อเกาะตามถนนแล้ว คุณสามารถลากจุดสีส้มเพื่อดัดแนวได้");
       }
     } catch (error: any) {
-      onToast(`สร้างแนวถนนไม่สำเร็จ: ${error.message}`);
+      if (isCurrent()) onToast(`สร้างแนวถนนไม่สำเร็จ: ${error.message}`);
     } finally {
-      setIsSnappingGeometry(false);
+      if (generation === snapGeneration.current) setIsSnappingGeometry(false);
     }
   };
 
   const removeGeometryWaypoint = async (index: number) => {
     if (!editingGeometry) return;
     const nextWaypoints = draftWaypoints.filter((_, waypointIndex) => waypointIndex !== index);
+    invalidateDualDraft();
+    const generation = snapGeneration.current;
+    const nextInputKey = inputKey(nextWaypoints);
+    const isCurrent = () => generation === snapGeneration.current && nextInputKey === currentDualInputKey.current;
+    currentDualInputKey.current = nextInputKey;
     setDraftWaypoints(nextWaypoints);
     setIsSnappingGeometry(true);
     try {
       const coords = await calculateRoadSnappedRoute(editingGeometry.start, editingGeometry.end, nextWaypoints);
+      if (!isCurrent()) return;
       if (coords.length < 2) throw new Error("ไม่พบแนวถนนหลังลบจุดดัด");
       setDraftCoordinates(coords);
       onToast(`ลบจุดดัดที่ ${index + 1} และคำนวณแนวถนนใหม่แล้ว`);
     } catch (error: any) {
-      onToast(`ลบจุดดัดแล้ว แต่คำนวณแนวถนนใหม่ไม่สำเร็จ: ${error.message}`);
+      if (isCurrent()) onToast(`ลบจุดดัดแล้ว แต่คำนวณแนวถนนใหม่ไม่สำเร็จ: ${error.message}`);
     } finally {
-      setIsSnappingGeometry(false);
+      if (generation === snapGeneration.current) setIsSnappingGeometry(false);
     }
   };
 
@@ -505,6 +542,7 @@ export function useHighwayGeometryEditor({
     } else {
       setDraftWaypoints([]);
     }
+    invalidateDualDraft();
     setAdminPickMode(null);
     setVertexTool("move");
     resetEditHistory();
@@ -540,7 +578,11 @@ export function useHighwayGeometryEditor({
   };
 
   const saveEditedGeometry = async () => {
-    if (activeReference || !editingGeometry || draftCoordinates.length < 2) return;
+    if (activeReference || !editingGeometry || isSnappingGeometry || draftCoordinates.length < 2) return;
+    if (carriagewayStructure === "DUAL_CARRIAGEWAY" && dualReverseCoords.length < 2) {
+      onToast("กรุณาคำนวณแนวถนนทั้งสองคันทางก่อนบันทึก");
+      return;
+    }
     const layer = (systemData.highwayLayers || []).find((item) => item.layer_id === editingGeometry.layerId);
     if (!layer?.geojson_data?.features?.[editingGeometry.featureIdx]) return;
     const geojson = JSON.parse(JSON.stringify(layer.geojson_data));
@@ -569,24 +611,13 @@ export function useHighwayGeometryEditor({
       direction_verified: effectiveArrowDir !== "UNKNOWN",
     };
 
-    if (carriagewayStructure === "DUAL_CARRIAGEWAY" && dualReverseCoords.length >= 2) {
-      const reverseProps = JSON.parse(JSON.stringify(geojson.features[editingGeometry.featureIdx].properties || {}));
-      const baseSection = String(currentProps.section_name || currentProps.route_name || "")
-        .replace(/\s*\(ขาไป.*\)|\s*\(ขากลับ.*\)/g, "")
-        .trim();
-      geojson.features[editingGeometry.featureIdx].properties.section_name = baseSection
-        ? `${baseSection} (ขาไป A→B)`
-        : "ขาไป A→B";
-      reverseProps.section_name = baseSection ? `${baseSection} (ขากลับ B→A)` : "ขากลับ B→A";
-      reverseProps.arrow_direction = "FORWARD"; // vertices of dualReverseCoords are already ordered B -> A
-      reverseProps.carriageway_type = "DUAL_CARRIAGEWAY";
-      reverseProps.show_arrows = showFeatureArrows;
-      reverseProps.direction_verified = true;
-      geojson.features.push({
-        type: "Feature",
-        properties: reverseProps,
-        geometry: { type: "LineString", coordinates: dualReverseCoords },
-      });
+    if (carriagewayStructure === "DUAL_CARRIAGEWAY") {
+      if (splitRemainder || absorbedFeatureIdxs.length || !saveHighwayCarriagewayPair(
+        geojson.features, layer.layer_id, editingGeometry.featureIdx, draftCoordinates, dualReverseCoords, showFeatureArrows
+      )) {
+        onToast("ไม่สามารถจับคู่คันทางอย่างปลอดภัย กรุณาตรวจสอบข้อมูลหรือยกเลิกการตัด/เชื่อมเส้นก่อนบันทึก");
+        return;
+      }
     }
 
     if (splitRemainder && splitRemainder.length >= 2) {
@@ -605,8 +636,12 @@ export function useHighwayGeometryEditor({
     try {
       const result = await updateHighwayLayerAction({ layerId: layer.layer_id, geojsonData: geojson });
       if (!result.success) throw new Error("ฐานข้อมูลไม่ยืนยันการบันทึกแนวถนน");
-      onDataRefresh(result.systemData);
       closeGeometryEditor();
+      try {
+        await onDataRefresh("static");
+      } catch {
+        onToast("บันทึกแนวถนนสำเร็จ แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณารีเฟรชหน้าเว็บ");
+      }
       showSuccessModal(
         "บันทึกแนวถนนสำเร็จ",
         splitRemainder ||

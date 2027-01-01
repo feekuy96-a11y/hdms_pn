@@ -465,7 +465,7 @@ export function HighwayGeometryEditorPanel({
             <button
               type="button"
               onClick={saveEditedGeometry}
-              disabled={showingReferencePreview || draftCoordinates.length < 2}
+              disabled={showingReferencePreview || isSnappingGeometry || draftCoordinates.length < 2 || (carriagewayStructure === "DUAL_CARRIAGEWAY" && dualReverseCoords.length < 2)}
               className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 disabled:opacity-50"
             >
               บันทึกแนวถนน

@@ -270,6 +270,79 @@ export function normalizeHighwayFeature(
   return { feature, isModified };
 }
 
+function isValidCarriagewayLine(coordinates: unknown): coordinates is [number, number][] {
+  return Array.isArray(coordinates) && coordinates.length >= 2 && coordinates.every(point =>
+    Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90);
+}
+
+/** Hydrate only a canonical, uniquely identified stored sister carriageway. */
+export function savedHighwayOppositeCoordinates(features: any[], selectedIndex: number): [number, number][] {
+  const source = features[selectedIndex]?.properties as HighwayFeatureProperties | undefined;
+  if (!source?.feature_id || !source.section_group_id || source.branch_type !== "MAIN_CARRIAGEWAY" ||
+      source.carriageway_type !== "DUAL_CARRIAGEWAY" || !["A_TO_B", "B_TO_A"].includes(source.direction_code)) return [];
+  const counterparts = features.filter((feature, index) => index !== selectedIndex &&
+    feature?.properties?.section_group_id === source.section_group_id && feature.properties.branch_type === "MAIN_CARRIAGEWAY");
+  if (counterparts.length !== 1) return [];
+  const opposite = counterparts[0];
+  const props = opposite.properties as HighwayFeatureProperties;
+  if (!props.feature_id || props.feature_id === source.feature_id || props.carriageway_type !== "DUAL_CARRIAGEWAY" ||
+      props.direction_code !== (source.direction_code === "A_TO_B" ? "B_TO_A" : "A_TO_B") ||
+      features.filter(feature => [source.feature_id, props.feature_id].includes(feature?.properties?.feature_id)).length !== 2) return [];
+  const coordinates = opposite.geometry?.type === "LineString" ? opposite.geometry.coordinates : [];
+  return isValidCarriagewayLine(coordinates) ? coordinates.map(point => [...point] as [number, number]) : [];
+}
+
+/** Update both physical carriageways together; never guess or delete an ambiguous stored pair. */
+export function saveHighwayCarriagewayPair(
+  features: any[], layerId: string, selectedIndex: number,
+  selectedCoordinates: [number, number][], oppositeCoordinates: [number, number][], showArrows: boolean
+): boolean {
+  if (!isValidCarriagewayLine(selectedCoordinates) || !isValidCarriagewayLine(oppositeCoordinates) || !features[selectedIndex]) return false;
+  const normalized = features.map((feature, index) => normalizeHighwayFeature(feature && { ...feature, properties: { ...feature.properties } }, layerId, index).feature);
+  const source = normalized[selectedIndex].properties as HighwayFeatureProperties;
+  if (source.branch_type !== "MAIN_CARRIAGEWAY") return false;
+  const selectedDirection = source.direction_code === "B_TO_A" ? "B_TO_A" : "A_TO_B";
+  const oppositeDirection = selectedDirection === "A_TO_B" ? "B_TO_A" : "A_TO_B";
+  const related = normalized.map((feature, index) => ({ props: feature?.properties as HighwayFeatureProperties, index }))
+    .filter(({ props, index }) => index !== selectedIndex && props?.section_group_id === source.section_group_id && props.branch_type === "MAIN_CARRIAGEWAY");
+  // Legacy duplicates or mismatched direction metadata need explicit repair, not a guessed replacement.
+  if (related.length > 1 || (related.length === 1 && related[0].props.direction_code !== oppositeDirection)) return false;
+  const counterpart = related[0];
+  const counterpartId = counterpart?.props.feature_id ?? generateStableFeatureId(source.section_group_id, "MAIN_CARRIAGEWAY", oppositeDirection, features.length);
+  if (source.feature_id === counterpartId || normalized.some((feature, index) =>
+    index !== selectedIndex && index !== counterpart?.index &&
+    [source.feature_id, counterpartId].includes(feature?.properties?.feature_id))) return false;
+  const baseSection = String(source.section_name || source.route_name || "").replace(/\s*\(ขาไป.*\)|\s*\(ขากลับ.*\)/g, "").trim();
+  const makeFeature = (original: any, props: HighwayFeatureProperties, id: string, direction: HighwayDirectionCode, coordinates: [number, number][]) => ({
+    ...original,
+    type: "Feature",
+    properties: {
+      ...props,
+      feature_id: id,
+      section_group_id: source.section_group_id,
+      branch_type: "MAIN_CARRIAGEWAY",
+      direction_code: direction,
+      branch_label: direction === "A_TO_B" ? "คันทางหลัก ขาไป (A → B)" : "คันทางหลัก ขากลับ (B → A)",
+      section_name: `${baseSection ? `${baseSection} ` : ""}(${direction === "A_TO_B" ? "ขาไป A→B" : "ขากลับ B→A"})`,
+      carriageway_type: "DUAL_CARRIAGEWAY",
+      arrow_direction: "FORWARD",
+      show_arrows: showArrows,
+      direction_verified: true,
+      geometric_length_km: calculateGeodesicLengthKm(coordinates),
+    },
+    geometry: { type: "LineString", coordinates },
+  });
+  const selectedFeature = makeFeature(features[selectedIndex], source, source.feature_id, selectedDirection, selectedCoordinates);
+  // Never inherit a different feature's stable identity, calibration, or top-level ID when creating the opposite line.
+  const newProps = { ...source };
+  delete newProps.km_calibration;
+  const oppositeFeature = makeFeature(counterpart ? features[counterpart.index] : {}, counterpart?.props ?? newProps, counterpartId, oppositeDirection, oppositeCoordinates);
+  features[selectedIndex] = selectedFeature;
+  if (counterpart) features[counterpart.index] = oppositeFeature;
+  else features.push(oppositeFeature);
+  return true;
+}
+
 /**
  * จัดกลุ่มรายการ Feature ทั้งหมดใน Layer ให้เป็น Parent Control Sections (HighwaySectionGroup)
  */
